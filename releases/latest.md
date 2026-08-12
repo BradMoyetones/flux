@@ -1,69 +1,35 @@
 ---
-title: Flux v1.0.0
-version: v1.0.0
-date: 30 de junio de 2026
-tag: v1.0.0
+title: Flux v2.0.0
+version: v2.0.0
+date: 12 de agosto de 2026
+tag: v2.0.0
 ---
-Esta es una version de preparacion arquitectonica. Actualmente Flux no contiene nodos, lienzo interactivo, ni logica de negocio real para los flujos. Hemos completado al 100% la fase de *scaffolding* (maquetacion de bases) para garantizar un desarrollo continuo y sin friccion en los siguientes ciclos.
+### Major Changes
 
-Esta base solida asegura un enrutamiento modular y una arquitectura limpia antes de introducir la logica compleja del motor de orquestacion.
+- c59ee05: # Flux v2.0.0 - The Automation Engine Update
 
-## Novedades Arquitectonicas
+    La versión 1.0.0 nos dio las bases visuales, pero la **versión 2.0.0** es donde la verdadera magia ocurre. Flux ya no es solo un lienzo de nodos; ahora es un **Motor de Automatización Local-First** capaz de orquestar flujos de trabajo complejos, mantener estados y ejecutar tareas en segundo plano.
 
-- **React Clean Architecture**: Se ha estructurado el directorio `src/` separando estrictamente la logica global (`src/shared/`, `src/ui/`) de las caracteristicas de dominio (`src/modules/`).
-- **Sistema de Pestañas Persistentes**: Construido con Zustand y persistencia local, capaz de restaurar sesiones al reabrir la aplicacion. 
-- **Enrutamiento Hibrido**: Uso integrado de `react-router` para la navegacion interna dentro de las pestañas, separando el estado global de navegacion del estado de UI.
+    Hemos reescrito el núcleo del motor en Rust, integrado un sidecar en Go para WhatsApp y rediseñado la interfaz para que se sienta como un verdadero IDE.
 
-## Infraestructura y CI/CD
+    ### Major Features (Nuevas Funcionalidades Core)
+    - **Motor de Ejecución DAG (Grafos Acíclicos Dirigidos):** El motor ahora respeta la topología matemática de tus conexiones. Los nodos esperan de forma inteligente a que sus "padres" terminen con éxito antes de ejecutarse, permitiendo bifurcaciones y flujos complejos.
+    - **Scheduling Avanzado (Cron Engine):** Los flujos ahora tienen vida propia. Puedes programar automatizaciones mediante expresiones Cron, definiendo fecha/hora de inicio (`starts_at`), fecha de expiración (`expires_at`) y límite máximo de ejecuciones.
+    - **Motor de Interpolación (Templating):** ¡Los datos ahora fluyen! Puedes pasar información de un nodo a otro usando plantillas como `{{node1.data.body}}` o acceder a variables globales del sistema como `{{global.timeEmoji}}`.
+    - **Terminal de Depuración Integrada (DevTools):** Hemos incorporado una terminal en tiempo real (basada en `xterm.js`) que muestra los logs crudos del motor de Rust y del Sidecar con colores ANSI nativos, dándote visibilidad absoluta de qué está ocurriendo bajo el capó (estilo VS Code).
 
-- **GitHub Actions**: Workflow de integracion continua y despliegue (CI/CD) completamente configurado. Cada tag en el repositorio desencadena una compilacion en multiples plataformas (Windows, Linux, macOS) de forma paralela.
-- **OTA Updates**: El pipeline genera los artefactos de actualizacion y sus respectivas firmas criptograficas. Tauri los consume para desplegar parches en caliente (Over The Air) a los usuarios finales.
+    ### Plugins Oficiales (Nodos)
+    - **Nuevo Plugin HTTP:** Un cliente HTTP súper vitaminado. Soporta configuración completa (Headers, Query Params, Body Builder) y cuenta con un **Cookie Jar Global**. Si activas `persistCookies`, las sesiones de autenticación viajarán automáticamente de un nodo HTTP al siguiente sin que tengas que mapearlas manualmente.
+    - **Nuevo Plugin WhatsApp (vía Go Sidecar):** Hemos integrado un Sidecar escrito en Go para manejar conexiones de WhatsApp ultrarrápidas y seguras. Genera el código QR nativo en la interfaz, guarda la sesión y te permite enviar mensajes automatizados con todo el contexto de tu flujo.
 
-```yaml
-# Fragmento del Pipeline CI/CD (GitHub Actions)
-- name: Read release notes
-  id: notes
-  shell: bash
-  run: |
-      EOF=$(dd if=/dev/urandom bs=15 count=1 status=none | base64)
-      echo "body<<$EOF" >> "$GITHUB_OUTPUT"
-      cat releases/latest.md >> "$GITHUB_OUTPUT"
-      echo "$EOF" >> "$GITHUB_OUTPUT"
-```
+    ### Interfaz y Experiencia de Usuario (UI/UX)
+    - **Layout de IDE Profesional:** Decimos adiós a los modales flotantes. Ahora el Canvas cuenta con paneles redimensionables (Resizable Panels) para la Configuración de Nodos, Ajustes Globales del Flujo y el Inspector de Ejecución.
+    - **Analíticas y Metadatos en Tiempo Real:** El backend ahora registra históricamente la "Última Ejecución" y el "Conteo total" para cada flujo, guardándolo en el archivo y actualizando la interfaz instantáneamente vía eventos IPC.
+    - **Sincronización de Estado (Hidratación):** La interfaz ahora sabe exactamente si un flujo Cron está corriendo o esperando en segundo plano, sobreviviendo incluso a las recargas (F5) de la ventana gracias al nuevo sistema de hidratación de Zustand.
+    - **Migración a Shadcn UI:** Hemos limpiado componentes obsoletos, adoptando componentes nativos y minimalistas de Shadcn para una experiencia visual cohesiva.
 
-## Tecnologias Clave y Plugins
-
-Para lograr una experiencia de escritorio premium, se integraron los siguientes pilares:
-
-### Frontend (Vite + React)
-- `zustand`: Manejo de estado del cliente rapido y desacoplado (usado en el gestor de notas y en el sistema de tabs).
-- `react-router` (v8): Para la renderizacion de vistas dentro del canvas central.
-- `motion`: Animaciones fluidas, como la microinteraccion de abrir/cerrar y reordenar pestañas.
-- `streamdown` + `front-matter`: Para la interpretacion de markdown y la extraccion de la metadata (usada para esta misma vista de notas).
-- `sonner`: Componente base de notificaciones toast.
-- `lucide-react`: Sistema de iconografia base.
-
-### Backend (Tauri + Rust)
-- `tauri-plugin-updater`: API integrada con nuestros endpoints para detectar actualizaciones del binario.
-- `tauri-plugin-process`: Habilita el reinicio programmatico (`relaunch`) tras una actualizacion.
-- `window-vibrancy`: Implementacion nativa de opacidad y *glassmorphism* (blur) en macOS y configuraciones especiales de acrilico en Windows.
-
-## Estructura de Directorios (Clean Architecture)
-
-El desarrollo del dominio (ej. autenticacion, flujos de automatizacion, notas de version) debera realizarse dentro de `src/modules` utilizando la siguiente segregacion de capas:
-
-```bash
-src/
-├── modules/
-│   ├── release-notes/
-│   │   ├── core/           # Interfaces y Entidades (puro)
-│   │   ├── infrastructure/ # Adaptadores externos (APIs)
-│   │   └── ui/             # ViewModels, Hooks, Screens
-│   └── home/
-├── shared/                 # Configuraciones Globales (Router, Utils)
-└── ui/                     # Atoms, Molecules y estilos (Tailwind)
-```
-
-## Siguientes Pasos
-
-Con la arquitectura de componentes base consolidada, el proximo esfuerzo se centrara en instalar y adaptar la libreria `@xyflow/react` para fabricar el primer sistema de Canvas y dotar de interactividad a los nodos de logica de negocio.
+    ### Under the Hood (Arquitectura y Rendimiento)
+    - **Nuevo formato de archivo `.flux`:** Los flujos ahora se guardan bajo su propia extensión, garantizando un escaneo exclusivo y limpio en tus workspaces.
+    - **Ultra-rendimiento en I/O:** Cambiamos la lógica de escaneo de archivos a la librería `ignore` en Rust, haciendo que la lectura de workspaces masivos sea prácticamente instantánea.
+    - **Manejo de Errores Unificado (`AppError`):** El sistema nunca hace _panic_. Todo error (HTTP, Storage, WhatsApp o Scheduler) es capturado, categorizado y emitido al frontend de forma elegante.
+    - **Contract Injection (Backwards Compatibility):** Los archivos antiguos son parcheados automáticamente en memoria por Rust con los nuevos campos requeridos (como `metadata`), asegurando que nunca pierdas tus flujos creados en versiones anteriores.
