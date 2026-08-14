@@ -4,9 +4,9 @@
     "version": "2.1.0",
     "identifier": "com.fluxapp.flux",
     "build": {
-        "beforeDevCommand": "pnpm dev",
+        "beforeDevCommand": "pnpm run dev:vite",
         "devUrl": "http://localhost:1420",
-        "beforeBuildCommand": "pnpm build",
+        "beforeBuildCommand": "pnpm run build:vite",
         "frontendDist": "../dist"
     },
     "app": {
