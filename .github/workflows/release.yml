@@ -2,6 +2,7 @@ name: Release
 
 # 1. Comprobaciones  2. Borrador  3. Cada plataforma sube sus archivos al borrador
 # 4. El borrador se publica solo si TODAS las plataformas terminaron bien.
+# Lanzado a mano es un ensayo: deja el borrador con los instaladores, sin publicarlo.
 on:
   push:
     tags:
@@ -122,6 +123,7 @@ jobs:
   publish:
     name: Publicar
     needs: [draft, build]
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     env:
       GH_TOKEN: ${{ github.token }}
