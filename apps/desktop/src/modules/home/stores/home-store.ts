@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { persist } from 'zustand/middleware';
 import { toast } from 'sonner';
 import { api, type WorkflowSummary, type Workspace } from '@flux/api';
 import { flowTabPath } from '@/shared/router/route-meta';
@@ -29,80 +30,97 @@ interface HomeStore {
     removeWorkspace: (path: string) => Promise<void>;
 }
 
-export const useHomeStore = create<HomeStore>()((set, get) => {
-    /** Todo lo que falla aquí se le dice al usuario: son acciones suyas. */
-    const attempt = async (failure: string, action: () => Promise<void>) => {
-        try {
-            await action();
-        } catch (error) {
-            toast.error(failure, { description: errorMessage(error) });
+export const useHomeStore = create<HomeStore>()(
+    persist(
+        (set, get) => {
+            /** Todo lo que falla aquí se le dice al usuario: son acciones suyas. */
+            const attempt = async (failure: string, action: () => Promise<void>) => {
+                try {
+                    await action();
+                } catch (error) {
+                    toast.error(failure, { description: errorMessage(error) });
+                }
+            };
+
+            return {
+                workspaces: [],
+                workflows: [],
+                error: null,
+                selected: null,
+                query: '',
+                view: 'list',
+                sort: 'recent',
+
+                load: async (options) => {
+                    try {
+                        const [workspaces, workflows] = await Promise.all([
+                            api.workflows.getWorkspaces(),
+                            options?.folders ? api.workflows.resyncWorkspaces() : api.workflows.scanWorkspaces(),
+                        ]);
+                        set({ workspaces, workflows, error: null });
+                    } catch (error) {
+                        set({ error: errorMessage(error) });
+                    }
+                },
+
+                createFlow: (workspace) =>
+                    attempt('No se pudo crear el flujo', async () => {
+                        const folder =
+                            workspace ?? get().workspaces.find((w) => !w.error)?.path ?? (await get().addWorkspace());
+                        if (!folder) return;
+                        const path = await api.workflows.createWorkflow(folder);
+                        await get().load();
+                        tabActions.open(flowTabPath(path));
+                    }),
+
+                deleteFlow: (path) =>
+                    attempt('No se pudo eliminar el flujo', async () => {
+                        await api.workflows.deleteWorkflow(path);
+                        tabActions.forget(flowTabPath(path));
+                        await get().load();
+                        toast.success('El archivo está en la papelera');
+                    }),
+
+                addWorkspace: async () => {
+                    let added: string | undefined;
+                    await attempt('No se pudo añadir la carpeta', async () => {
+                        const path = await api.dialog.open({
+                            directory: true,
+                            multiple: false,
+                            title: 'Elige una carpeta para tus flujos',
+                        });
+                        if (!path) return;
+                        await api.workflows.addWorkspace(path);
+                        await get().load();
+                        set({ selected: path });
+                        added = path;
+                    });
+                    return added;
+                },
+
+                removeWorkspace: (path) =>
+                    attempt('No se pudo quitar la carpeta', async () => {
+                        await api.workflows.removeWorkspace(path);
+                        set({ selected: null });
+                        await get().load();
+                    }),
+            };
+        },
+        {
+            // Solo cómo se ve la lista: lo demás se lee del disco al abrir.
+            name: 'flux.home.v1',
+            partialize: ({ view, sort }) => ({ view, sort }),
+            merge: (saved, current) => {
+                const { view, sort } = (saved ?? {}) as Partial<HomeStore>;
+                return {
+                    ...current,
+                    view: view === 'grid' ? 'grid' : 'list',
+                    sort: sort === 'name' ? 'name' : 'recent',
+                };
+            },
         }
-    };
-
-    return {
-        workspaces: [],
-        workflows: [],
-        error: null,
-        selected: null,
-        query: '',
-        view: 'list',
-        sort: 'recent',
-
-        load: async (options) => {
-            try {
-                const [workspaces, workflows] = await Promise.all([
-                    api.workflows.getWorkspaces(),
-                    options?.folders ? api.workflows.resyncWorkspaces() : api.workflows.scanWorkspaces(),
-                ]);
-                set({ workspaces, workflows, error: null });
-            } catch (error) {
-                set({ error: errorMessage(error) });
-            }
-        },
-
-        createFlow: (workspace) =>
-            attempt('No se pudo crear el flujo', async () => {
-                const folder =
-                    workspace ?? get().workspaces.find((w) => !w.error)?.path ?? (await get().addWorkspace());
-                if (!folder) return;
-                const path = await api.workflows.createWorkflow(folder);
-                await get().load();
-                tabActions.open(flowTabPath(path));
-            }),
-
-        deleteFlow: (path) =>
-            attempt('No se pudo eliminar el flujo', async () => {
-                await api.workflows.deleteWorkflow(path);
-                tabActions.forget(flowTabPath(path));
-                await get().load();
-                toast.success('El archivo está en la papelera');
-            }),
-
-        addWorkspace: async () => {
-            let added: string | undefined;
-            await attempt('No se pudo añadir la carpeta', async () => {
-                const path = await api.dialog.open({
-                    directory: true,
-                    multiple: false,
-                    title: 'Elige una carpeta para tus flujos',
-                });
-                if (!path) return;
-                await api.workflows.addWorkspace(path);
-                await get().load();
-                set({ selected: path });
-                added = path;
-            });
-            return added;
-        },
-
-        removeWorkspace: (path) =>
-            attempt('No se pudo quitar la carpeta', async () => {
-                await api.workflows.removeWorkspace(path);
-                set({ selected: null });
-                await get().load();
-            }),
-    };
-});
+    )
+);
 
 let started = false;
 
