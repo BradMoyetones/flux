@@ -19,13 +19,11 @@ export function WorkflowSettingsPanel({ onClose }: WorkflowSettingsPanelProps) {
     const timezones = useTimezones()
     const effectiveTimezone = (trigger.type === "cron" && trigger.timezone) || defaultTimezone
 
-    const handleTriggerChange = (type: "manual" | "cron" | "webhook") => {
+    const handleTriggerChange = (type: "manual" | "cron") => {
         if (type === "manual") {
             setTrigger({ type: "manual" })
         } else if (type === "cron") {
             setTrigger({ type: "cron", expression: "0 * * * *" })
-        } else if (type === "webhook") {
-            setTrigger({ type: "webhook", path: "/hook", method: "POST" })
         }
     }
 
@@ -74,7 +72,6 @@ export function WorkflowSettingsPanel({ onClose }: WorkflowSettingsPanelProps) {
                             <SelectContent>
                                 <SelectItem value="manual">Manual</SelectItem>
                                 <SelectItem value="cron">Programado (Cron)</SelectItem>
-                                <SelectItem value="webhook">Webhook</SelectItem>
                             </SelectContent>
                         </Select>
                     </div>
@@ -149,37 +146,6 @@ export function WorkflowSettingsPanel({ onClose }: WorkflowSettingsPanelProps) {
                                     value={trigger.max_runs || ""}
                                     onChange={(e) => setTrigger({ ...trigger, max_runs: e.target.value ? parseInt(e.target.value, 10) : undefined })}
                                 />
-                            </div>
-                        </div>
-                    )}
-                    
-                    {trigger.type === "webhook" && (
-                        <div className="bg-muted/30 p-4 rounded-xl border border-border space-y-4">
-                            <div className="space-y-2">
-                                <Label>Método HTTP</Label>
-                                <Select
-                                    value={trigger.method}
-                                    onValueChange={(val: any) => setTrigger({ ...trigger, method: val })}
-                                >
-                                    <SelectTrigger>
-                                        <SelectValue placeholder="Selecciona un método" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="GET">GET</SelectItem>
-                                        <SelectItem value="POST">POST</SelectItem>
-                                        <SelectItem value="PUT">PUT</SelectItem>
-                                    </SelectContent>
-                                </Select>
-                            </div>
-                            <div className="space-y-2">
-                                <Label>Ruta del Webhook</Label>
-                                <Input
-                                    className="font-mono"
-                                    value={trigger.path}
-                                    placeholder="/mi-webhook"
-                                    onChange={(e) => setTrigger({ ...trigger, path: e.target.value })}
-                                />
-                                <p className="text-[10px] text-muted-foreground">Ruta relativa para recibir el request.</p>
                             </div>
                         </div>
                     )}

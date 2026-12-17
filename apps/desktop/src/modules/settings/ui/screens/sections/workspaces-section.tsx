@@ -239,12 +239,10 @@ function WorkflowDetail({
                                 <Tabs value={triggerType} onValueChange={(v: string) => {
                                     if (v === "manual") setTrigger({ type: "manual" });
                                     else if (v === "cron") setTrigger({ type: "cron", expression: "", timezone: "" } as Trigger);
-                                    else if (v === "webhook") setTrigger({ type: "webhook", path: "", method: "POST" } as Trigger);
                                 }}>
-                                    <TabsList className="grid w-full grid-cols-3">
+                                    <TabsList className="grid w-full grid-cols-2">
                                         <TabsTrigger value="manual">Manual</TabsTrigger>
                                         <TabsTrigger value="cron">Programado</TabsTrigger>
-                                        <TabsTrigger value="webhook">Webhook</TabsTrigger>
                                     </TabsList>
                                 </Tabs>
                             </div>
@@ -281,19 +279,6 @@ function WorkflowDetail({
                                 </div>
                             )}
 
-                            {triggerType === "webhook" && (
-                                <div className="grid gap-4 sm:grid-cols-2">
-                                    <div className="space-y-1.5">
-                                        <Label>Ruta (Path)</Label>
-                                        <Input
-                                            value={(trigger as any).path || ""}
-                                            placeholder="/webhook/recibir"
-                                            onChange={(e) => setTrigger({ ...trigger, path: e.target.value } as Trigger)}
-                                        />
-                                    </div>
-                                </div>
-                            )}
-                            
                             <div className="flex justify-end pt-2 border-t border-border">
                                 <Button onClick={handleSave} disabled={isSaving}>
                                     {isSaving ? <Spinner className="mr-2" /> : null}
@@ -307,7 +292,7 @@ function WorkflowDetail({
 
             <DangerZone
                 title="Eliminar flujo"
-                description="Se borrará el archivo de definición de este flujo. No se puede deshacer."
+                description="El archivo de este flujo se moverá a la papelera del sistema."
                 buttonLabel="Eliminar flujo"
                 onDelete={() => {
                     toast(`¿Seguro quieres eliminar el flujo ${workflow.name}?`, {
