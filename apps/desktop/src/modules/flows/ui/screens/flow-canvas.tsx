@@ -1,4 +1,4 @@
-import { useEffect, useCallback, useState } from 'react';
+import { useEffect, useCallback, useMemo, useState } from 'react';
 import {
     ReactFlow,
     Background,
@@ -11,8 +11,9 @@ import { useTab } from '@/shared/state/tab-context';
 import { tabScopedAtom } from '@/shared/state/tab-scoped';
 import { flowTabPath } from '@/shared/router/route-meta';
 import { useFlowStore, useFlowStoreApi, useFlowDirty, setupFlowListeners, type AppNode } from '../../core/use-flow-store';
-import { nodeTypes } from '../../plugins/node-types';
-import { pluginRegistry } from '../../plugins/registry';
+import { uniqueNodeName } from '../../core/node-names';
+import { FlowNode } from '../../plugins/flow-node';
+import { defaultConfig, useNodeSpecs } from '../../plugins/specs';
 import { MessageSquare, Play, Save, Settings, TerminalSquare } from 'lucide-react';
 import { ZoomSlider } from '@flux/ui/react-flow/zoom-slider';
 import { SidebarProvider, SidebarTrigger } from '@flux/ui/sidebar';
@@ -48,6 +49,13 @@ export default function FlowCanvas() {
     const isDirty = useFlowDirty(tabId);
     const { screenToFlowPosition, fitView } = useReactFlow();
     const connectedAccounts = useWhatsAppAccounts().filter((a) => a.state === 'connected').length;
+
+    const specs = useNodeSpecs();
+    // `default` dibuja los nodos de un tipo que esta versión no conoce.
+    const nodeTypes = useMemo(
+        () => Object.fromEntries([...specs.map((s) => s.type), 'default'].map((type) => [type, FlowNode])),
+        [specs],
+    );
 
     const { isOpen: terminalOpen, toggleOpen: toggleTerminal } = useTerminalStore();
 
@@ -132,8 +140,8 @@ export default function FlowCanvas() {
         const nodeType = event.dataTransfer.getData("application/flux-node-type");
         if (!nodeType) return;
 
-        const plugin = pluginRegistry[nodeType];
-        if (!plugin) return;
+        const spec = specs.find((s) => s.type === nodeType);
+        if (!spec) return;
 
         const position = screenToFlowPosition({
             x: event.clientX,
@@ -145,15 +153,15 @@ export default function FlowCanvas() {
             type: nodeType,
             position,
             data: {
-                name: `${nodeType}_${nodes.length + 1}`,
-                label: plugin.label,
-                config: { ...plugin.defaultConfig },
+                name: uniqueNodeName(nodeType, nodes),
+                label: spec.label,
+                config: defaultConfig(spec),
             },
         };
 
         setNodes([...nodes, newNode]);
 
-    }, [nodes, setNodes, screenToFlowPosition]);
+    }, [nodes, setNodes, screenToFlowPosition, specs]);
 
     // ──── Node selection ────
     const onNodeClick = useCallback((_: React.MouseEvent, node: AppNode) => {
@@ -165,32 +173,6 @@ export default function FlowCanvas() {
     }, []);
 
     const selectedNode = selectedNodeId ? nodes.find(n => n.id === selectedNodeId) : undefined;
-
-    const onUpdateNodeConfig = useCallback((nodeId: string, config: Record<string, any>) => {
-        setNodes(nodes.map(n =>
-            n.id === nodeId
-                ? { ...n, data: { ...n.data, config } }
-                : n
-        ));
-    }, [nodes, setNodes]);
-
-    const onUpdateNodeLabel = useCallback((nodeId: string, label: string) => {
-        setNodes(nodes.map(n =>
-            n.id === nodeId
-                ? { ...n, data: { ...n.data, label } }
-                : n
-        ));
-    }, [nodes, setNodes]);
-
-    const onUpdateNodeName = useCallback((nodeId: string, name: string) => {
-        // Enforce slug format (lowercase, alphanumeric, underscores)
-        const slugified = name.toLowerCase().replace(/[^a-z0-9_]/g, '_');
-        setNodes(nodes.map(n =>
-            n.id === nodeId
-                ? { ...n, data: { ...n.data, name: slugified } }
-                : n
-        ));
-    }, [nodes, setNodes]);
 
     if (loadError) {
         return (
@@ -337,9 +319,6 @@ export default function FlowCanvas() {
                                         <NodeConfigPanel
                                             node={selectedNode}
                                             onClose={() => setSelectedNodeId(null)}
-                                            onUpdateConfig={onUpdateNodeConfig}
-                                            onUpdateLabel={onUpdateNodeLabel}
-                                            onUpdateName={onUpdateNodeName}
                                         />
                                     </ResizablePanel>
                                 </>

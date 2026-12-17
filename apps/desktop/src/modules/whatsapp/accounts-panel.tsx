@@ -128,7 +128,7 @@ function AccountRow({ account, busy, onStart, onStop, onRemove }: {
                         {account.state === 'awaiting_qr' ? 'Cancelar' : 'Detener'}
                     </Button>
                 )}
-                <Button variant="ghost" size="icon-sm" aria-label={`Eliminar ${account.id}`} onClick={onRemove} disabled={busy}>
+                <Button variant="destructive" size="icon-sm" aria-label={`Eliminar ${account.id}`} onClick={onRemove} disabled={busy}>
                     <Trash2 />
                 </Button>
             </div>

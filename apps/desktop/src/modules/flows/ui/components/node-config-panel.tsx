@@ -1,136 +1,98 @@
-import type { AppNode } from '../../core/use-flow-store';
-import { getPluginDefinition } from '../../plugins/registry';
-import { Input } from '@flux/ui/input';
-import { Button } from '@flux/ui/button';
-import { Separator } from '@flux/ui/separator';
-import { Switch } from '@flux/ui/switch';
-import { Label } from '@flux/ui/label';
+import { useId, useState } from 'react';
+import { X } from 'lucide-react';
 import { Badge } from '@flux/ui/badge';
+import { Button } from '@flux/ui/button';
+import { Input } from '@flux/ui/input';
+import { Label } from '@flux/ui/label';
 import { ScrollArea } from '@flux/ui/scroll-area';
-import { X, Settings2, Globe, MessageSquare, Puzzle, type LucideIcon } from 'lucide-react';
-import { WhatsAppConfigFields } from '../../plugins/whatsapp/whatsapp-config-fields';
-import { HttpConfigFields } from '../../plugins/http/http-config-fields';
+import { Separator } from '@flux/ui/separator';
+import { useFlowStore, type AppNode } from '../../core/use-flow-store';
+import { ConfigForm } from '../../plugins/config-form';
+import { nodeIcon, useNodeSpec } from '../../plugins/specs';
 
-const ICON_MAP: Record<string, LucideIcon> = {
-    Globe,
-    MessageSquare,
-    Puzzle,
-};
-
-interface NodeConfigPanelProps {
-    node?: AppNode;
-    onClose: () => void;
-    onUpdateConfig: (nodeId: string, config: Record<string, any>) => void;
-    onUpdateLabel: (nodeId: string, label: string) => void;
-    onUpdateName: (nodeId: string, name: string) => void;
-}
-
-export function NodeConfigPanel({ node, onClose, onUpdateConfig, onUpdateLabel, onUpdateName }: NodeConfigPanelProps) {
-    if (!node) return null;
-
-    const plugin = getPluginDefinition(node.type || '');
-    const Icon = ICON_MAP[plugin?.icon || ''] || Settings2;
+export function NodeConfigPanel({ node, onClose }: { node: AppNode; onClose: () => void }) {
+    const updateNode = useFlowStore((s) => s.updateNode);
+    const spec = useNodeSpec(node.type);
+    const Icon = nodeIcon(spec?.icon);
+    const labelId = useId();
 
     return (
-        <div className="h-full w-full bg-card flex flex-col animate-in slide-in-from-right-4 duration-200">
-            {/* Header */}
-            <div className="flex items-center justify-between px-4 py-3 border-b">
+        <div className="flex h-full w-full flex-col bg-card animate-in slide-in-from-right-4 duration-200">
+            <div className="flex items-center justify-between border-b px-4 py-3">
                 <div className="flex items-center gap-2">
-                    <Icon className="w-4 h-4" style={{ color: plugin?.color }} />
-                    <h3 className="text-sm font-semibold">{plugin?.label || node.type}</h3>
+                    <Icon className="size-4" style={{ color: spec?.color }} />
+                    <h3 className="text-sm font-semibold">{spec?.label || node.type}</h3>
                 </div>
-                <Button variant="ghost" size="icon" className="h-7 w-7" onClick={onClose}>
-                    <X className="w-4 h-4" />
+                <Button variant="ghost" size="icon-sm" aria-label="Cerrar" onClick={onClose}>
+                    <X />
                 </Button>
             </div>
 
             <ScrollArea className="flex-1 overflow-y-auto">
-                <div className="p-4 flex flex-col gap-4">
-                    {/* Label */}
+                <div key={node.id} className="flex flex-col gap-4 p-4">
                     <div className="space-y-1.5">
-                        <Label className="text-xs font-medium text-muted-foreground">Etiqueta visual</Label>
+                        <Label htmlFor={labelId} className="text-xs font-medium text-muted-foreground">Etiqueta visual</Label>
                         <Input
-                            value={node.data.label || ''}
-                            onChange={(e) => onUpdateLabel(node.id, e.target.value)}
-                            className="h-8 text-sm"
+                            id={labelId}
+                            value={node.data.label}
+                            onChange={(e) => updateNode(node.id, { label: e.target.value })}
                         />
                     </div>
-                    <div className="space-y-1.5">
-                        <div className="flex items-center gap-2">
-                            <Label className="text-xs font-medium text-muted-foreground">ID del Nodo</Label>
-                            <Badge variant="outline" className="text-[9px] font-mono font-normal">{'{{' + (node.data.name || node.id) + '.data}}'}</Badge>
-                        </div>
-                        <Input
-                            value={node.data.name || ''}
-                            onChange={(e) => onUpdateName(node.id, e.target.value)}
-                            className="h-8 text-sm font-mono"
-                            placeholder="ej: mi_nodo"
-                        />
-                        <p className="text-[10px] text-muted-foreground">Úsalo para interpolar variables en otros nodos.</p>
-                    </div>
+                    <NodeNameField node={node} />
 
                     <Separator />
 
-                    {/* Config fields dinámicos por tipo */}
-                    <ConfigFields
-                        key={node.id}
-                        nodeType={node.type || ''}
-                        config={node.data.config}
-                        onChange={(config) => onUpdateConfig(node.id, config)}
-                    />
+                    {spec ? (
+                        <ConfigForm
+                            spec={spec}
+                            config={node.data.config}
+                            onChange={(config) => updateNode(node.id, { config })}
+                        />
+                    ) : (
+                        <p className="text-xs text-muted-foreground">
+                            Esta versión de Flux no tiene el nodo «{node.type}». Se conserva en el flujo, pero no se puede ejecutar.
+                        </p>
+                    )}
                 </div>
             </ScrollArea>
 
-            {/* Footer info */}
-            <div className="border-t px-4 py-2 flex items-center justify-between text-[10px] text-muted-foreground">
+            <div className="flex items-center justify-between border-t px-4 py-2 text-[11px] text-muted-foreground">
                 <span className="font-mono">{node.id.slice(0, 8)}</span>
-                <Badge variant="outline" className="text-[10px]">{node.type}</Badge>
+                <Badge variant="outline">{node.type}</Badge>
             </div>
         </div>
     );
 }
 
-// ──── Config Fields por Plugin ────
+/** El nombre con el que otros nodos usan el resultado de este. */
+function NodeNameField({ node }: { node: AppNode }) {
+    const renameNode = useFlowStore((s) => s.renameNode);
+    const id = useId();
+    // Solo mientras lo escrito no vale; si vale, ya está en el flujo.
+    const [rejected, setRejected] = useState<{ text: string; error: string } | null>(null);
 
-interface ConfigFieldsProps {
-    nodeType: string;
-    config: Record<string, any>;
-    onChange: (config: Record<string, any>) => void;
-}
-
-function ConfigFields({ nodeType, config, onChange }: ConfigFieldsProps) {
-    const update = (key: string, value: any) => onChange({ ...config, [key]: value });
-
-    switch (nodeType) {
-        case 'http':
-            return <HttpConfigFields config={config} update={update} onChange={onChange} />;
-        case 'whatsapp':
-            return <WhatsAppConfigFields config={config} update={update} onChange={onChange} />;
-        default:
-            return (
-                <div className="text-xs text-muted-foreground italic">
-                    No hay configuración disponible para este tipo de nodo.
-                </div>
-            );
-    }
-}
-
-// ──── Shared UI atoms ────
-
-export function FieldGroup({ label, children }: { label: string; children: React.ReactNode }) {
     return (
         <div className="space-y-1.5">
-            <Label className="text-xs font-medium text-muted-foreground">{label}</Label>
-            {children}
-        </div>
-    );
-}
-
-export function SwitchField({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
-    return (
-        <div className="flex items-center justify-between">
-            <Label className="text-xs">{label}</Label>
-            <Switch checked={checked} onCheckedChange={onChange} />
+            <div className="flex items-center gap-2">
+                <Label htmlFor={id} className="text-xs font-medium text-muted-foreground">Identificador</Label>
+                <Badge variant="outline" className="font-mono font-normal">{`{{${node.data.name}.data}}`}</Badge>
+            </div>
+            <Input
+                id={id}
+                value={rejected?.text ?? node.data.name}
+                onChange={(e) => {
+                    const text = e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_');
+                    const error = renameNode(node.id, text);
+                    setRejected(error ? { text, error } : null);
+                }}
+                onBlur={() => setRejected(null)}
+                aria-invalid={!!rejected}
+                aria-describedby={`${id}-help`}
+                className="font-mono"
+            />
+            <p id={`${id}-help`} className={rejected ? 'text-[11px] text-destructive' : 'text-[11px] text-muted-foreground'}>
+                {rejected?.error ?? 'Otros nodos usan este resultado con él. Si lo cambias, se actualizan solos.'}
+            </p>
         </div>
     );
 }

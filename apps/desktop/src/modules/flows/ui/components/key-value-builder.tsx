@@ -87,13 +87,13 @@ export function KeyValueBuilder({
                         disabled={disabled}
                     />
                     <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
+                        variant="destructive"
+                        size="icon-sm"
+                        aria-label={`Quitar ${row.key || 'fila'}`}
                         onClick={() => removeRow(row.id)}
                         disabled={disabled}
                     >
-                        <Trash2 className="w-3 h-3" />
+                        <Trash2 />
                     </Button>
                 </div>
             ))}

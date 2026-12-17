@@ -43,10 +43,10 @@ export const WorkflowCard = memo(function WorkflowCard({ flow }: { flow: FluxEnt
             <Tooltip>
                 <TooltipTrigger asChild>
                     <Button
-                        variant="ghost"
+                        variant="destructive"
                         size="icon-sm"
                         aria-label={`Eliminar ${flow.name}`}
-                        className="relative z-10 -mt-0.5 -mr-1 shrink-0 text-muted-foreground opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 hover:text-destructive"
+                        className="relative z-10 -mt-0.5 -mr-1 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
                         onClick={(e) => {
                             e.stopPropagation();
                             toast(`¿Seguro quieres eliminar el flujo ${flow.name}?`, {

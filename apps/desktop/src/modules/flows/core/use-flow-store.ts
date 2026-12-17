@@ -30,6 +30,7 @@ import { FLOW_ROUTE_PATTERN, resolveRoute } from '@/shared/router/route-meta';
 import { useTabId } from '@/shared/state/tab-context';
 import { errorMessage } from '@/shared/utils/error-message';
 import { onTabClosed, tabsAtom } from '@/shared/state/tabs';
+import { nodeNameError, renameReferences } from './node-names';
 
 export type AppNodeData = {
   name: string;
@@ -70,7 +71,10 @@ export interface FlowState {
   setWorkflowName: (name: string) => void;
   setDescription: (desc: string) => void;
 
-  // Custom Actions
+  /** Cambia la etiqueta o la configuración de un nodo. */
+  updateNode: (nodeId: string, data: Partial<Pick<AppNodeData, 'label' | 'config'>>) => void;
+  /** Cambia el nombre de un nodo y las expresiones que lo usan. Devuelve por qué no se pudo, si no vale. */
+  renameNode: (nodeId: string, name: string) => string | undefined;
   updateNodeStatus: (nodeId: string, status: NodeStatus, result?: any, error?: string) => void;
   executeWorkflow: () => Promise<void>;
   stopWorkflow: () => Promise<void>;
@@ -310,6 +314,27 @@ function createFlowStore(enableDrafts: boolean): { store: FlowStoreApi; dispose:
 
     setEdges: (edges: Edge[]) => {
       set({ edges });
+    },
+
+    updateNode: (nodeId, data) => {
+      set({ nodes: get().nodes.map((n) => (n.id === nodeId ? { ...n, data: { ...n.data, ...data } } : n)) });
+    },
+
+    renameNode: (nodeId, name) => {
+      const { nodes } = get();
+      const previous = nodes.find((n) => n.id === nodeId)?.data.name;
+      const error = nodeNameError(name, nodeId, nodes);
+      if (error || !previous) return error;
+      set({
+        nodes: nodes.map((n) => ({
+          ...n,
+          data: {
+            ...n.data,
+            name: n.id === nodeId ? name : n.data.name,
+            config: renameReferences(n.data.config, previous, name),
+          },
+        })),
+      });
     },
 
     updateNodeStatus: (nodeId, status, result, error) => {

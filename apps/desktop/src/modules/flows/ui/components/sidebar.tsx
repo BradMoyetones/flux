@@ -11,23 +11,15 @@ import {
     SidebarMenuButton,
 } from '@flux/ui/sidebar';
 import { Separator } from '@flux/ui/separator';
-import { pluginRegistry, PLUGIN_CATEGORIES, type PluginCategory, type PluginDefinition } from "../../plugins/registry";
-import { Globe, MessageSquare, Database, GitBranch, Puzzle, Wrench, GripVertical, type LucideIcon } from "lucide-react";
+import type { NodeSpec } from "@flux/api";
+import { GripVertical } from "lucide-react";
+import { nodeIcon, useNodeSpecs } from "../../plugins/specs";
 
-const ICON_MAP: Record<string, LucideIcon> = {
-    Globe,
-    MessageSquare,
-    Database,
-    GitBranch,
-    Puzzle,
-    Wrench,
-};
-
-function DraggablePluginItem({ plugin }: { plugin: PluginDefinition }) {
-    const Icon = ICON_MAP[plugin.icon] || Puzzle;
+function DraggableNode({ spec }: { spec: NodeSpec }) {
+    const Icon = nodeIcon(spec.icon);
 
     const onDragStart = (event: React.DragEvent) => {
-        event.dataTransfer.setData("application/flux-node-type", plugin.type);
+        event.dataTransfer.setData("application/flux-node-type", spec.type);
         event.dataTransfer.effectAllowed = "move";
     };
 
@@ -37,26 +29,19 @@ function DraggablePluginItem({ plugin }: { plugin: PluginDefinition }) {
                 draggable
                 onDragStart={onDragStart}
                 className="cursor-grab active:cursor-grabbing"
-                tooltip={plugin.description}
+                tooltip={spec.description}
             >
                 <GripVertical className="w-3 h-3 opacity-30 shrink-0" />
-                <Icon className="w-4 h-4 shrink-0" style={{ color: plugin.color }} />
-                <span className="truncate">{plugin.label}</span>
+                <Icon className="w-4 h-4 shrink-0" style={{ color: spec.color }} />
+                <span className="truncate">{spec.label}</span>
             </SidebarMenuButton>
         </SidebarMenuItem>
     );
 }
 
 export function FlowSidebar() {
-    const grouped = useMemo(() => {
-        const map = new Map<PluginCategory, PluginDefinition[]>();
-        for (const plugin of Object.values(pluginRegistry)) {
-            const list = map.get(plugin.category) || [];
-            list.push(plugin);
-            map.set(plugin.category, list);
-        }
-        return map;
-    }, []);
+    const specs = useNodeSpecs();
+    const categories = useMemo(() => [...new Map(specs.map((s) => [s.category.label, s.category])).values()], [specs]);
 
     return (
         <Sidebar variant="floating" className="h-[calc(100vh-44px)] top-11">
@@ -66,20 +51,19 @@ export function FlowSidebar() {
             </SidebarHeader>
             <Separator />
             <SidebarContent>
-                {Array.from(grouped.entries()).map(([category, plugins]) => {
-                    const categoryMeta = PLUGIN_CATEGORIES[category];
-                    const CategoryIcon = ICON_MAP[categoryMeta.icon] || Puzzle;
+                {categories.map((category) => {
+                    const CategoryIcon = nodeIcon(category.icon);
 
                     return (
-                        <SidebarGroup key={category}>
+                        <SidebarGroup key={category.label}>
                             <SidebarGroupLabel>
                                 <CategoryIcon className="w-3.5 h-3.5 mr-1.5 opacity-60" />
-                                {categoryMeta.label}
+                                {category.label}
                             </SidebarGroupLabel>
                             <SidebarGroupContent>
                                 <SidebarMenu>
-                                    {plugins.map((plugin) => (
-                                        <DraggablePluginItem key={plugin.type} plugin={plugin} />
+                                    {specs.filter((s) => s.category.label === category.label).map((spec) => (
+                                        <DraggableNode key={spec.type} spec={spec} />
                                     ))}
                                 </SidebarMenu>
                             </SidebarGroupContent>

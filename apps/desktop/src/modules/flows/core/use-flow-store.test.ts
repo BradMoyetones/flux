@@ -129,6 +129,19 @@ describe('store de flujo por tab', () => {
         expect(flow.getFlowStore(tabId)).not.toBe(store); // se creó uno nuevo → el anterior se liberó
     });
 
+    it('renombrar un nodo actualiza los que lo usan y rechaza nombres repetidos', async () => {
+        const { store } = await setup();
+        await store.getState().loadWorkflow(FILE);
+        const [node] = store.getState().nodes;
+        const config = { message: '{{n1.data.body}}' };
+        store.getState().setNodes([node, { ...node, id: 'n2', data: { name: 'aviso', label: '', config } }]);
+
+        expect(store.getState().renameNode('n1', 'aviso')).toContain('aviso');
+        expect(store.getState().renameNode('n1', 'consulta')).toBeUndefined();
+        expect(store.getState().nodes[0].data.name).toBe('consulta');
+        expect(store.getState().nodes[1].data.config.message).toBe('{{consulta.data.body}}');
+    });
+
     it('un error de carga queda en el store (archivo borrado/fuera de workspace)', async () => {
         const { store } = await setup();
         apiMock.getWorkflow.mockRejectedValue({ code: 'STORAGE', message: 'El archivo no existe' });

@@ -1,5 +1,6 @@
 import { workflows } from './modules/workflows';
 import { execution } from './modules/execution';
+import { nodes } from './modules/nodes';
 import { runs } from './modules/runs';
 import { whatsapp } from './modules/whatsapp';
 import { window, system } from './modules/window';
@@ -14,6 +15,7 @@ import { notifications } from './modules/notifications';
 export const api = {
   workflows,
   execution,
+  nodes,
   runs,
   whatsapp,
   window,

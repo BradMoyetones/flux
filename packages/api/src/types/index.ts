@@ -46,6 +46,46 @@ export interface OpenedWorkflow extends Workflow {
   problems: string[];
 }
 
+export interface NodeFieldChoice {
+  value: string;
+  label: string;
+}
+
+export type NodeFieldKind =
+  | { kind: 'text'; multiline: boolean }
+  | { kind: 'json' }
+  | { kind: 'number'; min: number }
+  | { kind: 'toggle' }
+  | { kind: 'select'; options: NodeFieldChoice[]; retired: NodeFieldChoice[] }
+  | { kind: 'keyValue' }
+  | { kind: 'custom'; component: string }
+  | { kind: 'hidden' };
+
+export type NodeField = NodeFieldKind & {
+  key: string;
+  label: string;
+  default: unknown;
+  required: boolean;
+  help: string | null;
+  placeholder: string | null;
+  /** Este campo abre un grupo con este título. */
+  section: string | null;
+  /** El campo existe solo si se cumplen todas. */
+  when: { key: string; values: unknown[]; negate: boolean }[];
+};
+
+/** Un tipo de nodo, tal como lo describe Rust (`engine/spec.rs`). */
+export interface NodeSpec {
+  type: string;
+  label: string;
+  description: string;
+  icon: string;
+  color: string;
+  category: { label: string; icon: string };
+  summary: string[];
+  fields: NodeField[];
+}
+
 export type NodeStatus = 'pending' | 'running' | 'success' | 'error' | 'cancelled' | 'skipped';
 
 export interface NodeExecutionEvent {
