@@ -17,14 +17,15 @@ import (
 	"syscall"
 	"time"
 
-	_ "modernc.org/sqlite"
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waE2E"
+	"go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/store/sqlstore"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 	waLog "go.mau.fi/whatsmeow/util/log"
 	"google.golang.org/protobuf/proto"
+	_ "modernc.org/sqlite"
 )
 
 var (
@@ -83,6 +84,20 @@ func formatJID(phone string) types.JID {
 	return types.NewJID(phone, types.DefaultUserServer)
 }
 
+// WhatsApp drops clients that report an outdated version, without saying why. Asking for
+// the current one keeps the app connecting between whatsmeow updates; if that fails
+// (e.g. offline), the version bundled with whatsmeow is used.
+func useLatestWhatsAppVersion() {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	version, err := whatsmeow.GetLatestVersion(ctx, nil)
+	if err != nil {
+		log.Printf("Could not get the current WhatsApp version, using the bundled one: %v", err)
+		return
+	}
+	store.SetWAVersion(*version)
+}
+
 func main() {
 	port := flag.Int("port", 0, "HTTP server port")
 	dbPath := flag.String("db-path", "", "Path to SQLite session database")
@@ -101,6 +116,8 @@ func main() {
 	if err != nil {
 		log.Fatalf("Failed to connect to database: %v", err)
 	}
+
+	useLatestWhatsAppVersion()
 
 	deviceStore, err := container.GetFirstDevice(context.Background())
 	if err != nil {
@@ -147,7 +164,7 @@ func main() {
 	http.HandleFunc("/stats", handleStats)
 	http.HandleFunc("/groups", handleGroups)
 
-	server := &http.Server{Addr: fmt.Sprintf(":%d", *port)}
+	server := &http.Server{Addr: fmt.Sprintf("127.0.0.1:%d", *port)}
 
 	go func() {
 		log.Printf("Starting HTTP server on port %d", *port)

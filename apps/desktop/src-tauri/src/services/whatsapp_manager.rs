@@ -1,4 +1,7 @@
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 use tokio::sync::Mutex;
 use tauri::{AppHandle, Manager, Emitter};
 use tauri_plugin_shell::ShellExt;
@@ -63,6 +66,8 @@ impl WhatsAppManager {
 
         let app_clone = app.clone();
         let sid = session_id.to_string();
+        let exited = Arc::new(AtomicBool::new(false));
+        let exited_task = exited.clone();
 
         tokio::spawn(async move {
             while let Some(event) = rx.recv().await {
@@ -77,7 +82,9 @@ impl WhatsAppManager {
                 }
             }
 
-            let state = app_clone.state::<std::sync::Arc<crate::state::AppState>>();
+            exited_task.store(true, Ordering::Relaxed);
+
+            let state = app_clone.state::<Arc<crate::state::AppState>>();
             let mut sessions = state.wa_manager.sessions.lock().await;
 
             if sessions.contains_key(&sid) {
@@ -89,7 +96,17 @@ impl WhatsAppManager {
             }
         });
 
-        tokio::time::sleep(tokio::time::Duration::from_secs(2)).await;
+        // El sidecar abre el puerto cuando ya conectó con WhatsApp.
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while tokio::net::TcpStream::connect(("127.0.0.1", port)).await.is_err() {
+            if exited.load(Ordering::Relaxed) || Instant::now() >= deadline {
+                let _ = child.kill();
+                return Err(AppError::WhatsApp(
+                    "No se pudo conectar con WhatsApp. Revisa tu conexión a internet.".into(),
+                ));
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
 
         let info = WhatsAppSessionInfo {
             id: session_id.to_string(),
