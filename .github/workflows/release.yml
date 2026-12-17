@@ -46,8 +46,10 @@ jobs:
           if [ -z "$RELEASE" ]; then
             # latest.md empieza con un bloque YAML que usa la app, no la página de la release.
             awk 'NR==1 && /^---$/ {fm=1; next} fm && /^---$/ {fm=0; next} !fm' apps/desktop/releases/latest.md > notes.md
-            gh release create "$TAG" --draft --title "Flux $TAG" --notes-file notes.md --target "$GITHUB_SHA"
-            RELEASE="$(find_release)"
+            # Se usa el id que devuelve: la lista de releases tarda unos segundos en incluir el borrador.
+            ID="$(gh api "repos/$GH_REPO/releases" -f tag_name="$TAG" -f target_commitish="$GITHUB_SHA" \
+              -f name="Flux $TAG" -F draft=true -F body=@notes.md --jq .id)"
+            RELEASE="$ID true"
           fi
           if [ "${RELEASE#* }" != true ]; then
             echo "::error::No hay un borrador de $TAG (¿ya está publicada?)"
