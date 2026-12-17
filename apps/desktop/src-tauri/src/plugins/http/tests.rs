@@ -52,7 +52,8 @@ fn rows(pairs: &[(&str, &str)]) -> Value {
 }
 
 fn site(request: &str) -> (&'static str, &'static str, String) {
-    let logged_in = request.to_lowercase().contains("cookie: sid=abc");
+    // Las cookies de una petición no tienen un orden fijo.
+    let logged_in = request.to_lowercase().lines().any(|l| l.starts_with("cookie: ") && l.contains("sid=abc"));
     match request.split(' ').nth(1).unwrap() {
         "/login" if request.ends_with("clave=a+b%26&clave=2") => {
             ("302 Found", "Location: /inicio\r\nSet-Cookie: sid=abc; Path=/; HttpOnly\r\n", String::new())
