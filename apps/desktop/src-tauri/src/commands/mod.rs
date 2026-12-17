@@ -7,6 +7,7 @@ pub mod config;
 pub mod scheduler;
 pub mod notifications;
 pub mod runs;
+pub mod nodes;
 
 pub fn get_handlers() -> impl Fn(tauri::ipc::Invoke) -> bool {
     tauri::generate_handler![
@@ -36,6 +37,7 @@ pub fn get_handlers() -> impl Fn(tauri::ipc::Invoke) -> bool {
         execution::cmd_execute_workflow,
         execution::cmd_stop_workflow,
         execution::cmd_get_active_workflows,
+        nodes::cmd_list_nodes,
         runs::cmd_list_runs,
         runs::cmd_get_run,
         runs::cmd_clear_runs,

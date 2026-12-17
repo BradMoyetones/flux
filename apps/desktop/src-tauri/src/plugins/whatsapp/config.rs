@@ -2,24 +2,29 @@ use serde::{Deserialize, Serialize};
 
 pub const DEFAULT_ACCOUNT: &str = "default";
 
+/// Los campos que no se aplican a la acción elegida llegan vacíos (ver `plugin::spec`).
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct WhatsAppNodeConfig {
     pub action: WhatsAppAction,
 
-    /// Cuenta de WhatsApp (ver `WhatsAppManager`). Si falta, "default".
-    pub session_id: Option<String>,
+    /// Cuenta de WhatsApp (ver `WhatsAppManager`).
+    pub session_id: String,
 
-    // ──── Envío (todos los textos admiten interpolación) ────
-    pub send_to_group: Option<bool>,
-    /// Número de destino con código de país (ej: "+573001234567").
-    pub phone_number: Option<String>,
+    // ──── Envío ────
     /// ID del grupo de destino.
-    pub group_id: Option<String>,
-    pub message: Option<String>,
+    #[serde(default)]
+    pub group_id: String,
+    /// Número de destino con código de país (ej: "+573001234567").
+    #[serde(default)]
+    pub phone_number: String,
+    #[serde(default)]
+    pub message: String,
     /// Ruta a un archivo para enviar como adjunto.
-    pub media_path: Option<String>,
-    pub media_caption: Option<String>,
+    #[serde(default)]
+    pub media_path: String,
+    #[serde(default)]
+    pub media_caption: String,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]

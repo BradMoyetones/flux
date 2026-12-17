@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
+/// Los valores por defecto están en la descripción del nodo (`plugin::spec`).
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct HttpNodeConfig {
@@ -22,17 +23,15 @@ pub struct HttpNodeConfig {
     pub auth: Option<HttpAuth>,
 
     // ──── Behavior ────
-    /// Timeout en milisegundos. Default: 30000 (30s).
-    #[serde(default = "default_timeout")]
+    /// Timeout en milisegundos.
     pub timeout_ms: u64,
 
-    /// Máximo de redirects a seguir. `0` = no seguir redirects. Default: 10.
-    #[serde(default = "default_max_redirects")]
+    /// Máximo de redirects a seguir. `0` = no seguir redirects.
+    #[serde(default)]
     pub max_redirects: u32,
 
     /// Si es `true`, el motor sigue redirects automáticamente (default).
     /// Si es `false`, se devuelve la respuesta tal cual sin seguirlos.
-    #[serde(default = "default_follow_redirects")]
     pub follow_redirects: bool,
 
     // ──── SSL / TLS ────
@@ -50,17 +49,16 @@ pub struct HttpNodeConfig {
     pub query_params: HashMap<String, String>,
 
     // ──── Response ────
-    /// Cómo parsear la respuesta. Default: "auto" (intenta JSON, cae a texto).
-    #[serde(default = "default_response_type")]
+    /// Cómo parsear la respuesta. "auto" intenta JSON y cae a texto.
     pub response_type: ResponseType,
 
     // ──── Retry ────
-    /// Número de reintentos en caso de fallo de red o 5xx. Default: 0.
+    /// Número de reintentos en caso de fallo de red o 5xx.
     #[serde(default)]
     pub retry_count: u32,
 
-    /// Delay entre reintentos en ms. Default: 1000.
-    #[serde(default = "default_retry_delay")]
+    /// Delay entre reintentos en ms.
+    #[serde(default)]
     pub retry_delay_ms: u64,
 
     // ──── Cookies ────
@@ -125,9 +123,3 @@ pub enum ResponseType {
     Text,
     Binary,
 }
-
-fn default_timeout() -> u64 { 30_000 }
-fn default_max_redirects() -> u32 { 10 }
-fn default_follow_redirects() -> bool { true }
-fn default_response_type() -> ResponseType { ResponseType::Auto }
-fn default_retry_delay() -> u64 { 1_000 }

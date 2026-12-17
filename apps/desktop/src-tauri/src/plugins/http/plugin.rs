@@ -2,16 +2,64 @@ use std::time::Duration;
 use std::collections::HashMap;
 use async_trait::async_trait;
 use serde_json::{json, Value};
-use crate::core::context::ExecutionContext;
-use crate::plugins::registry::NodePlugin;
+use crate::engine::context::ExecutionContext;
+use crate::engine::registry::NodePlugin;
+use crate::engine::spec::{Field, NodeSpec, NETWORK};
 use super::config::{HttpNodeConfig, HttpMethod, HttpAuth, ApiKeyLocation, ResponseType};
 
 pub struct HttpPlugin;
 
+const FORM: &str = "application/x-www-form-urlencoded";
+const JSON: &str = "application/json";
+const WITH_BODY: [&str; 3] = ["POST", "PUT", "PATCH"];
+
+pub fn spec() -> NodeSpec {
+    NodeSpec {
+        node_type: "http",
+        label: "HTTP Request",
+        description: "Llama a una página o a una API y devuelve su respuesta.",
+        icon: "Globe",
+        color: "#3b82f6",
+        category: NETWORK,
+        summary: &["method", "url"],
+        fields: vec![
+            Field::select("method", "Método", &["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"].map(|m| (m, m))),
+            Field::text("url", "URL").required().placeholder("https://api.example.com/endpoint"),
+            Field::select(
+                "contentType",
+                "Content-Type",
+                &[JSON, FORM, "text/plain", "text/xml", "multipart/form-data", "application/octet-stream"].map(|t| (t, t)),
+            ),
+            Field::key_value("bodyParams", "Cuerpo (formulario)").when("method", WITH_BODY).when("contentType", [FORM]),
+            Field::json("body", "Cuerpo").placeholder(r#"{"clave": "valor"}"#).when("method", WITH_BODY).when("contentType", [JSON]),
+            Field::multiline("body", "Cuerpo").when("method", WITH_BODY).unless("contentType", [JSON, FORM]),
+            Field::key_value("headers", "Cabeceras").section("Cabeceras y parámetros"),
+            Field::key_value("queryParams", "Parámetros de la URL"),
+            Field::text("rawCookies", "Cookies")
+                .section("Cookies")
+                .placeholder("PHPSESSID={{login.data.cookies.PHPSESSID}}")
+                .help("Envía cookies de un nodo anterior con {{nodo.data.cookies.nombre}}."),
+            Field::toggle("persistCookies", "Guardar y reenviar las cookies", false),
+            Field::select(
+                "responseType",
+                "Leer la respuesta como",
+                &[("auto", "Automático"), ("json", "JSON"), ("text", "Texto"), ("binary", "Binario (base64)")],
+            )
+            .section("Respuesta"),
+            Field::toggle("followRedirects", "Seguir redirecciones", true).section("Comportamiento"),
+            Field::number("maxRedirects", "Máximo de redirecciones", 10).when("followRedirects", [true]),
+            Field::toggle("ignoreSslErrors", "Ignorar errores SSL", false),
+            Field::number("timeoutMs", "Tiempo máximo (ms)", 30_000),
+            Field::number("retryCount", "Reintentos", 0),
+            Field::number("retryDelayMs", "Espera entre reintentos (ms)", 1_000).unless("retryCount", [0]),
+        ],
+    }
+}
+
 #[async_trait]
 impl NodePlugin for HttpPlugin {
-    fn identifier(&self) -> &'static str {
-        "http"
+    fn spec(&self) -> NodeSpec {
+        spec()
     }
 
     async fn execute(&self, ctx: &ExecutionContext, config: &Value) -> Result<Value, String> {
@@ -107,7 +155,7 @@ impl NodePlugin for HttpPlugin {
         }
 
         // Body — bodyParams tiene prioridad si el content-type es form-urlencoded
-        let is_form = cfg.content_type.as_deref() == Some("application/x-www-form-urlencoded");
+        let is_form = cfg.content_type.as_deref() == Some(FORM);
         if is_form && !cfg.body_params.is_empty() {
             // Construir el body desde los pares clave-valor
             let form_body: String = cfg.body_params

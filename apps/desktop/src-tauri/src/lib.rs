@@ -1,5 +1,6 @@
 mod commands;
 mod core;
+mod engine;
 mod errors;
 mod models;
 mod plugins;
@@ -149,7 +150,7 @@ pub fn run() {
                 config: Arc::new(storage::config::ConfigService::new(config)),
                 db,
                 scheduler: Arc::new(scheduler),
-                registry: Arc::new(crate::plugins::build_registry()),
+                registry: Arc::new(crate::plugins::build_registry(app.handle(), &wa_manager)),
                 active_executions: std::sync::Mutex::new(std::collections::HashMap::new()),
             });
             let scheduler_for_restore = Arc::clone(&app_state.scheduler);

@@ -2,15 +2,63 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use serde_json::{json, Value};
-use tauri::Manager;
+use tauri::AppHandle;
 
 use super::config::{WhatsAppAction, WhatsAppNodeConfig, DEFAULT_ACCOUNT};
-use crate::core::context::ExecutionContext;
+use crate::engine::context::ExecutionContext;
+use crate::engine::registry::NodePlugin;
+use crate::engine::spec::{Field, NodeSpec, MESSAGING};
 use crate::models::workflow::Workflow;
-use crate::plugins::registry::NodePlugin;
-use crate::state::AppState;
+use crate::services::whatsapp_manager::WhatsAppManager;
 
-pub struct WhatsAppPlugin;
+pub struct WhatsAppPlugin {
+    pub app: AppHandle,
+    pub wa: Arc<WhatsAppManager>,
+}
+
+const SEND: [&str; 2] = ["send_message", "send_media"];
+
+pub fn spec() -> NodeSpec {
+    NodeSpec {
+        node_type: "whatsapp",
+        label: "WhatsApp",
+        description: "Envía mensajes y archivos a contactos o grupos.",
+        icon: "MessageSquare",
+        color: "#22c55e",
+        category: MESSAGING,
+        summary: &["action", "groupName", "phoneNumber", "message"],
+        fields: vec![
+            Field::custom("sessionId", "Cuenta de WhatsApp", "whatsapp-account", DEFAULT_ACCOUNT),
+            Field::select(
+                "action",
+                "Acción",
+                &[("send_message", "Enviar texto"), ("send_media", "Enviar archivo"), ("check_session", "Comprobar sesión")],
+            )
+            .retired(&[("get_contacts", "Contactos"), ("get_group_info", "Grupos")]),
+            Field::toggle("sendToGroup", "Enviar a un grupo", false).when("action", SEND),
+            Field::custom("groupId", "Grupo de destino", "whatsapp-group", "")
+                .required()
+                .when("action", SEND)
+                .when("sendToGroup", [true]),
+            Field::hidden("groupName").when("action", SEND).when("sendToGroup", [true]),
+            Field::custom("phoneNumber", "Número de teléfono", "whatsapp-contact", "")
+                .required()
+                .when("action", SEND)
+                .unless("sendToGroup", [true])
+                .help("Con el código de país. También admite variables: {{nodo.data.body.phone}}"),
+            Field::multiline("message", "Mensaje")
+                .required()
+                .when("action", ["send_message"])
+                .placeholder("{{global.timeEmoji}} Hola {{http_1.data.body.user}}")
+                .help("Usa {{ }} para insertar datos de nodos anteriores o variables."),
+            Field::text("mediaPath", "Ruta del archivo")
+                .required()
+                .when("action", ["send_media"])
+                .placeholder("/ruta/al/archivo.pdf"),
+            Field::text("mediaCaption", "Texto que acompaña al archivo").when("action", ["send_media"]),
+        ],
+    }
+}
 
 /// Cuentas que usa un flujo, para conectarlas antes de que le toque ejecutarse.
 pub fn accounts_used(workflow: &Workflow) -> Vec<String> {
@@ -25,56 +73,36 @@ pub fn accounts_used(workflow: &Workflow) -> Vec<String> {
     accounts
 }
 
-fn required(value: Option<String>, missing: &str) -> Result<String, String> {
-    value.filter(|v| !v.trim().is_empty()).ok_or_else(|| missing.to_string())
-}
-
-fn recipient(cfg: &WhatsAppNodeConfig) -> Result<String, String> {
-    if cfg.send_to_group.unwrap_or(false) {
-        required(cfg.group_id.clone(), "Elige el grupo de destino")
-    } else {
-        required(cfg.phone_number.clone(), "Falta el número de destino")
-    }
-}
-
 #[async_trait]
 impl NodePlugin for WhatsAppPlugin {
-    fn identifier(&self) -> &'static str {
-        "whatsapp"
+    fn spec(&self) -> NodeSpec {
+        spec()
     }
 
-    async fn execute(&self, ctx: &ExecutionContext, config: &Value) -> Result<Value, String> {
+    async fn execute(&self, _ctx: &ExecutionContext, config: &Value) -> Result<Value, String> {
         let cfg: WhatsAppNodeConfig = serde_json::from_value(config.clone())
             .map_err(|e| format!("La configuración del nodo de WhatsApp no es válida: {e}"))?;
 
-        // Primero se valida el nodo, para no conectar una cuenta que no va a hacer nada.
+        // Solo llega uno de los dos: el otro no se aplica.
+        let to = if cfg.group_id.is_empty() { &cfg.phone_number } else { &cfg.group_id };
         let (method, params) = match cfg.action {
-            WhatsAppAction::SendMessage => (
-                "send_text",
-                json!({ "to": recipient(&cfg)?, "text": required(cfg.message.clone(), "Falta el mensaje")? }),
-            ),
-            WhatsAppAction::SendMedia => (
-                "send_file",
-                json!({
-                    "to": recipient(&cfg)?,
-                    "path": required(cfg.media_path.clone(), "Falta la ruta del archivo")?,
-                    "caption": cfg.media_caption.clone().unwrap_or_default(),
-                }),
-            ),
+            WhatsAppAction::SendMessage => ("send_text", json!({ "to": to, "text": cfg.message })),
+            WhatsAppAction::SendMedia => {
+                ("send_file", json!({ "to": to, "path": cfg.media_path, "caption": cfg.media_caption }))
+            }
             WhatsAppAction::CheckSession => ("", Value::Null),
             WhatsAppAction::GetContacts => ("contacts", Value::Null),
             WhatsAppAction::GetGroupInfo => ("groups", Value::Null),
         };
 
-        let account = cfg.session_id.as_deref().unwrap_or(DEFAULT_ACCOUNT);
-        let wa = Arc::clone(&ctx.app.state::<Arc<AppState>>().wa_manager);
-        wa.ensure_connected(&ctx.app, account).await.map_err(|e| e.to_string())?;
+        let account = cfg.session_id.as_str();
+        self.wa.ensure_connected(&self.app, account).await.map_err(|e| e.to_string())?;
 
         if matches!(cfg.action, WhatsAppAction::CheckSession) {
-            let info = wa.list().into_iter().find(|a| a.id == account);
+            let info = self.wa.list().into_iter().find(|a| a.id == account);
             return Ok(json!({ "connected": true, "phone": info.and_then(|a| a.phone) }));
         }
-        wa.call(&ctx.app, account, method, params).await.map_err(|e| e.to_string())
+        self.wa.call(&self.app, account, method, params).await.map_err(|e| e.to_string())
     }
 }
 

@@ -1,0 +1,318 @@
+//! Resuelve las expresiones `{{ ... }}` de la configuración de un nodo.
+//!
+//! Si una expresión no se puede resolver devuelve `Err` (el nodo falla con un mensaje
+//! claro) en lugar de enviar el texto `{{...}}` al destino.
+
+use std::sync::OnceLock;
+
+use regex::{Captures, Regex};
+use serde_json::{Map, Value};
+
+use super::context::ExecutionContext;
+use super::spec::{Field, FieldKind, NodeSpec};
+
+/// Deja la configuración lista para ejecutar: solo los campos que se aplican, con su
+/// valor inicial si faltan, las expresiones resueltas y el tipo que declara cada uno.
+pub fn resolve_config(spec: &NodeSpec, saved: &Value, ctx: &ExecutionContext) -> Result<Value, String> {
+    let empty = Map::new();
+    let saved = saved.as_object().unwrap_or(&empty);
+    let mut config = Map::new();
+
+    // Lo que el nodo no describe llega igual: puede venir de un archivo editado a mano.
+    for (key, value) in saved {
+        if !spec.fields.iter().any(|f| f.key == key) {
+            config.insert(key.clone(), render_texts(value, ctx)?);
+        }
+    }
+    for field in spec.active_fields(saved) {
+        let value = resolve_field(field, saved.get(field.key), ctx)?;
+        if field.required && value.as_str().is_some_and(|v| v.trim().is_empty()) {
+            return Err(format!("Falta «{}»", field.label));
+        }
+        config.insert(field.key.to_string(), value);
+    }
+    Ok(Value::Object(config))
+}
+
+fn resolve_field(field: &Field, saved: Option<&Value>, ctx: &ExecutionContext) -> Result<Value, String> {
+    let saved = saved.filter(|v| !v.is_null()).unwrap_or(&field.default);
+    match (&field.kind, saved) {
+        (FieldKind::Number { .. }, Value::String(template)) => match render(template, ctx)? {
+            Value::String(text) if text.trim().is_empty() => Ok(field.default.clone()),
+            Value::String(text) => serde_json::from_str::<serde_json::Number>(text.trim())
+                .map(Value::Number)
+                .map_err(|_| format!("«{}» debe ser un número y es '{text}'", field.label)),
+            value => Ok(value),
+        },
+        (FieldKind::Toggle, Value::String(template)) => match render(template, ctx)? {
+            Value::String(text) => Ok(Value::Bool(text.trim() == "true")),
+            value => Ok(value),
+        },
+        (FieldKind::Json, Value::String(template)) => render_json(template, ctx).map(Value::String),
+        (FieldKind::Json, value) => Ok(Value::String(render_texts(value, ctx)?.to_string())),
+        (FieldKind::Number { .. } | FieldKind::Toggle | FieldKind::Hidden, value) => Ok(value.clone()),
+        (FieldKind::KeyValue, value) => render_texts(value, ctx),
+        (FieldKind::Text { .. } | FieldKind::Select { .. } | FieldKind::Custom { .. }, value) => {
+            render_text(&to_text(value), ctx).map(Value::String)
+        }
+    }
+}
+
+fn expressions() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"\{\{\s*(.+?)\s*\}\}").unwrap())
+}
+
+/// Sustituye cada expresión por lo que devuelva `insert`, que recibe el texto que va
+/// entre la expresión anterior y esta.
+fn replace(
+    template: &str,
+    ctx: &ExecutionContext,
+    mut insert: impl FnMut(&str, Value) -> String,
+) -> Result<String, String> {
+    let mut out = String::with_capacity(template.len());
+    let mut last = 0;
+    for caps in expressions().captures_iter(template) {
+        let (whole, expression) = parts(&caps);
+        let before = &template[last..whole.start()];
+        out.push_str(before);
+        out.push_str(&insert(before, resolve(expression, ctx)?));
+        last = whole.end();
+    }
+    out.push_str(&template[last..]);
+    Ok(out)
+}
+
+fn parts<'t>(caps: &Captures<'t>) -> (regex::Match<'t>, &'t str) {
+    (caps.get(0).unwrap(), caps.get(1).unwrap().as_str())
+}
+
+pub fn render_text(template: &str, ctx: &ExecutionContext) -> Result<String, String> {
+    replace(template, ctx, |_, value| to_text(&value))
+}
+
+/// Como `render_text`, pero si todo el texto es una sola expresión conserva su tipo.
+fn render(template: &str, ctx: &ExecutionContext) -> Result<Value, String> {
+    if let Some(caps) = expressions().captures(template) {
+        let (whole, expression) = parts(&caps);
+        if whole.len() == template.len() {
+            return resolve(expression, ctx);
+        }
+    }
+    render_text(template, ctx).map(Value::String)
+}
+
+/// Inserta en un texto JSON. Entre comillas el valor se escapa, para que unas comillas o
+/// un salto de línea no rompan el documento. Fuera de ellas va tal cual, así se puede
+/// insertar un número o un objeto entero.
+fn render_json(template: &str, ctx: &ExecutionContext) -> Result<String, String> {
+    let mut quoted = false;
+    replace(template, ctx, |before, value| {
+        let mut escaped = false;
+        for c in before.chars() {
+            match c {
+                _ if escaped => escaped = false,
+                '\\' => escaped = true,
+                '"' => quoted = !quoted,
+                _ => {}
+            }
+        }
+        match value {
+            Value::String(text) if !quoted => text,
+            value if !quoted => value.to_string(),
+            value => {
+                let literal = Value::String(to_text(&value)).to_string();
+                literal[1..literal.len() - 1].to_string()
+            }
+        }
+    })
+}
+
+/// Resuelve los textos que haya dentro de un valor.
+fn render_texts(value: &Value, ctx: &ExecutionContext) -> Result<Value, String> {
+    Ok(match value {
+        Value::String(text) => Value::String(render_text(text, ctx)?),
+        Value::Object(map) => Value::Object(
+            map.iter().map(|(k, v)| Ok((k.clone(), render_texts(v, ctx)?))).collect::<Result<_, String>>()?,
+        ),
+        Value::Array(items) => Value::Array(items.iter().map(|v| render_texts(v, ctx)).collect::<Result<_, _>>()?),
+        other => other.clone(),
+    })
+}
+
+fn to_text(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.clone(),
+        Value::Null => String::new(),
+        other => other.to_string(),
+    }
+}
+
+fn resolve(expression: &str, ctx: &ExecutionContext) -> Result<Value, String> {
+    let (root, path) = expression.split_once('.').unwrap_or((expression, ""));
+    match root {
+        "global" => resolve_global(path).map(Value::String),
+        // `custom` es el nombre anterior de `vars`.
+        "vars" | "custom" => ctx.variable(path).map(Value::String),
+        // `env.*` fue eliminado a propósito: los .flux son compartibles y exponer las
+        // variables de entorno del proceso permitiría exfiltrar datos del equipo.
+        "env" => Err("{{env.*}} ya no está disponible. Usa una variable (vars.*)".to_string()),
+        node => {
+            let result = ctx.result(node).ok_or_else(|| {
+                format!("El nodo '{node}' no tiene resultado (¿está conectado antes de este nodo y se ejecutó con éxito?)")
+            })?;
+            // Valen tanto nodo.data.ruta como nodo.ruta
+            let path = if path == "data" { "" } else { path.strip_prefix("data.").unwrap_or(path) };
+            navigate(node, &result, path)
+        }
+    }
+}
+
+fn navigate(node: &str, value: &Value, path: &str) -> Result<Value, String> {
+    let mut current = value;
+    for key in path.split('.').filter(|k| !k.is_empty()) {
+        // Un array se recorre por posición: "items.0.name"
+        let next = match key.parse::<usize>() {
+            Ok(index) if current.is_array() => current.get(index),
+            _ => current.get(key),
+        };
+        current = next.ok_or_else(|| format!("{node}.{path}: el campo '{key}' no existe en el resultado"))?;
+    }
+    Ok(current.clone())
+}
+
+fn resolve_global(key: &str) -> Result<String, String> {
+    let now = chrono::Local::now();
+
+    Ok(match key {
+        "time_pm" => now.format("%I:%M %p").to_string(),
+        "time_24" => now.format("%H:%M").to_string(),
+        "date" => now.format("%Y-%m-%d").to_string(),
+        "datetime" => now.format("%Y-%m-%d %H:%M:%S").to_string(),
+        "timestamp" => now.timestamp().to_string(),
+        "day_name" => now.format("%A").to_string(),
+        "month_name" => now.format("%B").to_string(),
+        "year" => now.format("%Y").to_string(),
+        "timeEmoji" => get_clock_emoji(&now),
+        _ => return Err(format!("'global.{key}' no existe")),
+    })
+}
+
+/// Devuelve el emoji de reloj correcto para la hora actual,
+/// mapeando las 24 posiciones del reloj analógico (12 horas en punto + 12 medias horas).
+fn get_clock_emoji(now: &chrono::DateTime<chrono::Local>) -> String {
+    let hour_12 = now.format("%I").to_string().parse::<u32>().unwrap_or(12);
+    let minute = now.format("%M").to_string().parse::<u32>().unwrap_or(0);
+
+    let emoji = match (hour_12, minute >= 30) {
+        (1, false)  => "🕐",
+        (1, true)   => "🕜",
+        (2, false)  => "🕑",
+        (2, true)   => "🕝",
+        (3, false)  => "🕒",
+        (3, true)   => "🕞",
+        (4, false)  => "🕓",
+        (4, true)   => "🕟",
+        (5, false)  => "🕔",
+        (5, true)   => "🕠",
+        (6, false)  => "🕕",
+        (6, true)   => "🕡",
+        (7, false)  => "🕖",
+        (7, true)   => "🕢",
+        (8, false)  => "🕗",
+        (8, true)   => "🕣",
+        (9, false)  => "🕘",
+        (9, true)   => "🕤",
+        (10, false) => "🕙",
+        (10, true)  => "🕥",
+        (11, false) => "🕚",
+        (11, true)  => "🕦",
+        (12, false) => "🕛",
+        (12, true)  => "🕧",
+        _ => "🕛",
+    };
+
+    emoji.to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use serde_json::json;
+
+    use super::*;
+    use crate::engine::spec::{Field, NETWORK};
+    use crate::state::GlobalVariable;
+
+    fn ctx() -> ExecutionContext {
+        let ctx = ExecutionContext::new(Arc::new(|key| match key {
+            "clave" => Ok(GlobalVariable { key: key.into(), value: "s3creta".into(), secret: true }),
+            _ => Err(format!("La variable '{key}' no existe")),
+        }));
+        ctx.set_result("consulta", json!({ "total": 42, "texto": "dijo \"hola\"\n", "nada": null, "lista": [{ "id": 7 }] }));
+        ctx
+    }
+
+    fn spec(fields: Vec<Field>) -> NodeSpec {
+        NodeSpec {
+            node_type: "prueba", label: "", description: "", icon: "", color: "", category: NETWORK, summary: &[], fields,
+        }
+    }
+
+    #[test]
+    fn values_are_found_by_path_with_or_without_data() {
+        let ctx = ctx();
+        let text = |t: &str| render_text(t, &ctx);
+        assert_eq!(text("Hay {{consulta.total}} y {{ consulta.data.lista.0.id }}").unwrap(), "Hay 42 y 7");
+        assert_eq!(text("{{vars.clave}}{{custom.clave}}").unwrap(), "s3cretas3creta");
+        assert!(text("{{consulta.falta}}").unwrap_err().contains("falta"));
+        assert!(text("{{otro.total}}").is_err());
+        assert_eq!(ctx.redact("error en s3creta"), "error en ••••");
+    }
+
+    #[test]
+    fn quotes_inside_a_value_do_not_break_a_json_body() {
+        let body = render_json(
+            r#"{"nota \"1\"": "{{consulta.texto}}", "n": {{consulta.total}}, "nada": {{consulta.nada}}, "t": "{{consulta.total}}", "lista": {{consulta.lista}}}"#,
+            &ctx(),
+        )
+        .unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&body).unwrap(),
+            json!({ "nota \"1\"": "dijo \"hola\"\n", "n": 42, "nada": null, "t": "42", "lista": [{ "id": 7 }] })
+        );
+    }
+
+    #[test]
+    fn each_field_gets_the_type_it_declares() {
+        let spec = spec(vec![
+            Field::number("espera", "Espera", 5),
+            Field::number("limite", "Límite", 10),
+            Field::text("telefono", "Teléfono"),
+            Field::key_value("cabeceras", "Cabeceras"),
+        ]);
+        let saved = json!({
+            "espera": "{{consulta.total}}", "telefono": "{{consulta.total}}",
+            "cabeceras": { "X-Total": "{{consulta.total}}" }, "otro": "{{consulta.total}}",
+        });
+        assert_eq!(
+            resolve_config(&spec, &saved, &ctx()).unwrap(),
+            json!({ "espera": 42, "limite": 10, "telefono": "42", "cabeceras": { "X-Total": "42" }, "otro": "42" })
+        );
+        let error = resolve_config(&spec, &json!({ "espera": "pronto" }), &ctx()).unwrap_err();
+        assert!(error.contains("Espera"), "{error}");
+    }
+
+    #[test]
+    fn fields_that_do_not_apply_are_neither_resolved_nor_required() {
+        let spec = spec(vec![
+            Field::toggle("grupo", "Grupo", false),
+            Field::text("id", "Destino").required().when("grupo", [true]),
+            Field::text("numero", "Número").required().unless("grupo", [true]),
+        ]);
+        let saved = json!({ "grupo": true, "id": "g1", "numero": "{{nodo_borrado.x}}" });
+        assert_eq!(resolve_config(&spec, &saved, &ctx()).unwrap(), json!({ "grupo": true, "id": "g1" }));
+        assert_eq!(resolve_config(&spec, &json!({}), &ctx()).unwrap_err(), "Falta «Número»");
+    }
+}

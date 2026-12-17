@@ -102,7 +102,11 @@ pub fn init_terminal_logger(app: AppHandle) -> TerminalLayer {
                     if let Ok(mut h) = history_arc.lock() {
                         h.push_str(&msg);
                         if h.len() > 100 * 1024 {
-                            let drain_amt = h.len() - (50 * 1024);
+                            // Cortar en medio de una letra con tilde haría caer este hilo.
+                            let mut drain_amt = h.len() - (50 * 1024);
+                            while !h.is_char_boundary(drain_amt) {
+                                drain_amt += 1;
+                            }
                             h.drain(..drain_amt);
                         }
                     }

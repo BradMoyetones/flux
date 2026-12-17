@@ -1,6 +1,6 @@
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
-#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
+#[derive(Debug, Serialize, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub enum NodeStatus {
     Pending,
@@ -13,7 +13,21 @@ pub enum NodeStatus {
     Skipped,
 }
 
-#[derive(Debug, Serialize, Deserialize, Clone)]
+impl NodeStatus {
+    /// Como se guarda en el historial.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Pending => "pending",
+            Self::Running => "running",
+            Self::Success => "success",
+            Self::Error => "error",
+            Self::Cancelled => "cancelled",
+            Self::Skipped => "skipped",
+        }
+    }
+}
+
+#[derive(Debug, Serialize, Clone)]
 pub struct NodeExecutionEvent {
     pub workflow_id: String,
     pub node_id: String,
@@ -22,7 +36,7 @@ pub struct NodeExecutionEvent {
     pub error: Option<String>,
 }
 
-#[derive(Debug, Serialize, Deserialize, Clone)]
+#[derive(Debug, Serialize, Clone)]
 pub struct WorkflowExecutionEvent {
     pub workflow_id: String,
     pub status: NodeStatus,

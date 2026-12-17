@@ -4,9 +4,6 @@ use thiserror::Error;
 
 #[derive(Error, Debug)]
 pub enum AppError {
-    #[error("Falló el nodo '{step_id}': {message}")]
-    StepExecution { step_id: String, message: String },
-
     #[error("{0}")]
     InvalidConfig(String),
 
@@ -37,7 +34,6 @@ impl Serialize for AppError {
         let mut state = serializer.serialize_struct("AppError", 3)?;
         
         let (code, category) = match self {
-            AppError::StepExecution { .. } => ("STEP_EXECUTION", "execution"),
             AppError::InvalidConfig(_) => ("INVALID_CONFIG", "config"),
             AppError::WhatsApp(_) => ("WHATSAPP", "sidecar"),
             AppError::Scheduler(_) => ("SCHEDULER", "scheduler"),
