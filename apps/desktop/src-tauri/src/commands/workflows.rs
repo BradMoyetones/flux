@@ -5,7 +5,7 @@ use tauri::{AppHandle, State, command};
 use crate::models::workflow::Workflow;
 use crate::state::AppState;
 use crate::storage::file_scanner::{
-    scan_flux_paths, save_workflow_file, delete_workflow_file, rename_workflow_file,
+    scan_flux_paths, create_workflow_file, save_workflow_file, delete_workflow_file, rename_workflow_file,
     ensure_workflow_path, read_disk_metadata, FluxEntry,
 };
 use crate::errors::AppError;
@@ -121,6 +121,27 @@ pub async fn cmd_get_workflow(
     .map_err(join_error)?
 }
 
+/// Crea el archivo de un workflow nuevo. Falla si ya existe uno con ese nombre.
+#[command]
+pub async fn cmd_create_workflow(
+    state: State<'_, Arc<AppState>>,
+    path: String,
+    workflow: Workflow,
+) -> Result<(), AppError> {
+    let workspaces = state.config.workspaces();
+
+    tauri::async_runtime::spawn_blocking(move || -> Result<(), AppError> {
+        ensure_workflow_path(&workspaces, &path)?;
+        let mut value = serde_json::to_value(&workflow)?;
+        if let Some(obj) = value.as_object_mut() {
+            obj.remove("path"); // dato de runtime, igual que al guardar
+        }
+        create_workflow_file(&path, &serde_json::to_string_pretty(&value)?)
+    })
+    .await
+    .map_err(join_error)?
+}
+
 /// Registra un workflow recién creado en el índice.
 #[command]
 pub async fn cmd_register_workflow(
@@ -136,7 +157,7 @@ pub async fn cmd_register_workflow(
     state.db.upsert_index(&FluxEntry { name, path, workspace })
 }
 
-/// Elimina un archivo .flux del disco y lo quita del índice (y del scheduler).
+/// Mueve un archivo .flux a la papelera y lo quita del índice (y del scheduler).
 #[command]
 pub async fn cmd_delete_workflow(
     app: AppHandle,
@@ -146,7 +167,7 @@ pub async fn cmd_delete_workflow(
     let workspaces = state.config.workspaces();
     let path_clone = path.clone();
 
-    // Borrar el archivo físico (devolvemos el id para detener su ejecución/programación)
+    // Mover el archivo a la papelera (devolvemos el id para detener su ejecución/programación)
     let workflow_id = tauri::async_runtime::spawn_blocking(move || -> Result<Option<String>, AppError> {
         ensure_workflow_path(&workspaces, &path_clone)?;
         let id = std::fs::read_to_string(&path_clone)

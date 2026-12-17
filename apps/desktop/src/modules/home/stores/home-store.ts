@@ -1,7 +1,9 @@
 import { create } from 'zustand';
+import { toast } from 'sonner';
 import { api, type FluxEntry, type Workspace } from '@flux/api';
 import { tabActions } from '@/shared/state/tabs';
 import { flowTabPath } from '@/shared/router/route-meta';
+import { errorMessage } from '@/shared/utils/error-message';
 
 export type ViewMode = 'grid' | 'list';
 export type SortMode = 'recent' | 'name';
@@ -107,7 +109,7 @@ export const useHomeStore = create<HomeStore>()((set, get) => ({
             tabActions.getTabs().filter((t) => t.path === route).forEach((t) => tabActions.close(t.id));
             await get().loadData();
         } catch (error) {
-            console.error('Failed to delete workflow', error);
+            toast.error('No se pudo eliminar el flujo', { description: errorMessage(error) });
         }
     },
 

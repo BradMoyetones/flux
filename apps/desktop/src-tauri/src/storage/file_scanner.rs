@@ -44,6 +44,26 @@ pub fn save_workflow_file(path: &str, content: &str) -> Result<(), AppError> {
     write_atomic(&path_buf, content)
 }
 
+/// Crea un workflow nuevo. Falla si el archivo ya existe: nunca pisa otro flujo.
+pub fn create_workflow_file(path: &str, content: &str) -> Result<(), AppError> {
+    // `create_new` reserva el nombre de forma atómica (también en discos que no
+    // distinguen mayúsculas), así dos creaciones a la vez no se pisan.
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::AlreadyExists => {
+                AppError::Storage("Ya existe un flujo con ese nombre en este workspace".into())
+            }
+            _ => AppError::Storage(e.to_string()),
+        })?;
+
+    save_workflow_file(path, content).inspect_err(|_| {
+        let _ = std::fs::remove_file(path);
+    })
+}
+
 /// Escritura atómica: escribe a un temporal en el mismo directorio, hace fsync y
 /// renombra. Un crash a mitad de escritura nunca deja un `.flux` truncado.
 pub fn write_atomic(path: &Path, content: &str) -> Result<(), AppError> {
@@ -137,7 +157,7 @@ pub fn touch_workflow_metadata(path: &str, workflow_id: &str) -> Option<Workflow
     Some(meta)
 }
 
-/// Elimina un archivo .flux del disco. Requiere ruta absoluta.
+/// Mueve un archivo .flux a la papelera del sistema. Requiere ruta absoluta.
 pub fn delete_workflow_file(path: &str) -> Result<(), AppError> {
     let path_buf = PathBuf::from(path);
     if !path_buf.is_absolute() {
@@ -146,7 +166,18 @@ pub fn delete_workflow_file(path: &str) -> Result<(), AppError> {
     if !path_buf.exists() {
         return Err(AppError::Storage(format!("El archivo no existe: {}", path)));
     }
-    std::fs::remove_file(path_buf).map_err(|e| AppError::Storage(e.to_string()))
+
+    #[allow(unused_mut)]
+    let mut trash = trash::TrashContext::default();
+    // El método por defecto automatiza Finder y macOS pediría permiso al usuario.
+    #[cfg(target_os = "macos")]
+    {
+        use trash::macos::{DeleteMethod, TrashContextExtMacos};
+        trash.set_delete_method(DeleteMethod::NsFileManager);
+    }
+    trash
+        .delete(&path_buf)
+        .map_err(|e| AppError::Storage(format!("No se pudo mover a la papelera: {e}")))
 }
 
 /// Renombra un archivo .flux en disco y devuelve la nueva ruta.
@@ -278,6 +309,19 @@ mod tests {
         let gone = ws.join("gone.flux");
         assert!(touch_workflow_metadata(gone.to_str().unwrap(), "abc").is_none());
         assert!(!gone.exists());
+
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn creating_a_workflow_never_overwrites_an_existing_one() {
+        let ws = temp_workspace("create");
+        let file = ws.join("ventas.flux");
+        let path = file.to_str().unwrap();
+
+        create_workflow_file(path, "original").unwrap();
+        assert!(create_workflow_file(path, "nuevo").is_err());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "original");
 
         let _ = std::fs::remove_dir_all(&ws);
     }

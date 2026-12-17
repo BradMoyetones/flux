@@ -4,31 +4,31 @@ use thiserror::Error;
 
 #[derive(Error, Debug)]
 pub enum AppError {
-    #[error("Step execution failed in '{step_id}': {message}")]
+    #[error("Falló el nodo '{step_id}': {message}")]
     StepExecution { step_id: String, message: String },
 
-    #[error("Invalid configuration: {0}")]
+    #[error("{0}")]
     InvalidConfig(String),
 
-    #[error("HTTP error: {0}")]
+    #[error("Error HTTP: {0}")]
     HttpClient(String),
 
-    #[error("WhatsApp error: {0}")]
+    #[error("WhatsApp: {0}")]
     WhatsApp(String),
 
-    #[error("Scheduler error: {0}")]
+    #[error("Programación: {0}")]
     Scheduler(String),
 
-    #[error("Storage error: {0}")]
+    #[error("{0}")]
     Storage(String),
 
-    #[error("Sidecar error: {0}")]
+    #[error("Proceso de WhatsApp: {0}")]
     Sidecar(String),
 
-    #[error("Workflow already running: {0}")]
+    #[error("El flujo ya se está ejecutando: {0}")]
     AlreadyRunning(String),
 
-    #[error("Internal error: {0}")]
+    #[error("Error interno: {0}")]
     Internal(String),
 }
 

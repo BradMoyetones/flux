@@ -9,6 +9,7 @@ import { workspaceName } from "../../lib/format";
 import { useHomeStore } from "../../stores/home-store";
 import { useTabs } from '@/shared/state/tabs';
 import { flowTabPath } from '@/shared/router/route-meta';
+import { errorMessage } from '@/shared/utils/error-message';
 
 export function CreateFlowDialog() {
     const open = useHomeStore((state) => state.dialogOpen);
@@ -70,7 +71,7 @@ export function CreateFlowDialog() {
                 edges: []
             };
 
-            await api.workflows.saveWorkflow(fullPath, newWorkflow as any);
+            await api.workflows.createWorkflow(fullPath, newWorkflow as any);
             
             // Registrar en el índice para que aparezca instantáneamente en el Home
             await api.workflows.registerWorkflow(
@@ -84,9 +85,9 @@ export function CreateFlowDialog() {
             openTab(flowTabPath(fullPath));
             
             onOpenChange(false);
-        } catch (err: any) {
+        } catch (err) {
             console.error("Failed to create workflow:", err);
-            setError(typeof err === 'string' ? err : "Ocurrió un error al guardar el archivo");
+            setError(errorMessage(err));
         } finally {
             setLoading(false);
         }

@@ -69,6 +69,35 @@ pub struct Edge {
     pub id: String,
     pub source: String, // source Node ID
     pub target: String, // target Node ID
+    // El front usa camelCase. El alias lee los `.flux` guardados antes de este cambio.
+    #[serde(rename = "sourceHandle", alias = "source_handle")]
     pub source_handle: Option<String>,
+    #[serde(rename = "targetHandle", alias = "target_handle")]
     pub target_handle: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn edge_handles_survive_a_round_trip() {
+        let edge: Edge = serde_json::from_str(
+            r#"{"id":"e","source":"a","target":"b","sourceHandle":"true","targetHandle":"in"}"#,
+        )
+        .unwrap();
+        let saved = serde_json::to_value(&edge).unwrap();
+        assert_eq!(saved["sourceHandle"], "true");
+        assert_eq!(saved["targetHandle"], "in");
+    }
+
+    #[test]
+    fn edges_saved_by_older_versions_still_load() {
+        let edge: Edge = serde_json::from_str(
+            r#"{"id":"e","source":"a","target":"b","source_handle":"true","target_handle":null}"#,
+        )
+        .unwrap();
+        assert_eq!(edge.source_handle.as_deref(), Some("true"));
+        assert_eq!(edge.target_handle, None);
+    }
 }

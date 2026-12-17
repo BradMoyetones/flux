@@ -28,14 +28,8 @@ import {
 
 import { FLOW_ROUTE_PATTERN, resolveRoute } from '@/shared/router/route-meta';
 import { useTabId } from '@/shared/state/tab-context';
+import { errorMessage } from '@/shared/utils/error-message';
 import { onTabClosed, tabsAtom } from '@/shared/state/tabs';
-
-/** Los errores del backend llegan como `{ code, category, message }` (AppError) o como string. */
-function errorMessage(err: unknown): string {
-  if (typeof err === 'string') return err;
-  if (err && typeof err === 'object' && 'message' in err) return String((err as { message: unknown }).message);
-  return 'Error desconocido';
-}
 
 export type AppNodeData = {
   name: string;

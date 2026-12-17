@@ -7,6 +7,8 @@ export const workflows = {
   removeWorkspace: (path: string) => invoke<void>('cmd_remove_workspace', { path }),
   scanWorkspaces: () => invoke<FluxEntry[]>('cmd_scan_workflows'),
   resyncWorkspaces: () => invoke<FluxEntry[]>('cmd_resync_workspaces'),
+  /** Falla si ya existe un archivo en `path`. */
+  createWorkflow: (path: string, workflow: Workflow) => invoke<void>('cmd_create_workflow', { path, workflow }),
   saveWorkflow: (path: string, workflow: Workflow) => invoke<void>('cmd_save_workflow', { path, workflow }),
   getWorkflow: (path: string) => invoke<Workflow>('cmd_get_workflow', { path }),
   registerWorkflow: (path: string, name: string, workspace: string) => invoke<void>('cmd_register_workflow', { path, name, workspace }),
