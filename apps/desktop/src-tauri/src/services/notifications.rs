@@ -43,7 +43,7 @@ fn evaluate_and_send(
     if config.quiet_hours {
         let current_hour = Local::now().format("%H").to_string().parse::<u32>().unwrap_or(12);
         // Si está entre las 22:00 y las 07:00, bloqueamos la alerta
-        if current_hour >= 22 || current_hour < 7 {
+        if !(7..22).contains(&current_hour) {
             return Ok(());
         }
     }

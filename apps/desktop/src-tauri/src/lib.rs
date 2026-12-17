@@ -14,7 +14,6 @@ use std::time::Duration;
 use tauri::{Manager, WindowEvent, Emitter};
 #[cfg(target_os = "macos")]
 use tauri::RunEvent;
-use tauri_plugin_os;
 use window_vibrancy::*;
 
 use crate::services::autostart;
@@ -177,8 +176,8 @@ pub fn run() {
             // Window close behavior: hide instead of close if runInBackground is true
             let window_clone = window.clone();
             let app_handle_for_close = app.handle().clone();
-            window.on_window_event(move |event| match event {
-                WindowEvent::CloseRequested { api, .. } => {
+            window.on_window_event(move |event| {
+                if let WindowEvent::CloseRequested { api, .. } = event {
                     let run_in_background = crate::storage::config::get_run_in_background(&app_handle_for_close);
 
                     if run_in_background {
@@ -186,7 +185,6 @@ pub fn run() {
                         api.prevent_close();
                     }
                 }
-                _ => {}
             });
 
             // Arranque: splash → ventana principal.

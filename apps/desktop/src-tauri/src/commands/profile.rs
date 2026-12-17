@@ -31,7 +31,7 @@ pub async fn process_and_save_avatar(app: AppHandle, file_path: String) -> Resul
     let output_path = avatar_dir.join(format!("avatar.{}", extension));
     
     // Copy the file instead of processing it, to preserve animations and any format
-    fs::copy(&source_path, &output_path)
+    fs::copy(source_path, &output_path)
         .map_err(|e| AppError::Storage(format!("Failed to copy image: {}", e)))?;
     
     // Return the absolute path so the frontend can use convertFileSrc
