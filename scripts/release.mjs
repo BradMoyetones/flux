@@ -58,10 +58,15 @@ function handleCancel(value) {
     return value;
 }
 
-/** Borrador de las notas: los commits desde el último tag, para editarlos a mano. */
-function commitsSinceLastTag() {
+/** Borrador de los cambios: los commits desde el último tag, por tipo, para editarlos a mano. */
+function draftChanges() {
     const lastTag = runCommandOutput('git describe --tags --abbrev=0');
-    return runCommandOutput(`git log ${lastTag}..HEAD --no-merges --format="- %s"`);
+    const groups = { Nuevo: [], Mejorado: [], Corregido: [] };
+    for (const subject of runCommandOutput(`git log ${lastTag}..HEAD --no-merges --format=%s`).split('\n').filter(Boolean)) {
+        const kind = /^feat\b/.test(subject) ? 'Nuevo' : /^fix\b/.test(subject) ? 'Corregido' : 'Mejorado';
+        groups[kind].push(`- ${subject.replace(/^\w+(\([^)]*\))?!?: /, '')}`);
+    }
+    return Object.entries(groups).filter(([, items]) => items.length).map(([title, items]) => `### ${title}\n\n${items.join('\n')}`).join('\n\n');
 }
 
 /** Copia las notas de latest.md (sin el bloque YAML) al principio del CHANGELOG. */
@@ -107,25 +112,31 @@ function writeVersionFiles({ desktopPkg, targetVersion, targetTag, s }) {
     }
 
     // apps/desktop/releases/latest.md
-    const dateFormatter = new Intl.DateTimeFormat('es-ES', {
-        day: 'numeric',
-        month: 'long',
-        year: 'numeric'
-    });
-    const dateString = dateFormatter.format(new Date());
-
     const releasesDir = path.dirname(LATEST_RELEASE_PATH);
     if (!fs.existsSync(releasesDir)) {
         fs.mkdirSync(releasesDir, { recursive: true });
     }
 
+    // `title` y `description` encabezan la página de novedades de la app. El cuerpo va también a
+    // GitHub y al CHANGELOG. La fecha lleva comillas: sin ellas YAML no la lee como texto.
     const templateContent = `---
 title: Flux ${targetTag}
+description: Qué cambia, en una frase.
 version: ${targetTag}
-date: ${dateString}
-tag: ${targetTag}
+date: "${new Date().toISOString().slice(0, 10)}"
+highlights:
+  - title: Lo más importante
+    text: Para qué sirve.
+    to: lo-mas-importante
 ---
-${commitsSinceLastTag()}
+
+## Lo más importante
+
+Cuéntalo aquí.
+
+## Cambios
+
+${draftChanges()}
 `;
 
     fs.writeFileSync(LATEST_RELEASE_PATH, templateContent, 'utf-8');

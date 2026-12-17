@@ -1,33 +1,48 @@
 ---
-title: Flux v2.2.2
+title: Cada ejecución queda guardada
+description: Flux recuerda qué pasó en cada flujo, respeta tu zona horaria y puede arrancar con el sistema.
 version: v2.2.2
-date: 14 de octubre de 2026
-tag: v2.2.2
+date: "2026-10-14"
+highlights:
+  - title: Historial en tu equipo
+    text: El resultado de cada nodo se guarda y se puede consultar después.
+    to: historial-de-ejecuciones
+  - title: Zonas horarias
+    text: Los flujos programados se ejecutan a la hora del lugar que elijas.
+    to: zonas-horarias
+  - title: Inicio con el sistema
+    text: Flux arranca al iniciar sesión y tus flujos siguen activos.
+    to: inicio-con-el-sistema
 ---
-### Motor y Persistencia (Core)
 
-- **Historial de Ejecuciones Persistente con SQLite:** Se integró un motor de base de datos relacional SQLite embebido en Rust. A partir de ahora, cada ejecución de flujo, estado de nodo, métricas de duración y salidas se almacenan de manera local y ultrarrápida, permitiendo auditoría y trazabilidad histórica completa sin degradar el rendimiento del canvas.
+## Historial de ejecuciones
 
-- **Soporte de Zonas Horarias (Timezones):** El motor de scheduling y cron ahora reconoce y respeta zonas horarias específicas (`chrono-tz`). Tus flujos programados se dispararán con precisión matemática según la zona horaria configurada, independientemente de la ubicación física de tu máquina.
+Cada ejecución, con el estado, la duración y la salida de sus nodos, se guarda en una base de datos SQLite dentro de tu
+equipo. Puedes revisar qué pasó aunque hayas cerrado la app.
 
-- **Inicio Automático con el Sistema (Autostart):** Se implementó integración nativa con el sistema operativo para permitir que Flux arranque en segundo plano al iniciar sesión, manteniendo tus automatizaciones activas sin intervención manual.
+## Zonas horarias
 
-### Arquitectura e Interfaz de Usuario (UI/UX)
+Los flujos programados respetan la zona horaria que configures, aunque tu equipo esté en otra.
 
-- **Multitarea Real y Estado Aislado por Pestaña (Tab-Scoped State):** Se rediseñó la arquitectura de estado del frontend. Se reemplazó el store singleton por instancias completamente aisladas por cada pestaña. Ahora puedes trabajar en varios flujos simultáneamente en diferentes tabs sin que las variables, conexiones o estados del inspector colisionen entre sí.
+## Inicio con el sistema
 
-- **Arquitectura Modular de Componentes UI (`@flux/ui`):** Reestructuración integral del paquete de componentes mediante *subpath exports* modulares (`@flux/ui/<component>`) y centralización de nodos de React Flow. Esto optimiza el empaquetado (*tree-shaking*), acelera los tiempos de compilación de Vite y garantiza resolución estricta de tipos en TypeScript.
+Flux puede arrancar en segundo plano al iniciar sesión. Se activa en los ajustes.
 
-- **Enrutamiento y Vistas de Pestañas Mejorados:** Optimización en la barra de pestañas y en el ciclo de vida del workspace, garantizando que el cierre, cambio o duplicación de pestañas mantenga la memoria limpia y libre de fugas de eventos.
+## Cambios
 
-### Infraestructura y Calidad
+### Nuevo
 
-- **Automatización de Pruebas (CI):** Se incorporó una suite integral de pruebas unitarias en el frontend con Vitest y pruebas de integración en el backend con Cargo dentro de GitHub Actions.
+- Historial de ejecuciones guardado en SQLite.
+- Zona horaria por defecto y por flujo.
+- Opción para abrir Flux al iniciar sesión.
 
-- **Nuevo Flujo de Publicación Tag-Driven:** Se modernizó el sistema de versionado mediante un asistente interactivo en terminal y publicación directa por Git tags, asegurando compilaciones multiplataforma automáticas para macOS (Apple Silicon e Intel), Windows y Linux.
+### Mejorado
 
-### Corrección de Errores y Compatibilidad
+- Cada pestaña tiene su propio estado: se puede trabajar en varios flujos a la vez sin que se mezclen.
+- Cerrar o cambiar de pestaña libera la memoria que usaba.
+- Las versiones se publican con un asistente y se compilan para macOS, Windows y Linux.
 
-- **Paridad Estricta en Plugins de Tauri v2:** Se sincronizaron las versiones y dependencias de crates en Rust y paquetes NPM (`updater`, `fs`, `process`, etc.) para cumplir con las nuevas políticas de validación en tiempo de compilación de Tauri.
+### Corregido
 
-- **Resolución de Tipados en Monorepo:** Corrección de referencias cruzadas en `tsconfig.json` y dependencias circulares entre paquetes del workspace.
+- Las versiones de los plugins de Tauri en Rust y en npm vuelven a coincidir.
+- Referencias de tipos entre los paquetes del repositorio.
