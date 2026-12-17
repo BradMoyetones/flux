@@ -1,12 +1,12 @@
-"use client"
+'use client';
 
-import { motion } from "motion/react"
-import { ArrowRight } from "lucide-react"
-import { Button } from '@flux/ui/button'
-import { containerVariants, itemVariants } from "../motion"
+import { motion } from 'motion/react';
+import { ArrowRight } from 'lucide-react';
+import { Button } from '@flux/ui/button';
+import { containerVariants, itemVariants } from '../motion';
 
 interface StepWelcomeProps {
-    onNext: () => void
+    onNext: () => void;
 }
 
 export function StepWelcome({ onNext }: StepWelcomeProps) {
@@ -19,23 +19,18 @@ export function StepWelcome({ onNext }: StepWelcomeProps) {
             className="flex flex-col items-center text-center"
         >
             <motion.div variants={itemVariants} className="mb-8">
-                <div className="relative flex size-24 items-center justify-center rounded-3xl border border-border bg-card shadow-sm">
-                    <img
-                        src="/app-icon.svg"
-                        alt="Logo de Flux"
-                        width={64}
-                        height={64}
-                        className="size-16 object-contain"
-                        draggable={false}
-                        onContextMenu={(e) => e.preventDefault()}
-                    />
-                </div>
+                <img
+                    src="/app-icon.svg"
+                    alt="Logo de Flux"
+                    width={112}
+                    height={112}
+                    className="size-28"
+                    draggable={false}
+                    onContextMenu={(e) => e.preventDefault()}
+                />
             </motion.div>
 
-            <motion.h1
-                variants={itemVariants}
-                className="text-4xl font-semibold tracking-tight text-balance"
-            >
+            <motion.h1 variants={itemVariants} className="text-4xl font-semibold tracking-tight text-balance">
                 Bienvenido a Flux
             </motion.h1>
 
@@ -53,5 +48,5 @@ export function StepWelcome({ onNext }: StepWelcomeProps) {
                 </Button>
             </motion.div>
         </motion.div>
-    )
+    );
 }

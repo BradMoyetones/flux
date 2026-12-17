@@ -62,7 +62,7 @@ export function TopBar({ onAccounts }: { onAccounts: () => void }) {
                     onClick={() => activateTab(HOME_TAB.id)}
                     className={cn(TAB, 'shrink-0 px-2', activeId === HOME_TAB.id ? ACTIVE : INACTIVE)}
                 >
-                    <Logo className="size-5 rounded-sm" />
+                    <Logo className="size-4" />
                     Inicio
                 </button>
                 <Reorder.Group

@@ -1,20 +1,21 @@
 import { cn } from 'cn';
 
+/** La F del icono en un solo color: toma el del tema. */
 export function Logo({ className }: { className?: string }) {
     return (
-        <div
-            className={cn(
-                'relative flex size-8 items-center justify-center rounded-lg bg-primary/20 border border-primary/20 shrink-0',
-                className
-            )}
+        <svg
+            viewBox="194 196 640 640"
+            fill="none"
+            stroke="currentColor"
+            aria-hidden
+            className={cn('size-8 shrink-0 text-primary', className)}
         >
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" className="text-primary">
-                <circle cx="4" cy="4" r="2" fill="currentColor"></circle>
-                <circle cx="12" cy="4" r="2" fill="currentColor" opacity="0.7"></circle>
-                <circle cx="8" cy="12" r="2" fill="currentColor" opacity="0.5"></circle>
-                <line x1="5.5" y1="5" x2="7" y2="10.5" stroke="currentColor" strokeWidth="1" opacity="0.4"></line>
-                <line x1="10.5" y1="5" x2="9" y2="10.5" stroke="currentColor" strokeWidth="1" opacity="0.4"></line>
-            </svg>
-        </div>
+            <path d="M352 690Q352 536 506 536H544M352 690V424Q352 290 486 290H624" strokeWidth="100" />
+            <g strokeWidth="48">
+                <circle cx="352" cy="742" r="60" />
+                <circle cx="676" cy="290" r="60" />
+                <circle cx="596" cy="536" r="60" />
+            </g>
+        </svg>
     );
 }

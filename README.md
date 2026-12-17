@@ -1,4 +1,10 @@
-# Flux
+<div align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/logo-dark.svg" />
+    <img src="apps/desktop/public/app-icon.svg" alt="" width="140" height="140" />
+  </picture>
+  <h1>Flux</h1>
+</div>
 
 > [!NOTE]
 > Este proyecto es un motor de automatización y flujos de trabajo (workflows) de escritorio, construido sobre Tauri (Rust + React). Permite la creación, ejecución y orquestación de flujos de trabajo locales sin depender de infraestructuras en la nube.
