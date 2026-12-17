@@ -13,31 +13,7 @@
         "core:window:allow-minimize",
         "core:window:allow-close",
         "core:window:allow-set-title",
-        "fs:default",
-        "fs:allow-read-text-file",
-        "fs:allow-resource-read-recursive",
         "dialog:default",
-        "notification:default",
-        "shell:default",
-        {
-            "identifier": "shell:allow-execute",
-            "allow": [
-                {
-                    "name": "binaries/whatsapp-sidecar",
-                    "sidecar": true,
-                    "args": true
-                }
-            ]
-        },
-        {
-            "identifier": "shell:allow-spawn",
-            "allow": [
-                {
-                    "name": "binaries/whatsapp-sidecar",
-                    "sidecar": true,
-                    "args": true
-                }
-            ]
-        }
+        "notification:default"
     ]
 }
