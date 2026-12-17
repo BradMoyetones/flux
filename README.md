@@ -213,4 +213,8 @@ pnpm tauri dev
 
 Al arrastrar un nodo WhatsApp al canvas y configurar una sesión, el backend spawns el sidecar Go en un puerto aleatorio. El QR aparece via SSE en la UI para vincular tu WhatsApp.
 
+## Licencia
+
+Flux se distribuye bajo la [GPL-3.0](LICENSE).
+
 Hecho con ❤️ por Brad

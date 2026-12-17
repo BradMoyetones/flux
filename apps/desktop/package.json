@@ -1,6 +1,7 @@
 {
     "name": "@flux/desktop",
     "version": "2.2.2",
+    "license": "GPL-3.0-only",
     "type": "module",
     "scripts": {
         "dev": "tauri dev",

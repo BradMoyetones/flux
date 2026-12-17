@@ -1,5 +1,6 @@
 {
     "name": "flux-workspace",
+    "license": "GPL-3.0-only",
     "description": "Flux is a node-based automation platform.",
     "author": "Brad",
     "type": "module",
