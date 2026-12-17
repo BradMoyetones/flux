@@ -56,7 +56,7 @@ export const pluginRegistry: Record<string, PluginDefinition> = {
   whatsapp: {
     type: 'whatsapp',
     label: 'WhatsApp',
-    description: 'Envía mensajes, media y consulta chats vía WhatsApp.',
+    description: 'Envía mensajes y archivos a contactos o grupos.',
     icon: 'MessageSquare',
     category: 'messaging',
     color: '#22c55e', // green-500

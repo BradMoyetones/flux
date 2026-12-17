@@ -1,69 +1,39 @@
-use tauri::{command, AppHandle, State};
-use crate::state::AppState;
-use serde_json::Value;
 use std::sync::Arc;
+
+use serde_json::Value;
+use tauri::{command, AppHandle, State};
+
 use crate::errors::AppError;
+use crate::services::whatsapp_manager::Account;
+use crate::state::AppState;
 
 #[command]
-pub async fn cmd_wa_start_session(
-    app: AppHandle,
-    state: State<'_, Arc<AppState>>,
-    session_id: String,
-) -> Result<Value, AppError> {
-    let info = state.wa_manager.start_session(&app, &session_id).await?;
-    Ok(serde_json::to_value(info).unwrap())
+pub fn cmd_wa_list_accounts(state: State<'_, Arc<AppState>>) -> Vec<Account> {
+    state.wa_manager.list()
+}
+
+/// Conecta una cuenta; si no existe o perdió el vínculo, inicia la vinculación por QR.
+#[command]
+pub async fn cmd_wa_start(app: AppHandle, state: State<'_, Arc<AppState>>, account: String) -> Result<(), AppError> {
+    state.wa_manager.start(&app, &account, true).await
 }
 
 #[command]
-pub async fn cmd_wa_stop_session(
-    state: State<'_, Arc<AppState>>,
-    session_id: String,
-) -> Result<(), AppError> {
-    state.wa_manager.stop_session(&session_id).await
+pub async fn cmd_wa_stop(app: AppHandle, state: State<'_, Arc<AppState>>, account: String) -> Result<(), AppError> {
+    state.wa_manager.stop(&app, &account).await
 }
 
 #[command]
-pub async fn cmd_wa_delete_session(
-    app: AppHandle,
-    state: State<'_, Arc<AppState>>,
-    session_id: String,
-) -> Result<(), AppError> {
-    state.wa_manager.delete_session(&app, &session_id).await
+pub async fn cmd_wa_remove(app: AppHandle, state: State<'_, Arc<AppState>>, account: String) -> Result<bool, AppError> {
+    state.wa_manager.remove(&app, &account).await
 }
 
 #[command]
-pub async fn cmd_wa_list_sessions(
-    app: AppHandle,
-    state: State<'_, Arc<AppState>>,
-) -> Result<Value, AppError> {
-    let sessions = state.wa_manager.list_sessions(&app).await;
-    Ok(serde_json::to_value(sessions).unwrap())
+pub async fn cmd_wa_contacts(app: AppHandle, state: State<'_, Arc<AppState>>, account: String) -> Result<Value, AppError> {
+    state.wa_manager.call(&app, &account, "contacts", Value::Null).await
 }
 
 #[command]
-pub async fn cmd_wa_get_status(
-    state: State<'_, Arc<AppState>>,
-    session_id: String,
-) -> Result<Value, AppError> {
-    state.wa_manager.send_request(&session_id, "GET", "/status", None).await
-}
-
-#[command]
-pub async fn cmd_wa_get_qr_url(
-    state: State<'_, Arc<AppState>>,
-    session_id: String,
-) -> Result<String, AppError> {
-    let port = state.wa_manager.get_session_port(&session_id).await?;
-    Ok(format!("http://127.0.0.1:{}/qr", port))
-}
-
-#[command]
-pub async fn cmd_wa_proxy_request(
-    state: State<'_, Arc<AppState>>,
-    session_id: String,
-    method: String,
-    path: String,
-    body: Option<Value>,
-) -> Result<Value, AppError> {
-    state.wa_manager.send_request(&session_id, &method, &path, body.as_ref()).await
+pub async fn cmd_wa_groups(app: AppHandle, state: State<'_, Arc<AppState>>, account: String) -> Result<Value, AppError> {
+    state.wa_manager.call(&app, &account, "groups", Value::Null).await
 }

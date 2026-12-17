@@ -10,9 +10,6 @@ pub enum AppError {
     #[error("{0}")]
     InvalidConfig(String),
 
-    #[error("Error HTTP: {0}")]
-    HttpClient(String),
-
     #[error("WhatsApp: {0}")]
     WhatsApp(String),
 
@@ -42,7 +39,6 @@ impl Serialize for AppError {
         let (code, category) = match self {
             AppError::StepExecution { .. } => ("STEP_EXECUTION", "execution"),
             AppError::InvalidConfig(_) => ("INVALID_CONFIG", "config"),
-            AppError::HttpClient(_) => ("HTTP_CLIENT", "network"),
             AppError::WhatsApp(_) => ("WHATSAPP", "sidecar"),
             AppError::Scheduler(_) => ("SCHEDULER", "scheduler"),
             AppError::Storage(_) => ("STORAGE", "storage"),

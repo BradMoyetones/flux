@@ -1,18 +1,40 @@
+use std::sync::Arc;
+
 use async_trait::async_trait;
 use serde_json::{json, Value};
+use tauri::Manager;
+
+use super::config::{WhatsAppAction, WhatsAppNodeConfig, DEFAULT_ACCOUNT};
 use crate::core::context::ExecutionContext;
+use crate::models::workflow::Workflow;
 use crate::plugins::registry::NodePlugin;
-use super::config::{WhatsAppNodeConfig, WhatsAppAction};
+use crate::state::AppState;
 
 pub struct WhatsAppPlugin;
 
-async fn parse_wa_response(res: reqwest::Response, context: &str) -> Result<Value, String> {
-    let status = res.status();
-    if !status.is_success() {
-        let text = res.text().await.unwrap_or_else(|_| "Error desconocido (sin cuerpo)".into());
-        return Err(format!("{} falló con HTTP {}: {}", context, status, text));
+/// Cuentas que usa un flujo, para conectarlas antes de que le toque ejecutarse.
+pub fn accounts_used(workflow: &Workflow) -> Vec<String> {
+    let mut accounts: Vec<String> = workflow
+        .nodes
+        .iter()
+        .filter(|node| node.node_type == "whatsapp")
+        .map(|node| node.config["sessionId"].as_str().unwrap_or(DEFAULT_ACCOUNT).to_string())
+        .collect();
+    accounts.sort();
+    accounts.dedup();
+    accounts
+}
+
+fn required(value: Option<String>, missing: &str) -> Result<String, String> {
+    value.filter(|v| !v.trim().is_empty()).ok_or_else(|| missing.to_string())
+}
+
+fn recipient(cfg: &WhatsAppNodeConfig) -> Result<String, String> {
+    if cfg.send_to_group.unwrap_or(false) {
+        required(cfg.group_id.clone(), "Elige el grupo de destino")
+    } else {
+        required(cfg.phone_number.clone(), "Falta el número de destino")
     }
-    res.json::<Value>().await.map_err(|e| format!("Error parseando JSON de {}: {}", context, e))
 }
 
 #[async_trait]
@@ -22,130 +44,56 @@ impl NodePlugin for WhatsAppPlugin {
     }
 
     async fn execute(&self, ctx: &ExecutionContext, config: &Value) -> Result<Value, String> {
-        let mut cfg: WhatsAppNodeConfig = serde_json::from_value(config.clone())
-            .map_err(|e| format!("Config inválida para WhatsAppPlugin: {e}"))?;
+        let cfg: WhatsAppNodeConfig = serde_json::from_value(config.clone())
+            .map_err(|e| format!("La configuración del nodo de WhatsApp no es válida: {e}"))?;
 
-        // 1. Fetch sidecar port from WhatsAppManager via AppState
-        if cfg.sidecar_port.is_none() {
-            let session_id = cfg.session_id.clone().unwrap_or_else(|| "default".to_string());
-            use tauri::Manager;
-            use crate::state::AppState;
-            use std::sync::Arc;
-            
-            if let Some(state) = ctx.app.try_state::<Arc<AppState>>() {
-                // Auto-start session if not running
-                match state.wa_manager.start_session(&ctx.app, &session_id).await {
-                    Ok(info) => {
-                        cfg.sidecar_port = Some(info.port);
-                        // Verify the session is actually connected before sending
-                        if !info.connected {
-                            // Give it a moment to connect if it was just started
-                            tokio::time::sleep(tokio::time::Duration::from_secs(1)).await;
-                        }
-                    }
-                    Err(e) => {
-                        return Err(format!("No se pudo iniciar la sesión WhatsApp '{}': {}", session_id, e));
-                    }
-                }
-            } else {
-                return Err("AppState no disponible en el contexto de ejecución".to_string());
-            }
+        // Primero se valida el nodo, para no conectar una cuenta que no va a hacer nada.
+        let (method, params) = match cfg.action {
+            WhatsAppAction::SendMessage => (
+                "send_text",
+                json!({ "to": recipient(&cfg)?, "text": required(cfg.message.clone(), "Falta el mensaje")? }),
+            ),
+            WhatsAppAction::SendMedia => (
+                "send_file",
+                json!({
+                    "to": recipient(&cfg)?,
+                    "path": required(cfg.media_path.clone(), "Falta la ruta del archivo")?,
+                    "caption": cfg.media_caption.clone().unwrap_or_default(),
+                }),
+            ),
+            WhatsAppAction::CheckSession => ("", Value::Null),
+            WhatsAppAction::GetContacts => ("contacts", Value::Null),
+            WhatsAppAction::GetGroupInfo => ("groups", Value::Null),
+        };
+
+        let account = cfg.session_id.as_deref().unwrap_or(DEFAULT_ACCOUNT);
+        let wa = Arc::clone(&ctx.app.state::<Arc<AppState>>().wa_manager);
+        wa.ensure_connected(&ctx.app, account).await.map_err(|e| e.to_string())?;
+
+        if matches!(cfg.action, WhatsAppAction::CheckSession) {
+            let info = wa.list().into_iter().find(|a| a.id == account);
+            return Ok(json!({ "connected": true, "phone": info.and_then(|a| a.phone) }));
         }
+        wa.call(&ctx.app, account, method, params).await.map_err(|e| e.to_string())
+    }
+}
 
-        let port = cfg.sidecar_port
-            .ok_or("No se pudo obtener el puerto del sidecar WhatsApp. ¿La sesión está activa?")?;
-        let client = reqwest::Client::new();
-        let base = format!("http://127.0.0.1:{}", port);
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-        match cfg.action {
-            WhatsAppAction::SendMessage => {
-                let to = if cfg.send_to_group.unwrap_or(false) {
-                    cfg.group_id.clone().ok_or("Se requiere groupId al enviar a un grupo")?
-                } else {
-                    cfg.phone_number.clone().ok_or("Se requiere phoneNumber para enviar un mensaje individual")?
-                };
-                
-                let message = cfg.message
-                    .ok_or("Se requiere message para enviar un mensaje")?;
-
-                let res = client.post(format!("{}/send-message", base))
-                    .json(&json!({ "to": to, "text": message }))
-                    .send()
-                    .await
-                    .map_err(|e| format!("Error en request: {}", e))?;
-                
-                parse_wa_response(res, "send-message").await
-            }
-            WhatsAppAction::SendMedia => {
-                let to = if cfg.send_to_group.unwrap_or(false) {
-                    cfg.group_id.clone().ok_or("Se requiere groupId al enviar media a un grupo")?
-                } else {
-                    cfg.phone_number.clone().ok_or("Se requiere phoneNumber para enviar media individual")?
-                };
-
-                let media_path = cfg.media_path
-                    .ok_or("Se requiere mediaPath para enviar media")?;
-
-                let res = client.post(format!("{}/send-media", base))
-                    .json(&json!({ "to": to, "mediaPath": media_path, "caption": cfg.media_caption.unwrap_or_default() }))
-                    .send()
-                    .await
-                    .map_err(|e| format!("Error en request: {}", e))?;
-                
-                parse_wa_response(res, "send-media").await
-            }
-            WhatsAppAction::GetChats => {
-                let res = client.get(format!("{}/chats", base))
-                    .send()
-                    .await
-                    .map_err(|e| format!("Error en request: {}", e))?;
-                
-                parse_wa_response(res, "get-chats").await
-            }
-            WhatsAppAction::GetMessages => {
-                let chat_id = cfg.chat_id
-                    .ok_or("Se requiere chatId para obtener mensajes")?;
-
-                // TODO: implement /messages endpoint in Go sidecar
-                Ok(json!({
-                    "action": "get_messages",
-                    "chatId": chat_id,
-                    "messages": [],
-                    "limit": cfg.message_limit,
-                    "note": "Endpoint pendiente de implementación en sidecar"
-                }))
-            }
-            WhatsAppAction::GetContacts => {
-                let res = client.get(format!("{}/contacts", base))
-                    .send()
-                    .await
-                    .map_err(|e| format!("Error en request: {}", e))?;
-                
-                parse_wa_response(res, "get-contacts").await
-            }
-            WhatsAppAction::GetGroupInfo => {
-                let _group_id = cfg.group_id
-                    .ok_or("Se requiere groupId para obtener info del grupo")?;
-
-                // Use the /groups endpoint
-                let res = client.get(format!("{}/groups", base))
-                    .send()
-                    .await
-                    .map_err(|e| format!("Error en request: {}", e))?;
-                
-                parse_wa_response(res, "get-groups").await
-            }
-            WhatsAppAction::GetProfilePicture => {
-                let phone = cfg.phone_number
-                    .ok_or("Se requiere phoneNumber para obtener la foto de perfil")?;
-
-                let res = client.get(format!("{}/profile-pic?jid={}", base, phone))
-                    .send()
-                    .await
-                    .map_err(|e| format!("Error en request: {}", e))?;
-                
-                parse_wa_response(res, "get-profile-pic").await
-            }
-        }
+    #[test]
+    fn finds_every_account_once() {
+        let workflow: Workflow = serde_json::from_value(json!({
+            "id": "w", "name": "w", "trigger": { "type": "manual" }, "edges": [],
+            "nodes": [
+                { "id": "1", "type": "whatsapp", "label": "", "config": { "sessionId": "trabajo" } },
+                { "id": "2", "type": "whatsapp", "label": "", "config": {} },
+                { "id": "3", "type": "whatsapp", "label": "", "config": { "sessionId": "trabajo" } },
+                { "id": "4", "type": "http", "label": "", "config": { "sessionId": "otra" } },
+            ],
+        }))
+        .unwrap();
+        assert_eq!(accounts_used(&workflow), ["default", "trabajo"]);
     }
 }

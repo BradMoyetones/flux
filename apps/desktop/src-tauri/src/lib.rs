@@ -140,8 +140,13 @@ pub fn run() {
                 Ok::<_, errors::AppError>(s)
             })?;
 
+            let wa_manager = Arc::new(crate::services::whatsapp_manager::WhatsAppManager::new(
+                app.path().app_data_dir()?.join("whatsapp"),
+            ));
+            wa_manager.forward_changes(app.handle().clone());
+
             let app_state = Arc::new(crate::state::AppState {
-                wa_manager: Arc::new(crate::services::whatsapp_manager::WhatsAppManager::new()),
+                wa_manager: Arc::clone(&wa_manager),
                 config: Arc::new(storage::config::ConfigService::new(config)),
                 db,
                 scheduler: Arc::new(scheduler),
@@ -150,6 +155,11 @@ pub fn run() {
             });
             let scheduler_for_restore = Arc::clone(&app_state.scheduler);
             app.manage(app_state);
+
+            // Los flujos programados necesitan su cuenta conectada antes de que les toque.
+            let scheduled = scheduler_for_restore.active_workflows();
+            let accounts = scheduled.iter().flat_map(crate::plugins::whatsapp::plugin::accounts_used).collect();
+            wa_manager.start_in_background(app.handle(), accounts);
 
             // El SO debe reflejar la preferencia del usuario (p. ej. tras reinstalar/mover la app).
             if let Err(e) = autostart::apply(app.handle(), autostart_enabled) {

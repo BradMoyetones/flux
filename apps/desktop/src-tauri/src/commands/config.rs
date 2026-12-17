@@ -69,8 +69,8 @@ use tauri_plugin_store::StoreExt;
 pub async fn cmd_factory_reset(app: AppHandle, restart: bool) -> Result<(), AppError> {
     let state = app.state::<Arc<AppState>>();
 
-    // 1. Matar sesiones de WhatsApp (sidecar)
-    state.wa_manager.kill_all_sessions().await;
+    // 1. Desvincular y borrar las cuentas de WhatsApp
+    state.wa_manager.wipe(&app).await;
 
     // 2. Quitar el inicio automático del SO (una app reseteada no debe seguir arrancando sola)
     let _ = autostart::apply(&app, false);

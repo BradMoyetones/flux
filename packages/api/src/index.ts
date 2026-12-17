@@ -28,4 +28,5 @@ export const api = {
 };
 
 export { CONFIG_CHANGED_EVENT } from './modules/config';
+export { WHATSAPP_ACCOUNTS_EVENT } from './modules/whatsapp';
 export * from './types';

@@ -1,55 +1,28 @@
 import { z } from 'zod';
 
 export const whatsappNodeSchema = z.object({
-  // Sesión de WhatsApp (gestionada por el backend)
+  /** Cuenta de WhatsApp. */
   sessionId: z.string().optional().default('default'),
+  action: z.enum(['send_message', 'send_media', 'check_session', 'get_contacts', 'get_group_info']),
 
-  action: z.enum([
-    'send_message',
-    'send_media',
-    'get_chats',
-    'get_messages',
-    'get_contacts',
-    'get_group_info',
-    'get_profile_picture',
-  ]),
-
-  // ──── Envío ────
+  sendToGroup: z.boolean().optional(),
   phoneNumber: z.string().optional(),
+  groupId: z.string().optional(),
+  /** Solo para mostrarlo: el envío usa `groupId`. */
+  groupName: z.string().optional(),
   message: z.string().optional(),
   mediaPath: z.string().optional(),
   mediaCaption: z.string().optional(),
-
-  // ──── Lectura ────
-  chatId: z.string().optional(),
-  messageLimit: z.number().int().positive().optional().default(50),
-
-  // ──── Grupo ────
-  groupId: z.string().optional(),
-
-  // ──── Filtros ────
-  filterContact: z.string().optional(),
-  filterFromDate: z.string().optional(),
-  filterToDate: z.string().optional(),
 }).superRefine((data, ctx) => {
-  // Validación condicional según la acción
-  if (data.action === 'send_message') {
-    if (!data.phoneNumber) ctx.addIssue({ code: 'custom', path: ['phoneNumber'], message: 'Requerido para enviar mensaje' });
-    if (!data.message) ctx.addIssue({ code: 'custom', path: ['message'], message: 'Requerido para enviar mensaje' });
+  const require = (key: 'phoneNumber' | 'groupId' | 'message' | 'mediaPath', message: string) => {
+    if (!data[key]) ctx.addIssue({ code: 'custom', path: [key], message });
+  };
+  if (data.action === 'send_message' || data.action === 'send_media') {
+    if (data.sendToGroup) require('groupId', 'Elige el grupo de destino');
+    else require('phoneNumber', 'Falta el número de destino');
   }
-  if (data.action === 'send_media') {
-    if (!data.phoneNumber) ctx.addIssue({ code: 'custom', path: ['phoneNumber'], message: 'Requerido para enviar media' });
-    if (!data.mediaPath) ctx.addIssue({ code: 'custom', path: ['mediaPath'], message: 'Requerido para enviar media' });
-  }
-  if (data.action === 'get_messages' && !data.chatId) {
-    ctx.addIssue({ code: 'custom', path: ['chatId'], message: 'Requerido para leer mensajes' });
-  }
-  if (data.action === 'get_group_info' && !data.groupId) {
-    ctx.addIssue({ code: 'custom', path: ['groupId'], message: 'Requerido para info del grupo' });
-  }
-  if (data.action === 'get_profile_picture' && !data.phoneNumber) {
-    ctx.addIssue({ code: 'custom', path: ['phoneNumber'], message: 'Requerido para foto de perfil' });
-  }
+  if (data.action === 'send_message') require('message', 'Falta el mensaje');
+  if (data.action === 'send_media') require('mediaPath', 'Falta la ruta del archivo');
 });
 
 export type WhatsAppNodeConfig = z.infer<typeof whatsappNodeSchema>;
@@ -59,5 +32,4 @@ export const whatsappDefaultConfig: WhatsAppNodeConfig = {
   action: 'send_message',
   phoneNumber: '',
   message: '',
-  messageLimit: 50,
 };

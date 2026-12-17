@@ -260,6 +260,17 @@ impl SchedulerService {
         Ok(())
     }
 
+    /// Flujos programados y activos, estén o no restaurados todavía.
+    pub fn active_workflows(&self) -> Vec<Workflow> {
+        let state = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
+        state
+            .entries
+            .values()
+            .filter(|e| e.status == ScheduleStatus::Active)
+            .map(|e| e.workflow.clone())
+            .collect()
+    }
+
     pub async fn list_scheduled(&self) -> Vec<String> {
         self.inner.jobs.lock().await.keys().cloned().collect()
     }

@@ -1,15 +1,20 @@
-use tauri::{command, State};
+use tauri::{command, AppHandle, State};
 use crate::models::workflow::Workflow;
 use crate::state::AppState;
 use std::sync::Arc;
 use crate::errors::AppError;
+use crate::plugins::whatsapp::plugin::accounts_used;
 
 #[command]
 pub async fn cmd_schedule_workflow(
+    app: AppHandle,
     state: State<'_, Arc<AppState>>,
     workflow: Workflow,
 ) -> Result<(), AppError> {
-    state.scheduler.schedule_workflow(workflow).await
+    let accounts = accounts_used(&workflow);
+    state.scheduler.schedule_workflow(workflow).await?;
+    state.wa_manager.start_in_background(&app, accounts);
+    Ok(())
 }
 
 #[command]

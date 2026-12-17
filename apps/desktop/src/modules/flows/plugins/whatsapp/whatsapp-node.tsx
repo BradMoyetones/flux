@@ -6,16 +6,7 @@ import { BaseNode, BaseNodeHeader, BaseNodeHeaderTitle, BaseNodeContent } from '
 import { NodeStatusIndicator, type NodeStatus } from '@flux/ui/react-flow/node-status-indicator';
 import { BaseHandle } from '@flux/ui/react-flow/base-handle';
 import { Badge } from '@flux/ui/badge';
-
-const ACTION_LABELS: Record<string, string> = {
-  send_message: 'Enviar Mensaje',
-  send_media: 'Enviar Media',
-  get_chats: 'Obtener Chats',
-  get_messages: 'Leer Mensajes',
-  get_contacts: 'Contactos',
-  get_group_info: 'Info Grupo',
-  get_profile_picture: 'Foto Perfil',
-};
+import { ACTION_LABELS } from './actions';
 
 export const WhatsAppNode = memo(({ data, selected }: NodeProps<AppNode>) => {
   const mapStatus = (status?: string): NodeStatus => {
@@ -28,6 +19,9 @@ export const WhatsAppNode = memo(({ data, selected }: NodeProps<AppNode>) => {
   };
 
   const action = data.config?.action || 'send_message';
+  const recipient = data.config?.sendToGroup
+    ? data.config.groupName || data.config.groupId
+    : data.config?.phoneNumber;
 
   return (
     <NodeStatusIndicator status={mapStatus(data.status)} variant="border">
@@ -48,9 +42,9 @@ export const WhatsAppNode = memo(({ data, selected }: NodeProps<AppNode>) => {
               </Badge>
             </div>
 
-            {data.config?.phoneNumber && (
-              <div className="text-muted-foreground truncate" title={data.config.phoneNumber}>
-                📱 {data.config.phoneNumber}
+            {recipient && (
+              <div className="text-muted-foreground truncate" title={recipient}>
+                {recipient}
               </div>
             )}
 

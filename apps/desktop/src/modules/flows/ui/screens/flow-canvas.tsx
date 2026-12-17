@@ -20,8 +20,8 @@ import { FlowSidebar } from '../components/sidebar';
 import { NodeConfigPanel } from '../components/node-config-panel';
 import { WorkflowSettingsPanel } from '../components/workflow-settings-panel';
 import { Button } from '@flux/ui/button';
-import { useWhatsAppSession } from '../../plugins/whatsapp/use-whatsapp-session';
-import { WaSessionDialog } from '../../plugins/whatsapp/wa-session-dialog';
+import { AccountsDialog } from '@/modules/whatsapp/accounts-dialog';
+import { useWhatsAppAccounts } from '@/modules/whatsapp/use-whatsapp-accounts';
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from '@flux/ui/resizable';
 import { ExecutionInspector } from '../components/execution-inspector';
 import { TerminalConsole } from '../../../terminal/ui/components/terminal-console';
@@ -47,7 +47,7 @@ export default function FlowCanvas() {
     const flowApi = useFlowStoreApi();
     const isDirty = useFlowDirty(tabId);
     const { screenToFlowPosition, fitView } = useReactFlow();
-    const wa = useWhatsAppSession();
+    const connectedAccounts = useWhatsAppAccounts().filter((a) => a.state === 'connected').length;
 
     const { isOpen: terminalOpen, toggleOpen: toggleTerminal } = useTerminalStore();
 
@@ -255,29 +255,17 @@ export default function FlowCanvas() {
                                             <ZoomSlider position='bottom-left' />
 
                                             <Panel position="top-right" className="flex gap-2 bg-card p-2 rounded-xl shadow-lg border">
-                                                <WaSessionDialog
-                                                    sessions={wa.sessions}
-                                                    loading={wa.loading}
-                                                    error={wa.error}
-                                                    qrUrl={wa.qrUrl}
-                                                    linkingSessionId={wa.linkingSessionId}
-                                                    onStartSession={wa.startSession}
-                                                    onStopSession={wa.stopSession}
-                                                    onDeleteSession={wa.deleteSession}
-                                                    onRefresh={wa.refreshSessions}
-                                                    onSetLinking={wa.setLinkingSessionId}
-                                                    trigger={
-                                                        <Button variant="outline">
-                                                            <MessageSquare className="text-green-500" />
-                                                            WhatsApp
-                                                            {wa.sessions.filter(s => s.connected).length > 0 && (
-                                                                <Badge variant="secondary" className=" text-green-400">
-                                                                    {wa.sessions.filter(s => s.connected).length}
-                                                                </Badge>
-                                                            )}
-                                                        </Button>
-                                                    }
-                                                />
+                                                <AccountsDialog>
+                                                    <Button variant="outline">
+                                                        <MessageSquare className="text-green-500" />
+                                                        WhatsApp
+                                                        {connectedAccounts > 0 && (
+                                                            <Badge variant="secondary" className=" text-green-400">
+                                                                {connectedAccounts}
+                                                            </Badge>
+                                                        )}
+                                                    </Button>
+                                                </AccountsDialog>
 
                                                 <Button
                                                     onClick={() => setInspectorOpen(!inspectorOpen)}

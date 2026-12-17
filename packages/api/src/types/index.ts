@@ -56,11 +56,34 @@ export interface WorkflowExecutionEvent {
   status: NodeStatus;
 }
 
-export interface WhatsAppSessionInfo {
+export type WhatsAppAccountState =
+  | 'stopped'
+  | 'starting'
+  | 'awaiting_qr'
+  | 'connected'
+  | 'reconnecting'
+  | 'logged_out'
+  | 'replaced'
+  | 'blocked'
+  | 'error';
+
+export interface WhatsAppAccount {
   id: string;
-  port: number;
-  connected?: boolean;
-  jid?: string | null;
+  state: WhatsAppAccountState;
+  /** Por qué está en este estado, en texto para el usuario. */
+  reason: string | null;
+  /** Desde cuándo (ms desde epoch). */
+  since: number;
+  qr: string | null;
+  phone: string | null;
+  name: string | null;
+}
+
+/** Un contacto (con `phone`) o un grupo. */
+export interface WhatsAppChat {
+  jid: string;
+  name: string;
+  phone?: string;
 }
 
 export type Workspace = string;

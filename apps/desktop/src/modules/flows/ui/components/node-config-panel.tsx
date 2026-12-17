@@ -105,7 +105,7 @@ function ConfigFields({ nodeType, config, onChange }: ConfigFieldsProps) {
         case 'http':
             return <HttpConfigFields config={config} update={update} onChange={onChange} />;
         case 'whatsapp':
-            return <WhatsAppConfigFields config={config} update={update} />;
+            return <WhatsAppConfigFields config={config} update={update} onChange={onChange} />;
         default:
             return (
                 <div className="text-xs text-muted-foreground italic">

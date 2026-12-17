@@ -76,17 +76,12 @@ pub fn notify_flow_error(app: &AppHandle, flow_name: &str, error_message: &str) 
     )
 }
 
-pub fn notify_session_disconnect(app: &AppHandle, session_id: Option<&str>) -> Result<(), String> {
-    let msg = match session_id {
-        Some(id) => format!("Tu sesión de WhatsApp ({}) se ha desconectado.", id),
-        None => "Tu sesión de WhatsApp se ha desconectado.".to_string(),
-    };
-
+pub fn notify_session_disconnect(app: &AppHandle, account: &str, reason: &str) -> Result<(), String> {
     evaluate_and_send(
         app,
         NotificationType::SessionDisconnect,
-        "Sesión Desconectada",
-        &msg,
+        &format!("WhatsApp: {account} dejó de funcionar"),
+        reason,
     )
 }
 
