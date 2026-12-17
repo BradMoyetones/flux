@@ -10,12 +10,12 @@ import { longDate, parseNotes, slug } from '../../lib/notes';
 import { CodeBlock } from '../components/code-block';
 import { Toc } from '../components/toc';
 
-/** Cada tipo de cambio, con su color. */
+/** Cada tipo de cambio, con su color. Las notas se escriben en inglés. */
 const KIND: Record<string, string> = {
-    nuevo: 'bg-success',
-    mejorado: 'bg-primary',
-    corregido: 'bg-warning',
-    seguridad: 'bg-destructive',
+    new: 'bg-success',
+    improved: 'bg-primary',
+    fixed: 'bg-warning',
+    security: 'bg-destructive',
 };
 
 function textOf(node: ReactNode): string {

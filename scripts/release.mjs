@@ -61,9 +61,9 @@ function handleCancel(value) {
 /** Borrador de los cambios: los commits desde el último tag, por tipo, para editarlos a mano. */
 function draftChanges() {
     const lastTag = runCommandOutput('git describe --tags --abbrev=0');
-    const groups = { Nuevo: [], Mejorado: [], Corregido: [] };
+    const groups = { New: [], Improved: [], Fixed: [] };
     for (const subject of runCommandOutput(`git log ${lastTag}..HEAD --no-merges --format=%s`).split('\n').filter(Boolean)) {
-        const kind = /^feat\b/.test(subject) ? 'Nuevo' : /^fix\b/.test(subject) ? 'Corregido' : 'Mejorado';
+        const kind = /^feat\b/.test(subject) ? 'New' : /^fix\b/.test(subject) ? 'Fixed' : 'Improved';
         groups[kind].push(`- ${subject.replace(/^\w+(\([^)]*\))?!?: /, '')}`);
     }
     return Object.entries(groups).filter(([, items]) => items.length).map(([title, items]) => `### ${title}\n\n${items.join('\n')}`).join('\n\n');
@@ -118,23 +118,23 @@ function writeVersionFiles({ desktopPkg, targetVersion, targetTag, s }) {
     }
 
     // `title` y `description` encabezan la página de novedades de la app. El cuerpo va también a
-    // GitHub y al CHANGELOG. La fecha lleva comillas: sin ellas YAML no la lee como texto.
+    // GitHub y al CHANGELOG, en inglés. La fecha lleva comillas: sin ellas YAML no la lee como texto.
     const templateContent = `---
 title: Flux ${targetTag}
-description: Qué cambia, en una frase.
+description: What changes, in one sentence.
 version: ${targetTag}
 date: "${new Date().toISOString().slice(0, 10)}"
 highlights:
-  - title: Lo más importante
-    text: Para qué sirve.
-    to: lo-mas-importante
+  - title: The main change
+    text: What it is for.
+    to: the-main-change
 ---
 
-## Lo más importante
+## The main change
 
-Cuéntalo aquí.
+Describe it here.
 
-## Cambios
+## Changes
 
 ${draftChanges()}
 `;
