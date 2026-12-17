@@ -1,5 +1,24 @@
+use std::collections::HashSet;
+
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Map, Value};
+
+use crate::errors::AppError;
+
+/// Versión del formato `.flux` que escribe esta app. Un archivo sin versión es la 0.
+pub const SCHEMA_VERSION: u64 = 1;
+
+/// `MIGRATIONS[n]` lleva un archivo de la versión `n` a la `n + 1`.
+const MIGRATIONS: [fn(&mut Value); SCHEMA_VERSION as usize] = [v0_to_v1];
+
+fn current_version() -> u64 {
+    SCHEMA_VERSION
+}
+
+fn new_id() -> String {
+    uuid::Uuid::new_v4().to_string()
+}
 
 #[derive(Debug, Serialize, Deserialize, Clone, Default, PartialEq)]
 pub struct WorkflowMetadata {
@@ -9,7 +28,11 @@ pub struct WorkflowMetadata {
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct Workflow {
+    #[serde(rename = "schemaVersion", default = "current_version")]
+    pub schema_version: u64,
+    #[serde(default = "new_id")]
     pub id: String,
+    #[serde(default)]
     pub name: String,
     pub description: Option<String>,
     pub path: Option<String>,
@@ -59,7 +82,9 @@ pub struct Node {
     pub name: String,
     #[serde(rename = "type")]
     pub node_type: String, // e.g., "http", "whatsapp", "excel"
+    #[serde(default)]
     pub label: String,
+    #[serde(default)]
     pub config: Value,
     pub position: Option<XYPosition>,
 }
@@ -69,11 +94,131 @@ pub struct Edge {
     pub id: String,
     pub source: String, // source Node ID
     pub target: String, // target Node ID
-    // El front usa camelCase. El alias lee los `.flux` guardados antes de este cambio.
-    #[serde(rename = "sourceHandle", alias = "source_handle")]
+    #[serde(rename = "sourceHandle")]
     pub source_handle: Option<String>,
-    #[serde(rename = "targetHandle", alias = "target_handle")]
+    #[serde(rename = "targetHandle")]
     pub target_handle: Option<String>,
+}
+
+/// v1: las salidas pasan a camelCase y todos los nodos tienen nombre.
+fn v0_to_v1(file: &mut Value) {
+    for edge in file["edges"].as_array_mut().into_iter().flatten().filter_map(Value::as_object_mut) {
+        for (old, new) in [("source_handle", "sourceHandle"), ("target_handle", "targetHandle")] {
+            if let Some(handle) = edge.remove(old) {
+                edge.entry(new).or_insert(handle);
+            }
+        }
+    }
+    for (i, node) in file["nodes"].as_array_mut().into_iter().flatten().enumerate() {
+        if let Some(node) = node.as_object_mut() {
+            if node.get("name").and_then(Value::as_str).unwrap_or_default().is_empty() {
+                node.insert("name".into(), json!(format!("node_{}", i + 1)));
+            }
+        }
+    }
+}
+
+/// Lleva el contenido de un `.flux` a la versión actual.
+fn migrate(file: &mut Value) -> Result<(), AppError> {
+    if !file.is_object() {
+        return Err(AppError::InvalidConfig("El archivo no contiene un flujo".into()));
+    }
+    let version = file["schemaVersion"].as_u64().unwrap_or(0);
+    if version > SCHEMA_VERSION {
+        return Err(AppError::InvalidConfig(
+            "Este flujo se guardó con una versión más nueva de Flux. Actualiza la app para abrirlo.".into(),
+        ));
+    }
+    for step in &MIGRATIONS[version as usize..] {
+        step(file);
+    }
+    file["schemaVersion"] = json!(SCHEMA_VERSION);
+    Ok(())
+}
+
+/// Saca `file[key]` y descarta lo que no se puede leer, anotándolo en `problems`.
+fn take_readable<T: DeserializeOwned>(file: &mut Value, key: &str, what: &str, problems: &mut Vec<String>) -> Vec<T> {
+    let Value::Array(items) = file[key].take() else {
+        problems.push(format!("No se pudo leer la lista de {what}s"));
+        return Vec::new();
+    };
+    items
+        .into_iter()
+        .filter_map(|item| {
+            let label = item["label"].as_str().or(item["id"].as_str()).unwrap_or("sin nombre").to_string();
+            serde_json::from_value(item)
+                .map_err(|e| problems.push(format!("No se pudo leer el {what} «{label}»: {e}")))
+                .ok()
+        })
+        .collect()
+}
+
+impl Workflow {
+    /// Lee un flujo guardado por cualquier versión de la app. Lo que esté dañado se
+    /// deja fuera y se describe en la lista, para poder abrir el resto.
+    pub fn from_saved(mut file: Value) -> Result<(Self, Vec<String>), AppError> {
+        migrate(&mut file)?;
+        let mut problems = Vec::new();
+
+        let mut nodes: Vec<Node> = take_readable(&mut file, "nodes", "nodo", &mut problems);
+        let mut ids = HashSet::new();
+        nodes.retain(|n| {
+            let first = ids.insert(n.id.clone());
+            if !first {
+                problems.push(format!("El nodo «{}» está repetido", n.label));
+            }
+            first
+        });
+        let mut edges: Vec<Edge> = take_readable(&mut file, "edges", "enlace", &mut problems);
+        // Una conexión con un nodo que ya no existe no se ve en el editor: no es un daño.
+        edges.retain(|e| ids.contains(&e.source) && ids.contains(&e.target));
+
+        let trigger = serde_json::from_value(file["trigger"].take()).unwrap_or_else(|e| {
+            problems.push(format!("No se pudo leer cuándo se ejecuta y ha quedado en manual: {e}"));
+            Trigger::default()
+        });
+
+        file["nodes"] = json!([]);
+        file["edges"] = json!([]);
+        file["trigger"] = json!(Trigger::default());
+        let workflow = Self { nodes, edges, trigger, ..serde_json::from_value(file)? };
+        Ok((workflow, problems))
+    }
+
+    /// Contenido que se escribe en el `.flux`. De lo que ya hay en `disk` conserva las
+    /// estadísticas, que las lleva el backend, y los campos que esta versión no conoce.
+    pub fn to_saved(&self, disk: Option<Value>) -> Result<Value, AppError> {
+        let mut file = serde_json::to_value(Self { schema_version: SCHEMA_VERSION, metadata: None, ..self.clone() })?;
+        let mut disk = disk.unwrap_or_else(|| json!({}));
+        migrate(&mut disk)?;
+
+        let metadata = disk["metadata"].take();
+        for key in ["nodes", "edges"] {
+            for item in file[key].as_array_mut().into_iter().flatten() {
+                let saved = disk[key].as_array().into_iter().flatten().find(|d| d["id"] == item["id"]);
+                keep_unknown(item, saved.and_then(Value::as_object));
+            }
+        }
+        keep_unknown(&mut file, disk.as_object());
+
+        if let Some(file) = file.as_object_mut() {
+            // La ruta absoluta es un dato de ejecución: el archivo debe ser portable.
+            file.remove("path");
+            file.insert("metadata".into(), metadata);
+            if file["metadata"].is_null() {
+                file.remove("metadata");
+            }
+        }
+        Ok(file)
+    }
+}
+
+fn keep_unknown(item: &mut Value, saved: Option<&Map<String, Value>>) {
+    if let (Some(item), Some(saved)) = (item.as_object_mut(), saved) {
+        for (key, value) in saved {
+            item.entry(key).or_insert_with(|| value.clone());
+        }
+    }
 }
 
 #[cfg(test)]
@@ -91,13 +236,74 @@ mod tests {
         assert_eq!(saved["targetHandle"], "in");
     }
 
+    /// Como los guardaba la v2.2.2.
+    fn old_file() -> Value {
+        json!({
+            "id": "w", "name": "Visitas", "description": null,
+            "metadata": { "last_execution": null, "total_executions": 7 },
+            "trigger": { "type": "cron", "expression": "0 8 * * *" },
+            "nodes": [
+                { "id": "a", "type": "http", "label": "Login", "config": { "url": "https://a.test" }, "position": { "x": 1.0, "y": 2.0 } },
+                { "id": "b", "name": "aviso", "type": "whatsapp", "label": "Avisar", "config": {} },
+            ],
+            "edges": [{ "id": "e", "source": "a", "target": "b", "source_handle": "true", "target_handle": null }],
+        })
+    }
+
     #[test]
-    fn edges_saved_by_older_versions_still_load() {
-        let edge: Edge = serde_json::from_str(
-            r#"{"id":"e","source":"a","target":"b","source_handle":"true","target_handle":null}"#,
-        )
-        .unwrap();
-        assert_eq!(edge.source_handle.as_deref(), Some("true"));
-        assert_eq!(edge.target_handle, None);
+    fn files_from_older_versions_open_complete() {
+        let (flow, problems) = Workflow::from_saved(old_file()).unwrap();
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(flow.schema_version, SCHEMA_VERSION);
+        assert_eq!(flow.nodes[0].name, "node_1");
+        assert_eq!(flow.nodes[1].name, "aviso");
+        assert_eq!(flow.edges[0].source_handle.as_deref(), Some("true"));
+        assert!(matches!(flow.trigger, Trigger::Cron { .. }));
+    }
+
+    #[test]
+    fn a_newer_file_is_rejected_instead_of_losing_data() {
+        let mut file = old_file();
+        file["schemaVersion"] = json!(SCHEMA_VERSION + 1);
+        let error = Workflow::from_saved(file.clone()).unwrap_err().to_string();
+        assert!(error.contains("más nueva"), "{error}");
+        let (flow, _) = Workflow::from_saved(old_file()).unwrap();
+        assert!(flow.to_saved(Some(file)).is_err());
+    }
+
+    #[test]
+    fn damaged_parts_are_left_out_and_reported() {
+        let mut file = old_file();
+        file["trigger"] = json!({ "type": "cron" });
+        file["nodes"].as_array_mut().unwrap().push(json!({ "id": "c", "label": "Roto" }));
+        file["edges"].as_array_mut().unwrap().push(json!({ "id": "f", "source": "b", "target": "c" }));
+
+        let (flow, problems) = Workflow::from_saved(file).unwrap();
+        assert_eq!(flow.nodes.len(), 2);
+        assert_eq!(flow.edges.len(), 1, "la conexión con el nodo roto también se va");
+        assert!(matches!(flow.trigger, Trigger::Manual { .. }));
+        assert_eq!(problems.len(), 2, "{problems:?}");
+        assert!(problems[0].contains("Roto"));
+        assert!(Workflow::from_saved(json!([])).is_err());
+    }
+
+    #[test]
+    fn saving_keeps_statistics_and_unknown_fields() {
+        let mut disk = old_file();
+        disk["color"] = json!("azul");
+        disk["nodes"][0]["notes"] = json!("no tocar");
+        let (mut flow, _) = Workflow::from_saved(disk.clone()).unwrap();
+        flow.path = Some("/ws/a.flux".into());
+        flow.metadata = None;
+        flow.nodes[0].config = json!({});
+
+        let saved = flow.to_saved(Some(disk)).unwrap();
+        assert_eq!(saved["schemaVersion"], SCHEMA_VERSION);
+        assert_eq!(saved["metadata"]["total_executions"], 7);
+        assert_eq!(saved["color"], "azul");
+        assert_eq!(saved["nodes"][0]["notes"], "no tocar");
+        assert_eq!(saved["nodes"][0]["config"], json!({}), "lo que el usuario borra no vuelve");
+        assert!(saved.get("path").is_none());
+        assert!(saved["edges"][0].get("source_handle").is_none());
     }
 }

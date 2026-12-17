@@ -3,7 +3,7 @@ use std::path::{Component, Path, PathBuf};
 use ignore::WalkBuilder;
 use serde_json::Value;
 use crate::errors::AppError;
-use crate::models::workflow::WorkflowMetadata;
+use crate::models::workflow::{Workflow, WorkflowMetadata};
 
 /// Escanea los workspaces y devuelve SOLO las rutas absolutas de los archivos .flux.
 /// No lee ningún archivo. Es pura iteración del filesystem, igual que un ls recursivo.
@@ -36,7 +36,7 @@ pub fn scan_flux_paths(workspaces: &[String]) -> Vec<FluxEntry> {
 }
 
 /// Guarda un workflow en disco. Requiere ruta absoluta.
-pub fn save_workflow_file(path: &str, content: &str) -> Result<(), AppError> {
+fn save_workflow_file(path: &str, content: &str) -> Result<(), AppError> {
     let path_buf = PathBuf::from(path);
     if !path_buf.is_absolute() {
         return Err(AppError::InvalidConfig("Se requiere una ruta absoluta para guardar el workflow".into()));
@@ -125,12 +125,21 @@ pub fn ensure_workflow_path(workspaces: &[String], path: &str) -> Result<(), App
     }
 }
 
-/// Lee el `.flux` de disco y devuelve su bloque `metadata` (si existe), para que un
-/// guardado desde el editor nunca pise las estadísticas de ejecución del backend.
-pub fn read_disk_metadata(path: &str) -> Option<Value> {
-    let content = std::fs::read_to_string(path).ok()?;
-    let value: Value = serde_json::from_str(&content).ok()?;
-    value.get("metadata").cloned()
+/// Contenido actual del `.flux`, o `None` si no existe o no es JSON.
+fn read_json(path: &str) -> Option<Value> {
+    serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()
+}
+
+/// Guarda un flujo encima del archivo que hay en `path`. Si ese archivo tenía partes
+/// dañadas, que el editor no pudo mostrar, antes deja una copia al lado.
+pub fn save_workflow(path: &str, workflow: &Workflow) -> Result<(), AppError> {
+    let disk = read_json(path);
+    let content = serde_json::to_string_pretty(&workflow.to_saved(disk.clone())?)?;
+    if disk.is_some_and(|d| Workflow::from_saved(d).is_ok_and(|(_, problems)| !problems.is_empty())) {
+        let stamp = chrono::Utc::now().format("%Y%m%dT%H%M%S");
+        std::fs::copy(path, format!("{path}.bak-{stamp}"))?;
+    }
+    save_workflow_file(path, &content)
 }
 
 /// Actualiza SOLO `metadata.last_execution` y `metadata.total_executions` del `.flux`
@@ -138,8 +147,7 @@ pub fn read_disk_metadata(path: &str) -> Option<Value> {
 /// Devuelve `None` — sin escribir nada — si el archivo ya no existe, no se puede
 /// leer, o ahora contiene otro workflow (renombrado/movido/reemplazado).
 pub fn touch_workflow_metadata(path: &str, workflow_id: &str) -> Option<WorkflowMetadata> {
-    let content = std::fs::read_to_string(path).ok()?;
-    let mut value: Value = serde_json::from_str(&content).ok()?;
+    let mut value = read_json(path)?;
     if value.get("id").and_then(|v| v.as_str()) != Some(workflow_id) {
         return None;
     }
@@ -322,6 +330,26 @@ mod tests {
         create_workflow_file(path, "original").unwrap();
         assert!(create_workflow_file(path, "nuevo").is_err());
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "original");
+
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn saving_over_a_damaged_file_leaves_a_copy() {
+        let ws = temp_workspace("damaged");
+        let file = ws.join("w.flux");
+        let path = file.to_str().unwrap();
+        let damaged = r#"{"id":"w","name":"W","trigger":{"type":"manual"},"edges":[],"nodes":[{"label":"Roto"}]}"#;
+        std::fs::write(&file, damaged).unwrap();
+
+        let (flow, problems) = Workflow::from_saved(serde_json::from_str(damaged).unwrap()).unwrap();
+        assert_eq!(problems.len(), 1);
+        save_workflow(path, &flow).unwrap();
+        save_workflow(path, &flow).unwrap(); // ya está sano: no hace otra copia
+
+        let copies: Vec<_> = std::fs::read_dir(&ws).unwrap().flatten().map(|e| e.path()).filter(|p| *p != file).collect();
+        assert_eq!(copies.len(), 1);
+        assert_eq!(std::fs::read_to_string(&copies[0]).unwrap(), damaged);
 
         let _ = std::fs::remove_dir_all(&ws);
     }

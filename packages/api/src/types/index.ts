@@ -41,6 +41,11 @@ export interface Workflow {
   edges: Edge[];
 }
 
+/** Un flujo leído del disco. `problems` describe lo que estaba dañado y no se pudo abrir. */
+export interface OpenedWorkflow extends Workflow {
+  problems: string[];
+}
+
 export type NodeStatus = 'pending' | 'running' | 'success' | 'error' | 'cancelled' | 'skipped';
 
 export interface NodeExecutionEvent {

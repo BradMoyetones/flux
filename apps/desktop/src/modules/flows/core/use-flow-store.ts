@@ -246,7 +246,7 @@ function createFlowStore(enableDrafts: boolean): { store: FlowStoreApi; dispose:
 
       set({ loadError: undefined });
       try {
-        const workflow: Workflow = await api.workflows.getWorkflow(filePath);
+        const workflow = await api.workflows.getWorkflow(filePath);
         const doc = workflowToDoc(workflow);
 
         set({
@@ -257,6 +257,13 @@ function createFlowStore(enableDrafts: boolean): { store: FlowStoreApi; dispose:
           metadata: workflow.metadata,
           loaded: true,
         });
+        if (workflow.problems?.length) {
+          toast.warning('El archivo está dañado y se abrió solo en parte', {
+            description: `${workflow.problems.join('. ')}. Si guardas, se conserva una copia del original.`,
+            duration: Infinity,
+            closeButton: true,
+          });
+        }
         const base = snapshotOf(get());
         set({ savedSnapshot: base });
 

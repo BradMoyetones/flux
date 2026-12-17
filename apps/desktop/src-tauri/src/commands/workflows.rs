@@ -5,8 +5,8 @@ use tauri::{AppHandle, State, command};
 use crate::models::workflow::Workflow;
 use crate::state::AppState;
 use crate::storage::file_scanner::{
-    scan_flux_paths, create_workflow_file, save_workflow_file, delete_workflow_file, rename_workflow_file,
-    ensure_workflow_path, read_disk_metadata, FluxEntry,
+    scan_flux_paths, create_workflow_file, save_workflow, delete_workflow_file, rename_workflow_file,
+    ensure_workflow_path, FluxEntry,
 };
 use crate::errors::AppError;
 
@@ -84,38 +84,33 @@ pub async fn cmd_save_workflow(
     tauri::async_runtime::spawn_blocking(move || -> Result<(), AppError> {
         ensure_workflow_path(&workspaces, &path)?;
 
-        let mut value = serde_json::to_value(&workflow).map_err(|e| AppError::InvalidConfig(e.to_string()))?;
-        if let Some(obj) = value.as_object_mut() {
-            // La ruta absoluta es un dato de runtime: no se persiste dentro del archivo
-            // (el archivo debe ser portable). `cmd_get_workflow` la rellena al leer.
-            obj.remove("path");
-            // Las estadísticas de ejecución las gestiona el backend. Siempre se conserva
-            // lo que hay en disco, nunca lo que el editor tenía en memoria.
-            match read_disk_metadata(&path) {
-                Some(meta) => { obj.insert("metadata".into(), meta); }
-                None => { obj.remove("metadata"); }
-            }
-        }
-        let content = serde_json::to_string_pretty(&value).map_err(|e| AppError::InvalidConfig(e.to_string()))?;
-        save_workflow_file(&path, &content)
+        save_workflow(&path, &workflow)
     })
     .await
     .map_err(join_error)?
+}
+
+#[derive(serde::Serialize)]
+pub struct OpenedWorkflow {
+    #[serde(flatten)]
+    workflow: Workflow,
+    /// Partes del archivo que no se pudieron leer.
+    problems: Vec<String>,
 }
 
 #[command]
 pub async fn cmd_get_workflow(
     state: State<'_, Arc<AppState>>,
     path: String,
-) -> Result<Workflow, AppError> {
+) -> Result<OpenedWorkflow, AppError> {
     let workspaces = state.config.workspaces();
 
     tauri::async_runtime::spawn_blocking(move || {
         ensure_workflow_path(&workspaces, &path)?;
         let content = std::fs::read_to_string(&path).map_err(|e| AppError::Storage(e.to_string()))?;
-        let mut workflow: Workflow = serde_json::from_str(&content).map_err(|e| AppError::InvalidConfig(e.to_string()))?;
+        let (mut workflow, problems) = Workflow::from_saved(serde_json::from_str(&content)?)?;
         workflow.path = Some(path);
-        Ok(workflow)
+        Ok(OpenedWorkflow { workflow, problems })
     })
     .await
     .map_err(join_error)?
@@ -132,11 +127,7 @@ pub async fn cmd_create_workflow(
 
     tauri::async_runtime::spawn_blocking(move || -> Result<(), AppError> {
         ensure_workflow_path(&workspaces, &path)?;
-        let mut value = serde_json::to_value(&workflow)?;
-        if let Some(obj) = value.as_object_mut() {
-            obj.remove("path"); // dato de runtime, igual que al guardar
-        }
-        create_workflow_file(&path, &serde_json::to_string_pretty(&value)?)
+        create_workflow_file(&path, &serde_json::to_string_pretty(&workflow.to_saved(None)?)?)
     })
     .await
     .map_err(join_error)?

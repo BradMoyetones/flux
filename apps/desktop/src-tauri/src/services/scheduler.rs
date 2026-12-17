@@ -48,14 +48,56 @@ enum ScheduleStatus {
 
 #[derive(Serialize, Deserialize, Clone)]
 struct ScheduleEntry {
+    #[serde(deserialize_with = "read_workflow")]
     workflow: Workflow,
     runs: u64,
     status: ScheduleStatus,
 }
 
-#[derive(Serialize, Deserialize, Default)]
+#[derive(Serialize, Default)]
 struct StateFile {
     entries: HashMap<String, ScheduleEntry>,
+}
+
+/// Un flujo programado se ejecuta sin nadie delante: si le falta una parte, no se restaura.
+fn read_workflow<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Workflow, D::Error> {
+    use serde::de::Error;
+    let (workflow, problems) =
+        Workflow::from_saved(serde_json::Value::deserialize(deserializer)?).map_err(D::Error::custom)?;
+    if problems.is_empty() {
+        Ok(workflow)
+    } else {
+        Err(D::Error::custom(problems.join("; ")))
+    }
+}
+
+/// Lee el estado guardado. Una entrada ilegible no arrastra a las demás: se devuelve
+/// aparte el motivo de cada una.
+fn parse_state(content: &str) -> (StateFile, Vec<String>) {
+    #[derive(Deserialize)]
+    struct RawState {
+        entries: HashMap<String, serde_json::Value>,
+    }
+    let raw = match serde_json::from_str::<RawState>(content) {
+        Ok(raw) => raw,
+        Err(e) => return (StateFile::default(), vec![e.to_string()]),
+    };
+    let mut problems = Vec::new();
+    let entries = raw
+        .entries
+        .into_iter()
+        .filter_map(|(id, entry)| {
+            let name = entry["workflow"]["name"].as_str().unwrap_or(&id).to_string();
+            match serde_json::from_value(entry) {
+                Ok(entry) => Some((id, entry)),
+                Err(e) => {
+                    problems.push(format!("'{name}': {e}"));
+                    None
+                }
+            }
+        })
+        .collect();
+    (StateFile { entries }, problems)
 }
 
 // ──── Trigger validado ────
@@ -166,11 +208,14 @@ impl SchedulerService {
         let state_path = dir.join(STATE_FILE);
 
         let state = match std::fs::read_to_string(&state_path) {
-            Ok(content) => serde_json::from_str::<StateFile>(&content).unwrap_or_else(|e| {
-                tracing::error!("Scheduler: {STATE_FILE} ilegible ({e}); se guarda copia y se empieza vacío");
-                let _ = std::fs::rename(&state_path, dir.join(format!("{STATE_FILE}.bak")));
-                StateFile::default()
-            }),
+            Ok(content) => {
+                let (state, problems) = parse_state(&content);
+                if !problems.is_empty() {
+                    tracing::error!("Scheduler: no se pudo restaurar {}; se guarda copia de {STATE_FILE}", problems.join(", "));
+                    let _ = std::fs::copy(&state_path, dir.join(format!("{STATE_FILE}.bak")));
+                }
+                state
+            }
             Err(_) => StateFile::default(),
         };
 
@@ -452,6 +497,7 @@ mod tests {
         max: Option<u64>,
     ) -> Workflow {
         Workflow {
+            schema_version: crate::models::workflow::SCHEMA_VERSION,
             id: "wf".into(),
             name: "wf".into(),
             description: None,
@@ -467,6 +513,24 @@ mod tests {
             nodes: vec![],
             edges: vec![],
         }
+    }
+
+    #[test]
+    fn an_unreadable_entry_does_not_drop_the_others() {
+        // Formato de la v2.2.2, sin `schemaVersion`.
+        let good = serde_json::json!({
+            "runs": 3, "status": "active",
+            "workflow": { "id": "a", "name": "Bueno", "trigger": { "type": "cron", "expression": "0 9 * * *" }, "nodes": [], "edges": [] },
+        });
+        let mut bad = good.clone();
+        bad["workflow"]["name"] = "Roto".into();
+        bad["workflow"]["nodes"] = serde_json::json!([{ "id": "n" }]);
+
+        let content = serde_json::json!({ "entries": { "a": good, "b": bad } }).to_string();
+        let (state, problems) = parse_state(&content);
+        assert_eq!(state.entries["a"].runs, 3);
+        assert!(!state.entries.contains_key("b"));
+        assert!(problems.len() == 1 && problems[0].contains("Roto"), "{problems:?}");
     }
 
     #[test]
