@@ -1,6 +1,6 @@
 {
     "name": "@flux/desktop",
-    "version": "2.2.2",
+    "version": "3.0.0",
     "license": "GPL-3.0-only",
     "type": "module",
     "scripts": {
