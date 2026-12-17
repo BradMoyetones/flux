@@ -13,6 +13,6 @@ export const APP_CONFIG = {
         return `https://github.com/${this.github.owner}/${this.github.repo}/issues/new/choose`;
     },
     getDocumentationUrl() {
-        return `https://github.com/${this.github.owner}/${this.github.repo}/blob/main/docs/README.md`;
+        return `https://github.com/${this.github.owner}/${this.github.repo}#readme`;
     },
 };

@@ -1,4 +1,5 @@
 import { isValidElement, useMemo, type ReactElement, type ReactNode } from 'react';
+import { cn } from 'cn';
 import { ArrowUpRight } from 'lucide-react';
 import { Streamdown, type Components } from 'streamdown';
 import latestNotes from '@releases/latest.md?raw';
@@ -86,7 +87,15 @@ export function ReleaseNotes() {
                     )}
 
                     {notes.highlights.length > 0 && (
-                        <ul className="mt-6 grid grid-cols-[repeat(auto-fit,minmax(min(100%,180px),1fr))] gap-2">
+                        <ul
+                            className={cn(
+                                'mt-6 grid gap-2',
+                                // Con un número par van de dos en dos: cuatro no dejan una suelta.
+                                notes.highlights.length % 2
+                                    ? 'grid-cols-[repeat(auto-fit,minmax(min(100%,180px),1fr))]'
+                                    : 'grid-cols-[repeat(auto-fit,minmax(min(100%,240px),1fr))]'
+                            )}
+                        >
                             {notes.highlights.map(({ title, text, to }) => {
                                 const content = (
                                     <>
@@ -131,7 +140,8 @@ export function ReleaseNotes() {
                 </article>
 
                 {notes.headings.length > 1 && (
-                    <aside className="sticky top-10 hidden max-h-[calc(100cqh-5rem)] w-52 shrink-0 self-start overflow-y-auto @3xl:block">
+                    // El margen de abajo deja sitio al punto del índice: sin él, al final sobresale y crea scroll.
+                    <aside className="sticky top-10 hidden max-h-[calc(100cqh-5rem)] w-52 shrink-0 self-start overflow-y-auto pb-1 @3xl:block">
                         <Toc headings={notes.headings} />
                     </aside>
                 )}
