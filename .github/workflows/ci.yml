@@ -4,6 +4,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  # release.yml reutiliza estas comprobaciones antes de publicar.
+  workflow_call:
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -11,7 +13,7 @@ concurrency:
 
 jobs:
   frontend:
-    name: Frontend (tests)
+    name: Frontend
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
@@ -25,17 +27,36 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      - name: Build @flux/api
-        run: pnpm --filter @flux/api build
+      - run: pnpm typecheck
 
-      - name: Build @flux/ui
-        run: pnpm --filter @flux/ui build
+      - run: pnpm test
 
-      - name: Unit tests
-        run: pnpm --filter @flux/desktop test
+      - run: pnpm --filter @flux/desktop build:vite
+
+  sidecar:
+    name: Sidecar de WhatsApp
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: apps/desktop/src-tauri/sidecar
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: apps/desktop/src-tauri/sidecar/go.mod
+          cache-dependency-path: apps/desktop/src-tauri/sidecar/go.sum
+
+      - run: go mod tidy -diff
+
+      - run: go vet ./...
+
+      - run: go test ./...
+
+      - run: CGO_ENABLED=0 go build -o /dev/null .
 
   backend:
-    name: Backend (cargo test)
+    name: Backend
     runs-on: ubuntu-22.04
     defaults:
       run:
@@ -50,6 +71,8 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev libgtk-3-dev
 
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -60,5 +83,6 @@ jobs:
           mkdir -p ../dist binaries
           touch binaries/whatsapp-sidecar-x86_64-unknown-linux-gnu
 
-      - name: Tests
-        run: cargo test --lib
+      - run: cargo clippy --all-targets --locked -- -D warnings
+
+      - run: cargo test --lib --locked

@@ -12,15 +12,11 @@ Necesitas [Node.js](https://nodejs.org) 22 o superior, [pnpm](https://pnpm.io), 
 ```bash
 pnpm install
 
-# Compila el sidecar de WhatsApp para tu máquina (solo la primera vez o si cambia su código)
-cd apps/desktop/src-tauri/sidecar
-CGO_ENABLED=0 go build -o "../binaries/whatsapp-sidecar-$(rustc --print host-tuple)" .
-cd -
-
+pnpm sidecar   # compila el proceso de WhatsApp: la primera vez y cuando cambie su código
 pnpm tauri
 ```
 
-En Windows, el binario del sidecar debe terminar en `.exe`. No hace falta un compilador de C: la librería de SQLite está escrita en Go.
+No hace falta un compilador de C: la librería de SQLite está escrita en Go.
 
 | Comando | Qué hace |
 | --- | --- |

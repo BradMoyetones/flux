@@ -8,6 +8,7 @@
     "packageManager": "pnpm@12.11.2",
     "scripts": {
         "tauri": "cd apps/desktop && pnpm tauri dev",
+        "sidecar": "node scripts/build-sidecar.mjs",
         "typecheck": "turbo run typecheck",
         "build": "turbo run build",
         "dev": "turbo run dev",

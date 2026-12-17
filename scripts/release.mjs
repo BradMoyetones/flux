@@ -28,6 +28,7 @@ const DESKTOP_PKG_PATH = path.join(ROOT_DIR, 'apps/desktop/package.json');
 const TAURI_CONF_PATH = path.join(ROOT_DIR, 'apps/desktop/src-tauri/tauri.conf.json');
 const CARGO_TOML_PATH = path.join(ROOT_DIR, 'apps/desktop/src-tauri/Cargo.toml');
 const CARGO_LOCK_PATH = path.join(ROOT_DIR, 'apps/desktop/src-tauri/Cargo.lock');
+const CHANGELOG_PATH = path.join(ROOT_DIR, 'apps/desktop/CHANGELOG.md');
 const LATEST_RELEASE_PATH = path.join(ROOT_DIR, 'apps/desktop/releases/latest.md');
 
 function runCommand(command, { silent = false } = {}) {
@@ -55,6 +56,80 @@ function handleCancel(value) {
         process.exit(0);
     }
     return value;
+}
+
+/** Borrador de las notas: los commits desde el último tag, para editarlos a mano. */
+function commitsSinceLastTag() {
+    const lastTag = runCommandOutput('git describe --tags --abbrev=0');
+    return runCommandOutput(`git log ${lastTag}..HEAD --no-merges --format="- %s"`);
+}
+
+/** Copia las notas de latest.md (sin el bloque YAML) al principio del CHANGELOG. */
+function updateChangelog(version) {
+    const changelog = fs.readFileSync(CHANGELOG_PATH, 'utf-8');
+    if (changelog.includes(`\n## ${version}\n`)) return;
+    const notes = fs.readFileSync(LATEST_RELEASE_PATH, 'utf-8').replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '').trim();
+    fs.writeFileSync(CHANGELOG_PATH, changelog.replace(/^# .*\n/, (title) => `${title}\n## ${version}\n\n${notes}\n`), 'utf-8');
+}
+
+function writeVersionFiles({ desktopPkg, targetVersion, targetTag, s }) {
+    s.start(`Actualizando manifiestos a v${targetVersion}...`);
+
+    // apps/desktop/package.json
+    desktopPkg.version = targetVersion;
+    fs.writeFileSync(DESKTOP_PKG_PATH, JSON.stringify(desktopPkg, null, 4) + '\n', 'utf-8');
+
+    // apps/desktop/src-tauri/tauri.conf.json
+    if (fs.existsSync(TAURI_CONF_PATH)) {
+        const tauriConf = JSON.parse(fs.readFileSync(TAURI_CONF_PATH, 'utf-8'));
+        tauriConf.version = targetVersion;
+        fs.writeFileSync(TAURI_CONF_PATH, JSON.stringify(tauriConf, null, 4) + '\n', 'utf-8');
+    }
+
+    // apps/desktop/src-tauri/Cargo.toml
+    if (fs.existsSync(CARGO_TOML_PATH)) {
+        let cargoContent = fs.readFileSync(CARGO_TOML_PATH, 'utf-8');
+        cargoContent = cargoContent.replace(
+            /(\[package\][\s\S]*?version\s*=\s*)"[^"]+"/,
+            `$1"${targetVersion}"`
+        );
+        fs.writeFileSync(CARGO_TOML_PATH, cargoContent, 'utf-8');
+    }
+
+    // apps/desktop/src-tauri/Cargo.lock
+    if (fs.existsSync(CARGO_LOCK_PATH)) {
+        const lock = fs.readFileSync(CARGO_LOCK_PATH, 'utf-8');
+        fs.writeFileSync(
+            CARGO_LOCK_PATH,
+            lock.replace(/(name = "Flux"\r?\nversion = )"[^"]+"/, `$1"${targetVersion}"`),
+            'utf-8'
+        );
+    }
+
+    // apps/desktop/releases/latest.md
+    const dateFormatter = new Intl.DateTimeFormat('es-ES', {
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric'
+    });
+    const dateString = dateFormatter.format(new Date());
+
+    const releasesDir = path.dirname(LATEST_RELEASE_PATH);
+    if (!fs.existsSync(releasesDir)) {
+        fs.mkdirSync(releasesDir, { recursive: true });
+    }
+
+    const templateContent = `---
+title: Flux ${targetTag}
+version: ${targetTag}
+date: ${dateString}
+tag: ${targetTag}
+---
+${commitsSinceLastTag()}
+`;
+
+    fs.writeFileSync(LATEST_RELEASE_PATH, templateContent, 'utf-8');
+    s.stop(`Archivos sincronizados a ${pc.bold(pc.green(targetTag))}`);
 }
 
 async function main() {
@@ -113,12 +188,19 @@ async function main() {
     const nextMinor = semver.inc(currentVersion, 'minor');
     const nextMajor = semver.inc(currentVersion, 'major');
 
+    const existingTags = runCommandOutput('git tag -l').split('\n').filter(Boolean);
+    // Una versión sin tag es una release que se dejó a medias: se puede retomar.
+    const isPending = !existingTags.includes(`v${currentVersion}`);
+
     log.info(`Versión actual: ${pc.bold(pc.cyan(`v${currentVersion}`))}`);
 
     const selectedType = handleCancel(
         await select({
             message: 'Selecciona el tipo de versión a publicar:',
             options: [
+                ...(isPending
+                    ? [{ value: currentVersion, label: `Retomar ${pc.magenta(`v${currentVersion}`)}`, hint: 'preparada pero sin publicar' }]
+                    : []),
                 {
                     value: nextPatch,
                     label: `Patch  ${pc.green(`v${nextPatch}`)}`,
@@ -165,7 +247,6 @@ async function main() {
     const targetTag = `v${targetVersion}`;
 
     // Validar si el tag ya existe
-    const existingTags = runCommandOutput('git tag -l').split('\n').filter(Boolean);
     if (existingTags.includes(targetTag)) {
         log.error(`El tag "${targetTag}" ya existe en este repositorio.`);
         process.exit(1);
@@ -173,63 +254,19 @@ async function main() {
 
     // 3. Sincronización de archivos y plantilla
     const s = spinner();
-    s.start(`Actualizando manifiestos a v${targetVersion}...`);
-
-    // apps/desktop/package.json
-    desktopPkg.version = targetVersion;
-    fs.writeFileSync(DESKTOP_PKG_PATH, JSON.stringify(desktopPkg, null, 4) + '\n', 'utf-8');
-
-    // apps/desktop/src-tauri/tauri.conf.json
-    if (fs.existsSync(TAURI_CONF_PATH)) {
-        const tauriConf = JSON.parse(fs.readFileSync(TAURI_CONF_PATH, 'utf-8'));
-        tauriConf.version = targetVersion;
-        fs.writeFileSync(TAURI_CONF_PATH, JSON.stringify(tauriConf, null, 4) + '\n', 'utf-8');
-    }
-
-    // apps/desktop/src-tauri/Cargo.toml
-    if (fs.existsSync(CARGO_TOML_PATH)) {
-        let cargoContent = fs.readFileSync(CARGO_TOML_PATH, 'utf-8');
-        cargoContent = cargoContent.replace(
-            /(\[package\][\s\S]*?version\s*=\s*)"[^"]+"/,
-            `$1"${targetVersion}"`
+    if (targetVersion !== currentVersion) {
+        const shouldWrite = handleCancel(
+            await confirm({
+                message: `¿Cambiar la versión de v${currentVersion} a ${pc.bold(pc.cyan(targetTag))} en los archivos?`,
+                initialValue: true
+            })
         );
-        fs.writeFileSync(CARGO_TOML_PATH, cargoContent, 'utf-8');
+        if (!shouldWrite) {
+            cancel('No se modificó ningún archivo.');
+            process.exit(0);
+        }
+        writeVersionFiles({ desktopPkg, targetVersion, targetTag, s });
     }
-
-    // apps/desktop/releases/latest.md
-    const dateFormatter = new Intl.DateTimeFormat('es-ES', {
-        day: 'numeric',
-        month: 'long',
-        year: 'numeric'
-    });
-    const dateString = dateFormatter.format(new Date());
-
-    const releasesDir = path.dirname(LATEST_RELEASE_PATH);
-    if (!fs.existsSync(releasesDir)) {
-        fs.mkdirSync(releasesDir, { recursive: true });
-    }
-
-    const templateContent = `---
-title: Flux ${targetTag}
-version: ${targetTag}
-date: ${dateString}
-tag: ${targetTag}
----
-### Novedades principales
-
-- 
-
-### Mejoras y Optimización
-
-- 
-
-### Corrección de errores
-
-- 
-`;
-
-    fs.writeFileSync(LATEST_RELEASE_PATH, templateContent, 'utf-8');
-    s.stop(`Archivos sincronizados a ${pc.bold(pc.green(targetTag))}`);
 
     // 4. Pausa guiada para redactar las notas
     note(
@@ -246,7 +283,7 @@ tag: ${targetTag}
     );
 
     if (!readyToCommit) {
-        log.info('Puedes editar el archivo y ejecutar el comando nuevamente cuando estés listo.');
+        log.info(`Edita el archivo y vuelve a ejecutar el comando: podrás retomar ${targetTag}.`);
         process.exit(0);
     }
 
@@ -263,9 +300,10 @@ tag: ${targetTag}
         process.exit(0);
     }
 
+    updateChangelog(targetVersion);
     s.start(`Creando commit y tag ${targetTag}...`);
 
-    const filesToStage = [DESKTOP_PKG_PATH, TAURI_CONF_PATH, CARGO_TOML_PATH, LATEST_RELEASE_PATH];
+    const filesToStage = [DESKTOP_PKG_PATH, TAURI_CONF_PATH, CARGO_TOML_PATH, LATEST_RELEASE_PATH, CHANGELOG_PATH];
     if (fs.existsSync(CARGO_LOCK_PATH)) {
         filesToStage.push(CARGO_LOCK_PATH);
     }

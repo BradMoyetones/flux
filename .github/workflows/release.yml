@@ -1,171 +1,140 @@
 name: Release
 
+# 1. Comprobaciones  2. Borrador  3. Cada plataforma sube sus archivos al borrador
+# 4. El borrador se publica solo si TODAS las plataformas terminaron bien.
 on:
   push:
     tags:
       - 'v*'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+
+  draft:
+    name: Crear borrador
+    needs: checks
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.draft.outputs.tag }}
+      release-id: ${{ steps.draft.outputs.release-id }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - id: draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          TAG="v$(node -p "require('./apps/desktop/package.json').version")"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "$TAG" ]; then
+            echo "::error::El tag $GITHUB_REF_NAME no coincide con la versión $TAG de package.json"
+            exit 1
+          fi
+
+          find_release() {
+            gh api --paginate "repos/$GH_REPO/releases" --jq ".[] | select(.tag_name == \"$TAG\") | \"\(.id) \(.draft)\"" | head -n 1
+          }
+
+          # Al relanzar el workflow se reutiliza el borrador; una versión ya publicada no se toca.
+          RELEASE="$(find_release)"
+          if [ -z "$RELEASE" ]; then
+            # latest.md empieza con un bloque YAML que usa la app, no la página de la release.
+            awk 'NR==1 && /^---$/ {fm=1; next} fm && /^---$/ {fm=0; next} !fm' apps/desktop/releases/latest.md > notes.md
+            gh release create "$TAG" --draft --title "Flux $TAG" --notes-file notes.md --target "$GITHUB_SHA"
+            RELEASE="$(find_release)"
+          fi
+          if [ "${RELEASE#* }" != true ]; then
+            echo "::error::No hay un borrador de $TAG (¿ya está publicada?)"
+            exit 1
+          fi
+
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "release-id=${RELEASE% *}" >> "$GITHUB_OUTPUT"
+
   build:
-    name: Build & Release Tauri
-    permissions:
-      contents: write
+    name: ${{ matrix.target }}
+    needs: draft
     strategy:
       fail-fast: false
       matrix:
         include:
           - platform: macos-latest
-            args: --target aarch64-apple-darwin
-            goos: darwin
-            goarch: arm64
-            cgo: 1
-            binary-name: whatsapp-sidecar-aarch64-apple-darwin
+            target: aarch64-apple-darwin
           - platform: macos-latest
-            args: --target x86_64-apple-darwin
-            goos: darwin
-            goarch: amd64
-            cgo: 1
-            binary-name: whatsapp-sidecar-x86_64-apple-darwin
+            target: x86_64-apple-darwin
           - platform: ubuntu-22.04
-            args: ''
-            goos: linux
-            goarch: amd64
-            cgo: 1
-            binary-name: whatsapp-sidecar-x86_64-unknown-linux-gnu
+            target: x86_64-unknown-linux-gnu
           - platform: windows-latest
-            args: ''
-            goos: windows
-            goarch: amd64
-            cgo: 1
-            binary-name: whatsapp-sidecar-x86_64-pc-windows-msvc.exe
-
+            target: x86_64-pc-windows-msvc
     runs-on: ${{ matrix.platform }}
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v6
+      - uses: actions/checkout@v6
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@v6
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: pnpm
 
-      - name: Setup Go
-        uses: actions/setup-go@v6
+      - uses: actions/setup-go@v6
         with:
-          go-version-file: 'apps/desktop/src-tauri/sidecar/go.mod'
+          go-version-file: apps/desktop/src-tauri/sidecar/go.mod
           cache-dependency-path: apps/desktop/src-tauri/sidecar/go.sum
 
-      - name: Install Rust stable
-        uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
 
-      - name: Install macOS Rust targets
-        if: matrix.platform == 'macos-latest'
-        run: |
-          rustup target add ${{ matrix.args == '--target aarch64-apple-darwin' && 'aarch64-apple-darwin' || 'x86_64-apple-darwin' }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+          key: ${{ matrix.target }}
 
       - name: Install Linux dependencies
-        if: matrix.platform == 'ubuntu-22.04'
+        if: runner.os == 'Linux'
         run: |
-          sudo apt-get update || true
-          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev gcc build-essential
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev build-essential
 
-      - name: Enable Windows CGO
-        if: matrix.platform == 'windows-latest'
-        shell: bash
-        run: |
-          # Añadir MinGW-w64 preinstalado en los runners de GitHub al PATH
-          echo "C:\msys64\mingw64\bin" >> $GITHUB_PATH
+      - run: pnpm install --frozen-lockfile
 
-      - name: Build Go Sidecar
-        shell: bash
-        working-directory: apps/desktop/src-tauri/sidecar
-        env:
-          GOOS: ${{ matrix.goos }}
-          GOARCH: ${{ matrix.goarch }}
-          CGO_ENABLED: ${{ matrix.cgo }}
-        run: |
-          mkdir -p ../binaries
-          go mod tidy
-          go build -o ../binaries/${{ matrix.binary-name }} .
-          echo "✅ Sidecar compilado exitosamente: ${{ matrix.binary-name }}"
+      - run: node scripts/build-sidecar.mjs ${{ matrix.target }}
 
-      - name: Install frontend dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Build @flux/api
-        run: pnpm --filter @flux/api build
-
-      - name: Build @flux/ui
-        run: pnpm --filter @flux/ui build
-
-      - name: Read release notes
-        id: notes
-        shell: bash
-        run: |
-          EOF=$(dd if=/dev/urandom bs=15 count=1 status=none | base64)
-          echo "body<<$EOF" >> "$GITHUB_OUTPUT"
-          if [ -f apps/desktop/releases/latest.md ]; then
-            # Extraer el YAML frontmatter del archivo para que la Release de GitHub quede limpia
-            awk 'NR==1 && /^---$/ {in_fm=1; next} in_fm && /^---$/ {in_fm=0; next} !in_fm {print}' apps/desktop/releases/latest.md >> "$GITHUB_OUTPUT"
-          else
-            echo "Nueva versión de Flux disponible." >> "$GITHUB_OUTPUT"
-          fi
-          echo "$EOF" >> "$GITHUB_OUTPUT"
-
-      - name: Build and Release
+      - name: Build and upload
         uses: tauri-apps/tauri-action@v0
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          tagName: v__VERSION__
-          releaseName: 'Flux v__VERSION__'
-          releaseBody: ${{ steps.notes.outputs.body }}
-          releaseDraft: false
-          prerelease: false
           projectPath: apps/desktop
-          args: ${{ matrix.args }}
+          tagName: ${{ needs.draft.outputs.tag }}
+          releaseId: ${{ needs.draft.outputs.release-id }}
+          releaseDraft: true
+          args: --target ${{ matrix.target }}
 
-  sync-updater-notes:
-    name: Sync latest.json metadata
-    needs: build
+  publish:
+    name: Publicar
+    needs: [draft, build]
     runs-on: ubuntu-24.04
-    permissions:
-      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.draft.outputs.tag }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v6
+      - uses: actions/checkout@v6
 
-      - name: Update latest.json with full markdown metadata
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Add the release notes to the updater manifest
         run: |
-          TAG="${{ github.ref_name }}"
-          if [[ ! "$TAG" =~ ^v ]]; then
-            PKG_VERSION=$(node -p "require('./apps/desktop/package.json').version")
-            TAG="v$PKG_VERSION"
-          fi
-          echo "Sincronizando latest.json para la release: $TAG"
+          gh release download "$TAG" -p latest.json
+          jq --rawfile notes apps/desktop/releases/latest.md '.notes = $notes' latest.json > tmp.json
+          mv tmp.json latest.json
+          gh release upload "$TAG" latest.json --clobber
 
-          gh release download "$TAG" -p "latest.json" --clobber || true
-
-          if [ -f latest.json ] && [ -f apps/desktop/releases/latest.md ]; then
-            node -e '
-              const fs = require("fs");
-              const fullNotes = fs.readFileSync("apps/desktop/releases/latest.md", "utf-8");
-              const latestJson = JSON.parse(fs.readFileSync("latest.json", "utf-8"));
-              latestJson.notes = fullNotes;
-              fs.writeFileSync("latest.json", JSON.stringify(latestJson, null, 2) + "\n", "utf-8");
-            '
-            gh release upload "$TAG" latest.json --clobber
-            echo "✅ latest.json actualizado con éxito con la metadata YAML completa."
-          else
-            echo "⚠️ No se encontró latest.json o apps/desktop/releases/latest.md."
-          fi
+      - run: gh release edit "$TAG" --draft=false --latest
