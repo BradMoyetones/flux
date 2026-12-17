@@ -9,7 +9,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/components/select';
+} from '@flux/ui/select';
 import { cn } from "cn";
 
 export function ZoomSelect({

@@ -1,7 +1,7 @@
 import { type ReactNode, type ComponentProps } from "react";
 import { Panel, type NodeProps, type PanelPosition } from "@xyflow/react";
 
-import { BaseNode } from "@/components/react-flow/base-node";
+import { BaseNode } from "@flux/ui/react-flow/base-node";
 import { cn } from "cn";
 
 /* GROUP NODE Label ------------------------------------------------------- */

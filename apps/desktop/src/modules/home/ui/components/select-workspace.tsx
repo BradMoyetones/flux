@@ -1,6 +1,6 @@
 "use client"
 
-import { Workspace } from "@/types/data";
+import { Workspace } from "@flux/api";
 import {
     Command,
     CommandDialog,

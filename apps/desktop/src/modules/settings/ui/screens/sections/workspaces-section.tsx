@@ -8,7 +8,7 @@ import { Input } from '@flux/ui/input'
 import { Tabs, TabsList, TabsTrigger } from '@flux/ui/tabs'
 import { useFlowStore } from "@/modules/flows/core/use-flow-store"
 import { Button } from '@flux/ui/button'
-import { Trigger } from "@/types/data"
+import { Trigger } from "@flux/api"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@flux/ui/select'
 import {
     Folder,
@@ -20,7 +20,7 @@ import {
 } from "lucide-react"
 import { cn } from "cn"
 import { useHomeStore } from "@/modules/home/stores/home-store"
-import { FluxEntry, Workspace } from "@/types/data"
+import { FluxEntry, Workspace } from "@flux/api"
 import { workspaceName } from "@/modules/home/lib/format"
 import { toast } from "sonner"
 import { Spinner } from '@flux/ui/spinner'

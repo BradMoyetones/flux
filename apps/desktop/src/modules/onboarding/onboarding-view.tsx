@@ -11,7 +11,6 @@ import { StepAppearance } from "./steps/step-appearance"
 import { StepBackground } from "./steps/step-background"
 import { useUserStore } from "@/shared/stores/user-store"
 import { WindowControls } from "@/components/layout/window-controls"
-import { Navigate } from "react-router"
 
 const TOTAL_STEPS = 4
 
@@ -42,8 +41,6 @@ export function OnboardingView() {
                 return null
         }
     }
-
-    if (!isFirstTime) return <Navigate to="/" />;
 
     return (
         <div className="fixed inset-0 z-50 flex flex-col bg-background select-none cursor-default">

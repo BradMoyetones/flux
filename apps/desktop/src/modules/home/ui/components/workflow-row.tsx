@@ -3,7 +3,7 @@
 import { memo, useState } from 'react';
 import { Trash2, Workflow } from 'lucide-react';
 import { Button } from '@flux/ui/button';
-import { FluxEntry } from '@/types/data';
+import { FluxEntry } from '@flux/api';
 import { useHomeStore } from '../../stores/home-store';
 import { useTabs } from '@/shared/state/tabs';
 import { flowTabPath } from '@/shared/router/route-meta';

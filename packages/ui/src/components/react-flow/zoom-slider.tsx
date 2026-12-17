@@ -10,8 +10,8 @@ import {
   type PanelProps,
 } from "@xyflow/react";
 
-import { Slider } from '@/components/slider';
-import { Button } from '@/components/button';
+import { Slider } from '@flux/ui/slider';
+import { Button } from '@flux/ui/button';
 import { cn } from "cn";
 
 export function ZoomSlider({

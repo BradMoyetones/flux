@@ -1,6 +1,6 @@
 'use client';
 
-import { FluxEntry } from '@/types/data';
+import { FluxEntry } from '@flux/api';
 import { useDeferredValue, useMemo } from 'react';
 import { useHomeStore, ViewMode, SortMode } from '../stores/home-store';
 

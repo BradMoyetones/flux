@@ -4,7 +4,7 @@ import { memo } from 'react';
 import { workspaceName } from '@/modules/home/lib/format';
 import { WorkflowCard } from './workflow-card';
 import { WorkflowRow } from './workflow-row';
-import { FluxEntry } from '@/types/data';
+import { FluxEntry } from '@flux/api';
 import { useHomeStore } from '../../stores/home-store';
 
 /** Renders a set of workflows in either grid or list mode. */

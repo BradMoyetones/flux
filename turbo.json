@@ -1,14 +1,17 @@
 {
-  "$schema": "https://turbo.build/schema.json",
-  "tasks": {
-    "build": {
-      "dependsOn": ["^build"],
-      "outputs": ["dist/**", "src-tauri/target/**"]
-    },
-    "dev": {
-      "cache": false,
-      "persistent": true
-    },
-    "lint": {}
-  }
+    "$schema": "https://turborepo.dev/schema.json",
+    "globalDependencies": [
+        "tsconfig.base.json"
+    ],
+    "tasks": {
+        "build": {
+            "cache": false
+        },
+        "dev": {
+            "cache": false,
+            "persistent": true
+        },
+        "typecheck": {},
+        "test": {}
+    }
 }

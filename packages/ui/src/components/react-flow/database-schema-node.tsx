@@ -4,8 +4,8 @@ import {
   BaseNode,
   BaseNodeContent,
   BaseNodeHeader,
-} from "@/components/react-flow/base-node";
-import { TableBody, TableRow, TableCell } from '@/components/table';
+} from "@flux/ui/react-flow/base-node";
+import { TableBody, TableRow, TableCell } from '@flux/ui/table';
 
 /* DATABASE SCHEMA NODE HEADER ------------------------------------------------ */
 /**

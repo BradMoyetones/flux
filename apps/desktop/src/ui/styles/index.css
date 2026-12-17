@@ -5,7 +5,7 @@
 @import "@xyflow/react/dist/style.css";
 @source "../../../node_modules/streamdown/dist/*.js";
 
-@source "../../../node_modules/@flux/ui";
+@source "../../../../../packages/ui/src";
 @import "@flux/ui/styles.css";
 @import './themes.css';
 

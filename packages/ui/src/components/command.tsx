@@ -10,11 +10,11 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
-} from "@/components/dialog"
+} from "@flux/ui/dialog"
 import {
   InputGroup,
   InputGroupAddon,
-} from "@/components/input-group"
+} from "@flux/ui/input-group"
 import { SearchIcon, CheckIcon } from "lucide-react"
 
 function Command({

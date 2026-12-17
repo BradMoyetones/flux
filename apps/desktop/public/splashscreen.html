@@ -1,33 +1,61 @@
 <!doctype html>
-<html lang="en" class="dark">
+<html lang="es">
     <head>
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-        <title>Starting Flux...</title>
-        <link rel="stylesheet" href="/splash.css" />
+        <title>Flux</title>
+        <style>
+            body {
+                box-sizing: border-box;
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                justify-content: center;
+                height: 100vh;
+                margin: 0;
+                overflow: hidden;
+                border-radius: 14px;
+                background: oklch(0.145 0 0);
+                color: oklch(0.985 0 0);
+                font-family: system-ui, sans-serif;
+                cursor: default;
+                user-select: none;
+                -webkit-user-select: none;
+            }
+            img {
+                margin-bottom: 8px;
+                pointer-events: none;
+            }
+            h1 {
+                margin: 0 0 8px;
+                font-size: 30px;
+                letter-spacing: -0.025em;
+            }
+            p {
+                margin: 0 0 32px;
+                color: oklch(0.708 0 0);
+                font-size: 14px;
+            }
+            .spinner {
+                box-sizing: border-box;
+                width: 32px;
+                height: 32px;
+                border: 4px solid oklch(0.72 0.18 45 / 30%);
+                border-top-color: oklch(0.72 0.18 45);
+                border-radius: 50%;
+                animation: spin 1s linear infinite;
+            }
+            @keyframes spin {
+                to {
+                    transform: rotate(360deg);
+                }
+            }
+        </style>
     </head>
-    <body
-        data-tauri-drag-region
-        class="select-none cursor-default bg-background text-foreground h-screen w-screen overflow-hidden flex flex-col items-center justify-center rounded-xl border-border shadow-2xl antialiased"
-    >
-        <!-- Icon/Logo -->
-        <img
-            data-tauri-drag-region
-            src="/app-icon.svg"
-            alt="Flux"
-            width="100"
-            height="100"
-            draggable="false" 
-            class="pointer-events-none mb-2"
-        >
-
-        <h1 data-tauri-drag-region class="text-3xl font-bold tracking-tight mb-2">Flux</h1>
-        <p data-tauri-drag-region class="text-sm text-muted-foreground mb-8">Preparando motor de flujos...</p>
-
-        <!-- Spinner -->
-        <div
-            data-tauri-drag-region
-            class="w-8 h-8 aspect-square border-4 border-primary/30 border-t-primary rounded-full animate-spin"
-        ></div>
+    <body data-tauri-drag-region>
+        <img src="/app-icon.svg" alt="" width="100" height="100" draggable="false" />
+        <h1 data-tauri-drag-region>Flux</h1>
+        <p data-tauri-drag-region>Preparando motor de flujos...</p>
+        <div data-tauri-drag-region class="spinner"></div>
     </body>
 </html>

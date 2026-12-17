@@ -11,11 +11,11 @@
         "prefix": ""
     },
     "aliases": {
-        "components": "@/components",
-        "utils": "@/utils/cn",
-        "ui": "@/components",
-        "lib": "@/lib",
-        "hooks": "@/hooks"
+        "components": "@flux/ui",
+        "ui": "@flux/ui",
+        "utils": "cn",
+        "lib": "@flux/ui/lib",
+        "hooks": "@flux/ui/hooks"
     },
     "iconLibrary": "lucide"
 }

@@ -1,9 +1,9 @@
 import React, { useEffect } from 'react';
 import ReactDOM from 'react-dom/client';
 import { ThemeProvider } from '@/components/layout/theme-provider';
-import { RouterProvider } from 'react-router';
 import { invoke } from '@tauri-apps/api/core';
-import router from './shared/router';
+import App from './modules/app/react/App';
+import { OnboardingView } from './modules/onboarding/onboarding-view';
 import { Toaster } from '@flux/ui/sonner';
 import { useUpdater } from './ui/hooks/use-updater';
 import { TooltipProvider } from '@flux/ui/tooltip';
@@ -41,6 +41,11 @@ function FloatVersionComponent() {
     );
 }
 
+function Root() {
+    const isFirstTime = useUserStore((s) => s.isFirstTime);
+    return isFirstTime ? <OnboardingView /> : <App />;
+}
+
 async function initApp() {
     try {
         // Inicializar el store de Zustand desde tauri-plugin-store
@@ -60,7 +65,7 @@ async function initApp() {
                 <ErrorBoundary>
                     <ColorThemeProvider>
                         <TooltipProvider delayDuration={0}>
-                            <RouterProvider router={router} />
+                            <Root />
                             <Toaster />
 
                             {/* Componentes de utilidad en segundo plano */}

@@ -4,9 +4,9 @@ import * as React from "react"
 import { cva, type VariantProps } from "class-variance-authority"
 
 import { cn } from "cn"
-import { Button } from "@/components/button"
-import { Input } from "@/components/input"
-import { Textarea } from "@/components/textarea"
+import { Button } from "@flux/ui/button"
+import { Input } from "@flux/ui/input"
+import { Textarea } from "@flux/ui/textarea"
 
 function InputGroup({ className, ...props }: React.ComponentProps<"div">) {
   return (

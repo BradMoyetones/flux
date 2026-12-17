@@ -9,7 +9,7 @@ import {
   type NodeProps,
 } from "@xyflow/react";
 
-import { BaseNode } from "@/components/react-flow/base-node";
+import { BaseNode } from "@flux/ui/react-flow/base-node";
 
 export type PlaceholderNodeProps = Partial<NodeProps> & {
   children?: ReactNode;
