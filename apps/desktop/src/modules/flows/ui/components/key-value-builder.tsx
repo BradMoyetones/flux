@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Paperclip, Plus, Trash2 } from 'lucide-react';
 import { api, type KeyValueRow } from '@flux/api';
 import { Button } from '@flux/ui/button';
@@ -5,12 +6,19 @@ import { Input } from '@flux/ui/input';
 import { Switch } from '@flux/ui/switch';
 
 /** Lista ordenada de nombre y valor. Una fila apagada se conserva, pero no se usa. */
-export function KeyValueBuilder({ label, rows, files, onChange }: {
+export function KeyValueBuilder({
+    label,
+    rows,
+    files,
+    onChange,
+    help,
+}: {
     label: string;
     rows: KeyValueRow[];
     /** El valor puede ser un archivo. */
     files: boolean;
     onChange: (rows: KeyValueRow[]) => void;
+    help?: ReactNode;
 }) {
     const change = (index: number, patch: Partial<KeyValueRow>) =>
         onChange(rows.map((row, i) => (i === index ? { ...row, ...patch } : row)));
@@ -22,13 +30,26 @@ export function KeyValueBuilder({ label, rows, files, onChange }: {
     };
 
     return (
-        <div role="group" aria-label={label} className="flex flex-col gap-1.5">
+        <div role="group" aria-label={label} className="flex flex-col gap-1">
+            <div className="flex h-7 items-center justify-between">
+                <span className="text-muted-foreground">{label}</span>
+                <Button
+                    variant="ghost"
+                    size="xs"
+                    className="-mr-2"
+                    onClick={() => onChange([...rows, { key: '', value: '', enabled: true }])}
+                >
+                    <Plus />
+                    Añadir
+                </Button>
+            </div>
             {rows.map((row, i) => {
                 const name = row.key || `fila ${i + 1}`;
                 return (
-                    <div key={i} className="flex items-center gap-1.5">
+                    <div key={i} className="flex items-center gap-1">
                         <Switch
                             size="sm"
+                            className="mr-1"
                             aria-label={`Usar ${name}`}
                             checked={row.enabled !== false}
                             onCheckedChange={(enabled) => change(i, { enabled })}
@@ -38,14 +59,15 @@ export function KeyValueBuilder({ label, rows, files, onChange }: {
                             onChange={(e) => change(i, { key: e.target.value })}
                             placeholder="Nombre"
                             aria-label={`Nombre de la fila ${i + 1}`}
-                            className="h-7 flex-1 font-mono text-xs"
+                            className="w-24 shrink-0 px-2 md:text-xs"
                         />
                         <Input
                             value={String(row.value ?? '')}
                             onChange={(e) => change(i, { value: e.target.value })}
                             placeholder={row.file ? 'Ruta del archivo' : 'Valor'}
                             aria-label={`Valor de ${name}`}
-                            className="h-7 flex-1 font-mono text-xs"
+                            title={String(row.value ?? '')}
+                            className="px-2 font-mono md:text-xs"
                         />
                         {files && (
                             <Button
@@ -69,10 +91,7 @@ export function KeyValueBuilder({ label, rows, files, onChange }: {
                     </div>
                 );
             })}
-            <Button variant="outline" size="sm" onClick={() => onChange([...rows, { key: '', value: '', enabled: true }])}>
-                <Plus />
-                Añadir
-            </Button>
+            {help}
         </div>
     );
 }

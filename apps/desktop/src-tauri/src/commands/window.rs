@@ -69,6 +69,6 @@ pub async fn set_run_in_background(
 }
 
 #[tauri::command]
-pub fn cmd_get_terminal_history() -> String {
+pub fn cmd_get_terminal_history() -> Vec<crate::core::terminal_logger::LogLine> {
     crate::core::terminal_logger::get_log_history()
 }

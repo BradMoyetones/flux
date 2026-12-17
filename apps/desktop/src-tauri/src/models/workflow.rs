@@ -43,7 +43,7 @@ pub struct Workflow {
     pub edges: Vec<Edge>,
 }
 
-#[derive(Debug, Serialize, Deserialize, Clone)]
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Trigger {
     Manual {

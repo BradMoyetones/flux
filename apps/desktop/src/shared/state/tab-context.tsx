@@ -8,16 +8,14 @@ interface TabContextValue {
     path: string;
     /** Parámetros de la ruta, ya decodificados (ej. `pathId` = ruta del archivo .flux). */
     params: Record<string, string>;
-    /** `true` cuando este tab es el visible. Los demás siguen montados pero ocultos. */
-    isActive: boolean;
 }
 
 const TabContext = createContext<TabContextValue | null>(null);
 
-export function TabProvider({ tab, isActive, children }: { tab: Tab; isActive: boolean; children: ReactNode }) {
+export function TabProvider({ tab, children }: { tab: Tab; children: ReactNode }) {
     const value = useMemo<TabContextValue>(
-        () => ({ tabId: tab.id, path: tab.path, params: resolveRoute(tab.path)?.params ?? {}, isActive }),
-        [tab.id, tab.path, isActive],
+        () => ({ tabId: tab.id, path: tab.path, params: resolveRoute(tab.path)?.params ?? {} }),
+        [tab.id, tab.path]
     );
     return <TabContext.Provider value={value}>{children}</TabContext.Provider>;
 }

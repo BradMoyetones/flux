@@ -4,6 +4,7 @@
 //! "ejecutando" sea coherente sin importar quién los dispare (botón, cron, etc.).
 
 use std::sync::Arc;
+use std::time::Instant;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::engine::context::ExecutionContext;
@@ -51,6 +52,7 @@ fn report(app: &AppHandle, state: Arc<AppState>, workflow: &Workflow, run_id: St
     let app = app.clone();
     let (id, name, path) = (workflow.id.clone(), workflow.name.clone(), workflow.path.clone());
     let nodes: Vec<_> = workflow.nodes.iter().map(|n| (n.id.clone(), n.label.clone())).collect();
+    let began = Instant::now();
 
     Arc::new(move |event| {
         let status_changed = |status| {
@@ -59,16 +61,27 @@ fn report(app: &AppHandle, state: Arc<AppState>, workflow: &Workflow, run_id: St
         let saved = match event {
             RunEvent::Started => {
                 let saved = state.db.run_started(&run_id, &id, &name, path.as_deref(), &trigger, &nodes);
+                tracing::info!("{name}: empieza ({})", if trigger == "cron" { "programada" } else { "manual" });
                 status_changed(NodeStatus::Running);
                 saved
             }
             RunEvent::Node { node_id, status, report } => {
                 let saved = state.db.node_status(&run_id, &node_id, status.as_str(), &report);
+                if let Some(error) = &report.error {
+                    let label = nodes.iter().find(|(id, _)| *id == node_id).map_or("", |(_, label)| label);
+                    tracing::error!("{label}: {error}");
+                }
                 emit_node(&app, &id, node_id, status, report);
                 saved
             }
             RunEvent::Finished { status, error } => {
                 let saved = state.db.run_finished(&run_id, status.as_str(), error.as_deref()).and_then(|()| prune_history(&state.db));
+                let outcome = match &status {
+                    NodeStatus::Success => "completada",
+                    NodeStatus::Error => "con error",
+                    _ => "cancelada",
+                };
+                tracing::info!("{name}: {outcome} en {}", format!("{:.1} s", began.elapsed().as_secs_f32()).replace('.', ","));
                 let _ = match &status {
                     NodeStatus::Success => notifications::notify_flow_success(&app, &name),
                     NodeStatus::Error => notifications::notify_flow_error(&app, &name, error.as_deref().unwrap_or_default()),

@@ -2,6 +2,7 @@ use tauri::{AppHandle, command};
 use std::sync::Arc;
 use crate::models::workflow::Workflow;
 use crate::core::runs;
+use crate::services::scheduler::Scheduled;
 use crate::errors::AppError;
 use crate::state::AppState;
 
@@ -31,7 +32,7 @@ pub async fn cmd_stop_test(app: AppHandle, node_id: String) -> Result<(), AppErr
 #[derive(serde::Serialize)]
 pub struct ActiveWorkflowsResponse {
     pub executing: Vec<String>,
-    pub scheduled: Vec<String>,
+    pub scheduled: Vec<Scheduled>,
 }
 
 #[command]
@@ -43,7 +44,5 @@ pub async fn cmd_get_active_workflows(state: tauri::State<'_, Arc<AppState>>) ->
         .keys()
         .cloned()
         .collect();
-    let scheduled: Vec<String> = state.scheduler.list_scheduled().await;
-
-    Ok(ActiveWorkflowsResponse { executing, scheduled })
+    Ok(ActiveWorkflowsResponse { executing, scheduled: state.scheduler.scheduled() })
 }

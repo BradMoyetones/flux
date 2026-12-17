@@ -48,14 +48,24 @@ fn evaluate_and_send(
         }
     }
 
-    app.notification()
-        .builder()
-        .title(title)
-        .body(body)
-        .show()
-        .map_err(|e| e.to_string())?;
+    send(app, title, body, config.sound)
+}
 
-    Ok(())
+/// El sonido normal de avisos, que cada sistema llama de una forma.
+const SOUND: &str = if cfg!(target_os = "macos") {
+    "NSUserNotificationDefaultSoundName"
+} else if cfg!(windows) {
+    "Default"
+} else {
+    "message-new-instant"
+};
+
+fn send(app: &AppHandle, title: &str, body: &str, sound: bool) -> Result<(), String> {
+    let mut notification = app.notification().builder().title(title).body(body);
+    if sound {
+        notification = notification.sound(SOUND);
+    }
+    notification.show().map_err(|e| e.to_string())
 }
 
 pub fn notify_flow_success(app: &AppHandle, flow_name: &str) -> Result<(), String> {
@@ -92,10 +102,5 @@ pub fn notify_test(app: &AppHandle) -> Result<(), String> {
         return Ok(());
     }
 
-    app.notification()
-        .builder()
-        .title("Flux - Prueba")
-        .body("¡Las notificaciones están funcionando correctamente! 🚀")
-        .show()
-        .map_err(|e| e.to_string())
+    send(app, "Flux", "Así se ven los avisos.", config.sound)
 }

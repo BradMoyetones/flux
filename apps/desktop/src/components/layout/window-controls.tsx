@@ -1,74 +1,57 @@
-'use client';
-
-import { api } from '@flux/api';
-import { useInterval } from '@mantine/hooks';
-import { ButtonHTMLAttributes, useEffect, useState } from 'react';
-import { VscChromeMaximize, VscChromeMinimize, VscChromeClose, VscChromeRestore } from 'react-icons/vsc';
+import { useEffect, useState } from 'react';
+import { VscChromeClose, VscChromeMaximize, VscChromeMinimize, VscChromeRestore } from 'react-icons/vsc';
 import { cn } from 'cn';
+import { api } from '@flux/api';
+import { isMac } from '@/shared/utils/platform';
 
-const ButtonWindowControl = (props: ButtonHTMLAttributes<HTMLButtonElement>) => {
-    return (
-        <button
-            {...props}
-            // Retain the exact native feel (aspect square, 11 height from parent)
-            className={cn(
-                'hover:bg-muted aspect-square h-full text-muted-foreground flex items-center justify-center transition-colors',
-                props.className
-            )}
-        />
-    );
-};
+const BUTTON = 'grid w-11 cursor-default place-items-center outline-none focus-visible:bg-foreground/10';
 
-interface WindowControlsProps extends React.HTMLAttributes<HTMLDivElement> {}
+/** Minimizar, ampliar y cerrar. En macOS los dibuja el sistema. */
+export function WindowControls() {
+    return isMac() ? null : <Controls />;
+}
 
-export function WindowControls({className, ...props}: WindowControlsProps) {
-    const osPlatform = api.system.platform();
+function Controls() {
     const [maximized, setMaximized] = useState(false);
-
-    const tauriInterval = useInterval(async () => {
-        try {
-            const window = api.window.getCurrentWindow();
-            const isMaximized = await window.isMaximized();
-            setMaximized(isMaximized);
-        } catch (e) {
-            // Ignore if running outside Tauri
-        }
-    }, 200);
+    const appWindow = api.window.getCurrentWindow();
 
     useEffect(() => {
-        tauriInterval.start();
-        return () => tauriInterval.stop();
-    }, [tauriInterval]);
+        const read = () => appWindow.isMaximized().then(setMaximized).catch(console.error);
+        read();
+        const stop = appWindow.onResized(read);
+        return () => void stop.then((unlisten) => unlisten());
+    }, []);
 
-    // Native window controls are only manually rendered on non-macOS platforms.
-    // macOS uses its native traffic lights.
-    if (osPlatform === 'macos') return null;
-
+    const run = (action: Promise<void>) => void action.catch(console.error);
     return (
-        <div className={cn("flex h-full items-stretch", className)} {...props}>
-            <ButtonWindowControl
-                onClick={() => {
-                    api.window.getCurrentWindow().minimize().catch(console.error);
-                }}
+        <div className="flex self-stretch text-muted-foreground">
+            <button
+                type="button"
+                tabIndex={-1}
+                aria-label="Minimizar"
+                className={cn(BUTTON, 'hover:bg-foreground/5')}
+                onClick={() => run(appWindow.minimize())}
             >
                 <VscChromeMinimize className="size-4" />
-            </ButtonWindowControl>
-            <ButtonWindowControl
-                onClick={() => {
-                    api.window.getCurrentWindow().toggleMaximize().catch(console.error);
-                    setMaximized(!maximized);
-                }}
+            </button>
+            <button
+                type="button"
+                tabIndex={-1}
+                aria-label={maximized ? 'Restaurar' : 'Ampliar'}
+                className={cn(BUTTON, 'hover:bg-foreground/5')}
+                onClick={() => run(appWindow.toggleMaximize())}
             >
                 {maximized ? <VscChromeRestore className="size-4" /> : <VscChromeMaximize className="size-4" />}
-            </ButtonWindowControl>
-            <ButtonWindowControl
-                onClick={() => {
-                    api.window.getCurrentWindow().close().catch(console.error);
-                }}
-                className="hover:bg-red-500 hover:text-red-50"
+            </button>
+            <button
+                type="button"
+                tabIndex={-1}
+                aria-label="Cerrar"
+                className={cn(BUTTON, 'hover:bg-red-600 hover:text-white')}
+                onClick={() => run(appWindow.close())}
             >
                 <VscChromeClose className="size-4" />
-            </ButtonWindowControl>
+            </button>
         </div>
     );
 }

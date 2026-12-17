@@ -12,7 +12,7 @@
 use std::path::Path;
 use std::sync::Mutex;
 
-use chrono::{Duration, Utc};
+use chrono::{DateTime, Duration, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use serde_json::Value;
@@ -107,6 +107,19 @@ pub struct RunDetail {
     pub nodes: Vec<NodeRunRecord>,
 }
 
+/// Un flujo del índice con lo que muestra Inicio.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkflowSummary {
+    pub name: String,
+    pub path: String,
+    pub workspace: String,
+    pub last_status: Option<String>,
+    pub last_run: Option<String>,
+    /// Lo sabe el programador, no la base de datos.
+    pub next_run: Option<DateTime<Utc>>,
+}
+
 pub struct Db {
     conn: Mutex<Connection>,
 }
@@ -186,11 +199,23 @@ impl Db {
 
     // ──── índice de workflows ────
 
-    pub fn list_index(&self) -> Result<Vec<FluxEntry>, AppError> {
+    pub fn list_index(&self) -> Result<Vec<WorkflowSummary>, AppError> {
         let conn = self.conn();
-        let mut stmt = conn.prepare("SELECT name, path, workspace FROM workflows ORDER BY name COLLATE NOCASE, path")?;
+        let mut stmt = conn.prepare(
+            "SELECT w.name, w.path, w.workspace, r.status, r.started_at
+             FROM workflows w
+             LEFT JOIN runs r ON r.id = (SELECT id FROM runs WHERE workflow_path = w.path ORDER BY started_at DESC LIMIT 1)
+             ORDER BY w.name COLLATE NOCASE, w.path",
+        )?;
         let rows = stmt.query_map([], |r| {
-            Ok(FluxEntry { name: r.get(0)?, path: r.get(1)?, workspace: r.get(2)? })
+            Ok(WorkflowSummary {
+                name: r.get(0)?,
+                path: r.get(1)?,
+                workspace: r.get(2)?,
+                last_status: r.get(3)?,
+                last_run: r.get(4)?,
+                next_run: None,
+            })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
@@ -245,11 +270,16 @@ impl Db {
         Ok(())
     }
 
+    /// Cambia el nombre y, si el archivo se movió, la ruta. El historial lo sigue.
     pub fn rename_index(&self, old_path: &str, new_path: &str, new_name: &str) -> Result<(), AppError> {
-        self.conn().execute(
+        let conn = self.conn();
+        conn.execute(
             "UPDATE workflows SET path = ?2, name = ?3 WHERE path = ?1",
             params![old_path, new_path, new_name],
         )?;
+        if old_path != new_path {
+            conn.execute("UPDATE runs SET workflow_path = ?2 WHERE workflow_path = ?1", params![old_path, new_path])?;
+        }
         Ok(())
     }
 
@@ -473,7 +503,13 @@ mod tests {
         db.upsert_index_many(&[entry("b", "/ws1"), entry("d", "/ws1")]).unwrap(); // b no duplica
         assert_eq!(db.list_index().unwrap().len(), 4);
 
+        db.run_started("r1", "b", "b", Some("/ws1/b.flux"), "manual", &[]).unwrap();
+        db.run_finished("r1", "error", None).unwrap();
+        db.run_started("r2", "b", "b", Some("/ws1/b.flux"), "cron", &[]).unwrap();
         db.rename_index("/ws1/b.flux", "/ws1/z.flux", "z").unwrap();
+        // La última ejecución sigue al archivo.
+        let last: Vec<_> = db.list_index().unwrap().into_iter().filter_map(|e| Some((e.name, e.last_status?))).collect();
+        assert_eq!(last, vec![("z".to_string(), "running".to_string())]);
         assert!(db.list_index().unwrap().iter().any(|e| e.path == "/ws1/z.flux" && e.name == "z"));
 
         db.remove_index("/ws1/z.flux").unwrap();

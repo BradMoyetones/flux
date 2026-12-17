@@ -1,0 +1,170 @@
+import { useEffect } from 'react';
+import { useElementSize } from '@mantine/hooks';
+import { ReactFlowProvider } from '@xyflow/react';
+import { AlertTriangle } from 'lucide-react';
+import { Button } from '@flux/ui/button';
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@flux/ui/empty';
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@flux/ui/resizable';
+import { useTab } from '@/shared/state/tab-context';
+import { tabActions } from '@/shared/state/tabs';
+import { isMac } from '@/shared/utils/platform';
+import { useFlowStore, useFlowStoreApi } from '../../core/use-flow-store';
+import { BottomPanel, BottomStrip } from '../components/bottom-panel';
+import { Canvas } from '../components/canvas';
+import { FlowBar } from '../components/flow-bar';
+import { FlowPanel } from '../components/flow-panel';
+import { NodePanel } from '../components/node-panel';
+import { Palette } from '../components/palette';
+import { useEditor, useEditorLayout } from '../use-editor';
+
+/** Por debajo de este ancho no caben los dos laterales. */
+const NARROW = 960;
+
+export function FlowEditor() {
+    // `pathId` ya viene decodificado: es la ruta del archivo .flux.
+    const { tabId, params } = useTab();
+    const flow = useFlowStoreApi();
+    const loaded = useFlowStore((s) => s.loaded);
+    const loadError = useFlowStore((s) => s.loadError);
+
+    // Volver a la pestaña no recarga el archivo: los cambios sin guardar siguen en el store.
+    useEffect(() => {
+        const { loadWorkflow, hydrateExecutionState, loadRuns } = flow.getState();
+        loadWorkflow(params.pathId).then(() => {
+            if (!flow.getState().loaded) return;
+            hydrateExecutionState();
+            loadRuns();
+        });
+    }, [flow, params.pathId]);
+
+    if (loadError) {
+        return (
+            <Empty className="h-full bg-background">
+                <EmptyHeader>
+                    <EmptyMedia variant="icon">
+                        <AlertTriangle className="text-warning" />
+                    </EmptyMedia>
+                    <EmptyTitle>No se pudo abrir el flujo</EmptyTitle>
+                    <EmptyDescription>
+                        {loadError}
+                        <br />
+                        <code className="text-xs break-all">{params.pathId}</code>
+                    </EmptyDescription>
+                </EmptyHeader>
+                <EmptyContent>
+                    <div className="flex gap-2">
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => flow.getState().loadWorkflow(params.pathId, { force: true })}
+                        >
+                            Reintentar
+                        </Button>
+                        <Button variant="ghost" size="sm" onClick={() => tabActions.close(tabId)}>
+                            Cerrar la pestaña
+                        </Button>
+                    </div>
+                </EmptyContent>
+            </Empty>
+        );
+    }
+    if (!loaded) return <div className="h-full bg-background" />;
+    return (
+        <ReactFlowProvider>
+            <Editor />
+        </ReactFlowProvider>
+    );
+}
+
+function Editor() {
+    const layout = useEditorLayout();
+    const { arrange } = useEditor();
+    const hasNodes = useFlowStore((s) => s.nodes.length > 0);
+    const right = useFlowStore((s) =>
+        layout.right?.kind !== 'node' || s.nodes.some((n) => layout.right?.kind === 'node' && n.id === layout.right.id)
+            ? layout.right
+            : null
+    );
+    const { ref, width } = useElementSize();
+    // En la ventana mínima no caben los dos laterales: manda el de la derecha, que se abrió por último.
+    const left = layout.left && !(width > 0 && width < NARROW && right);
+    const bottom = layout.bottom ?? hasNodes;
+
+    // Se decide al abrir: añadir el primer nodo no abre el panel.
+    useEffect(() => {
+        if (layout.bottom === undefined) arrange({ bottom: hasNodes });
+    }, [layout.bottom, hasNodes, arrange]);
+
+    useShortcuts(left);
+
+    return (
+        <div ref={ref} className="flex h-full flex-col">
+            <FlowBar left={left} />
+            <ResizablePanelGroup orientation="vertical" className="min-h-0 flex-1">
+                <ResizablePanel id="top" minSize={200}>
+                    <ResizablePanelGroup orientation="horizontal">
+                        {left && (
+                            <>
+                                <ResizablePanel id="left" defaultSize={220} minSize={180} maxSize={320}>
+                                    <Palette />
+                                </ResizablePanel>
+                                <ResizableHandle />
+                            </>
+                        )}
+                        <ResizablePanel id="canvas" minSize={240}>
+                            <Canvas />
+                        </ResizablePanel>
+                        {right && (
+                            <>
+                                <ResizableHandle />
+                                <ResizablePanel id="right" defaultSize={340} minSize={300} maxSize={560}>
+                                    {right.kind === 'flow' ? (
+                                        <FlowPanel />
+                                    ) : (
+                                        <NodePanel key={right.id} id={right.id} tab={right.tab} />
+                                    )}
+                                </ResizablePanel>
+                            </>
+                        )}
+                    </ResizablePanelGroup>
+                </ResizablePanel>
+                {bottom && (
+                    <>
+                        <ResizableHandle />
+                        <ResizablePanel id="bottom" defaultSize={200} minSize={120} maxSize="60%">
+                            <BottomPanel />
+                        </ResizablePanel>
+                    </>
+                )}
+            </ResizablePanelGroup>
+            {!bottom && (
+                <div className="border-t bg-background">
+                    <BottomStrip open={false} />
+                </div>
+            )}
+        </div>
+    );
+}
+
+/** Los atajos del editor. Los de toda la app están en App. */
+function useShortcuts(left: boolean) {
+    const { save, execute, duplicate, toggleLeft, toggleBottom } = useEditor();
+    useEffect(() => {
+        const shortcuts: Record<string, () => void> = {
+            s: save,
+            enter: execute,
+            b: () => toggleLeft(left),
+            j: toggleBottom,
+            d: () => duplicate(),
+        };
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (!(isMac() ? e.metaKey : e.ctrlKey) || e.altKey || e.shiftKey) return;
+            const run = shortcuts[e.key.toLowerCase()];
+            if (!run || document.querySelector('[role=dialog],[role=alertdialog]')) return;
+            e.preventDefault();
+            run();
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [left, save, execute, duplicate, toggleLeft, toggleBottom]);
+}

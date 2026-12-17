@@ -2,35 +2,43 @@
 @import 'tw-animate-css';
 @import 'shadcn/tailwind.css';
 @import '@fontsource-variable/geist';
-@import "@xyflow/react/dist/style.css";
+@import '@xyflow/react/dist/style.css';
 @source "../../../node_modules/streamdown/dist/*.js";
 
 @source "../../../../../packages/ui/src";
-@import "@flux/ui/styles.css";
+@import '@flux/ui/styles.css';
 @import './themes.css';
 
-
 @custom-variant dark (&:is(.dark *));
- 
+
 @layer base {
     * {
         @apply border-border outline-ring/50;
     }
 
+    /* Un solo fondo para la barra superior y los laterales. Con material del sistema es translúcido. */
+    :root {
+        --chrome: var(--sidebar);
+    }
+    :root[data-effect='on'] {
+        --chrome: color-mix(in oklch, var(--sidebar) 72%, transparent);
+    }
+
     body {
         @apply text-foreground;
+        background: var(--chrome);
     }
 
     html {
         @apply font-sans;
     }
-    
+
     .react-flow__attribution {
         background-color: var(--muted) !important;
         color: var(--muted-foreground) !important;
         border: 1px solid var(--border) !important;
         /* Solo borde esquina superior derecha */
-        border-radius: .5rem 0 0 0 !important;
+        border-radius: 0.5rem 0 0 0 !important;
     }
     .react-flow__attribution a {
         color: var(--muted-foreground) !important;
@@ -40,14 +48,22 @@
     }
 
     button:not(:disabled),
-    [role="button"]:not(:disabled) {
+    [role='button']:not(:disabled) {
         cursor: pointer;
     }
 }
 
-.layout {
-    width: 100vw;
-    height: 100vh;
-    display: grid;
-    grid-template-columns: 250px 1fr;
+.react-flow__node:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 3px;
+    border-radius: 10px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+    }
 }

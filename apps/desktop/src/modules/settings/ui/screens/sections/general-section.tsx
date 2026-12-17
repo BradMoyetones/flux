@@ -1,122 +1,111 @@
-"use client"
+import { useState } from 'react';
+import { convertFileSrc } from '@tauri-apps/api/core';
+import { useTheme } from 'next-themes';
+import { Camera, Monitor, Moon, RotateCcw, Sun } from 'lucide-react';
+import { toast } from 'sonner';
+import { cn } from 'cn';
+import { Button } from '@flux/ui/button';
+import { Input } from '@flux/ui/input';
+import { Tabs, TabsList, TabsTrigger } from '@flux/ui/tabs';
+import { useColorTheme } from '@/shared/contexts/color-theme-provider';
+import { useUserStore } from '@/shared/stores/user-store';
+import { COLORS } from '@/shared/utils/themes';
+import { SectionCard, SettingRow } from '../../components/controls';
 
-import { useState } from "react"
-import { Field, SectionCard, SettingRow, Switch, TextInput } from "@/modules/settings/ui/components/controls"
-import { Button } from '@flux/ui/button'
-import { Camera, RotateCcw, Save, Sparkles } from "lucide-react"
-import { useUserStore } from "@/shared/stores/user-store"
-import { convertFileSrc } from "@tauri-apps/api/core"
-import { Tooltip, TooltipContent, TooltipTrigger } from '@flux/ui/tooltip'
+const THEMES = [
+    { value: 'light', label: 'Claro', icon: Sun },
+    { value: 'dark', label: 'Oscuro', icon: Moon },
+    { value: 'system', label: 'Sistema', icon: Monitor },
+];
 
 export function GeneralSection() {
-    const { userName, avatarPath, isFirstTime, setIsFirstTime, setUserName, uploadAvatar } = useUserStore();
-    const [name, setName] = useState(userName)
+    const { userName, avatarPath, setUserName, uploadAvatar, setIsFirstTime } = useUserStore();
+    const { theme, setTheme } = useTheme();
+    const { colorTheme, setColorTheme } = useColorTheme();
+    const [name, setName] = useState(userName);
+
+    const repeatWelcome = async () => {
+        await setIsFirstTime(true);
+        toast('La verás al volver a abrir Flux');
+    };
 
     return (
-        <div className="space-y-5">
-            {/* Bienvenida / onboarding */}
-            <div className="relative overflow-hidden rounded-xl border border-(--primary)/25 bg-(--primary)/8 px-5 py-4">
-                <div className="flex items-start gap-3">
-                    <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-(--primary)/15 text-(--primary)">
-                        <Sparkles className="size-4.5" />
-                    </div>
-                    <div className="space-y-0.5">
-                        <p className="text-sm font-semibold text-foreground">
-                            ¡Hola de nuevo, {userName}!
-                        </p>
-                        <p className="text-xs text-muted-foreground leading-relaxed">
-                            Personaliza cómo quieres que la app te salude y se dirija a ti. Estos datos se
-                            guardan localmente en tu equipo.
-                        </p>
-                    </div>
-                </div>
-            </div>
-
-            <SectionCard title="Perfil" description="Cómo te identificas dentro de Flux.">
-                <div className="flex flex-col gap-6 sm:flex-row">
-                    {/* Avatar */}
-                    <div className="flex flex-col items-center gap-2">
-                        <div className="relative">
-                            <img
-                                src={convertFileSrc(avatarPath)}
-                                alt="Foto de perfil"
-                                width={88}
-                                height={88}
-                                className="size-22 rounded-2xl border border-border object-cover"
-                            />
-                            <button
-                                type="button"
-                                onClick={uploadAvatar}
-                                className="absolute -bottom-1.5 -right-1.5 flex size-7 items-center justify-center rounded-lg border border-border bg-background text-foreground shadow-sm transition-colors hover:bg-muted"
-                                aria-label="Cambiar foto"
-                            >
-                                <Camera className="size-3.5" />
-                            </button>
-                        </div>
-                        <span className="text-[11px] text-muted-foreground">PNG · JPG</span>
-                    </div>
-
-                    {/* Campos */}
-                    <div className="grid flex-1 gap-4 sm:grid-cols-2">
-                        <Field label="¿Cómo quieres que te llamemos?" htmlFor="displayName" className="sm:col-span-2">
-                            <div className="relative">
-                                <TextInput
-                                    id="displayName"
-                                    value={name}
-                                    placeholder="p. ej. Brad"
-                                    onChange={(e) => setName(e.target.value)}
-                                />
-                                {name !== userName && (
-                                    <Tooltip>
-                                        <TooltipTrigger asChild>
-                                            <Button
-                                                className="absolute right-1 top-1"
-                                                variant="outline"
-                                                size="icon-sm"
-                                                onClick={() => {
-                                                    setUserName(name);
-                                                }}
-                                            >
-                                                <Save />
-                                            </Button>
-                                        </TooltipTrigger>
-                                        <TooltipContent>
-                                            <p>Guardar</p>
-                                        </TooltipContent>
-                                    </Tooltip>
-                                )}
-                            </div>
-                        </Field>
-                    </div>
-                </div>
-            </SectionCard>
-
-            <SectionCard title="Inicio">
-                <div className="divide-y divide-border">
-                    <SettingRow
-                        title="Onboarding completado"
-                        description="Marca si ya pasaste por la bienvenida inicial."
-                    >
-                        <Switch
-                            checked={!isFirstTime}
-                            onCheckedChange={() => setIsFirstTime(!isFirstTime)}
-                        />
-                    </SettingRow>
-                    <SettingRow
-                        title="Repetir bienvenida"
-                        description="Vuelve a mostrar el asistente de bienvenida en el próximo arranque."
-                    >
-                        <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => setIsFirstTime(true)}
-                        >
-                            <RotateCcw className="size-3.5" />
-                            Reiniciar
+        <>
+            <SectionCard title="Perfil" rows>
+                <SettingRow title="Foto">
+                    <div className="flex items-center gap-2">
+                        {avatarPath ? (
+                            <img src={convertFileSrc(avatarPath)} alt="" className="size-8 rounded-full object-cover" />
+                        ) : (
+                            <span className="grid size-8 place-items-center rounded-full bg-accent font-medium text-accent-foreground">
+                                {userName.slice(0, 1).toUpperCase() || '?'}
+                            </span>
+                        )}
+                        <Button variant="outline" size="sm" onClick={uploadAvatar}>
+                            <Camera />
+                            Cambiar
                         </Button>
-                    </SettingRow>
-                </div>
+                    </div>
+                </SettingRow>
+                <SettingRow title="Nombre" description="Se guarda solo en este equipo.">
+                    <Input
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                        onBlur={() => name !== userName && setUserName(name.trim())}
+                        onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+                        aria-label="Nombre"
+                        className="w-48"
+                    />
+                </SettingRow>
             </SectionCard>
-        </div>
-    )
+
+            <SectionCard title="Apariencia" rows>
+                <SettingRow title="Tema">
+                    <Tabs value={theme} onValueChange={setTheme}>
+                        <TabsList>
+                            {THEMES.map(({ value, label, icon: Icon }) => (
+                                <TabsTrigger key={value} value={value} className="px-2">
+                                    <Icon />
+                                    {label}
+                                </TabsTrigger>
+                            ))}
+                        </TabsList>
+                    </Tabs>
+                </SettingRow>
+                <SettingRow title="Color de acento">
+                    <div className="flex gap-1" role="radiogroup" aria-label="Color de acento">
+                        {COLORS.map((color) => (
+                            <button
+                                key={color.value}
+                                type="button"
+                                role="radio"
+                                aria-checked={colorTheme === color.value}
+                                aria-label={color.label}
+                                title={color.label}
+                                onClick={() => setColorTheme(color.value)}
+                                className={cn(
+                                    'grid size-7 place-items-center rounded-full border-2 outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+                                    colorTheme === color.value ? 'border-foreground' : 'border-transparent'
+                                )}
+                            >
+                                <span className="size-4.5 rounded-full" style={{ background: color.swatch }} />
+                            </button>
+                        ))}
+                    </div>
+                </SettingRow>
+            </SectionCard>
+
+            <SectionCard rows>
+                <SettingRow
+                    title="Bienvenida"
+                    description="Vuelve a mostrar la guía inicial la próxima vez que abras Flux."
+                >
+                    <Button variant="outline" size="sm" onClick={repeatWelcome}>
+                        <RotateCcw />
+                        Repetir
+                    </Button>
+                </SettingRow>
+            </SectionCard>
+        </>
+    );
 }

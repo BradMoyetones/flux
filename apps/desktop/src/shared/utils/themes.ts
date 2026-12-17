@@ -1,5 +1,3 @@
-export type UiDensity = "comfortable" | "compact"
-
 export type ColorTheme = "violet" | "blue" | "emerald" | "amber" | "rose" | ""
 
 export const COLORS: { value: ColorTheme; label: string; swatch: string }[] = [

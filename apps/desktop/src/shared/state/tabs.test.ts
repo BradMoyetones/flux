@@ -37,7 +37,7 @@ describe('tabs (atoms)', () => {
         expect(tabActions.getTabs()).toHaveLength(1);
     });
 
-    it('cerrar el tab activo activa el vecino de la izquierda; Home no se cierra', async () => {
+    it('cerrar el tab activo activa el que ocupa su sitio; Home no se cierra', async () => {
         const { tabActions } = await load();
         const a = tabActions.open(flowTabPath('/ws/a.flux'))!;
         const b = tabActions.open(flowTabPath('/ws/b.flux'))!;
@@ -45,10 +45,36 @@ describe('tabs (atoms)', () => {
         tabActions.close('home');
         expect(tabActions.getTabs().some((t) => t.id === 'home')).toBe(true);
 
-        tabActions.close(b);
-        expect(tabActions.getActiveId()).toBe(a);
+        tabActions.activate(a);
         tabActions.close(a);
+        expect(tabActions.getActiveId()).toBe(b);
+        tabActions.reopen();
+        expect(tabActions.getTabs().map((t) => t.path)).toEqual([
+            '/',
+            flowTabPath('/ws/b.flux'),
+            flowTabPath('/ws/a.flux'),
+        ]);
+        tabActions.forget(flowTabPath('/ws/a.flux'));
+        expect(tabActions.getActiveId()).toBe(b);
+        tabActions.close(b);
         expect(tabActions.getActiveId()).toBe('home');
+        tabActions.reopen();
+        tabActions.reopen(); // el olvidado no vuelve
+        expect(tabActions.getTabs().map((t) => t.path)).toEqual(['/', flowTabPath('/ws/b.flux')]);
+    });
+
+    it('se reordenan y se recorren, con Home siempre la primera', async () => {
+        const { tabActions } = await load();
+        const a = tabActions.open(flowTabPath('/ws/a.flux'))!;
+        const b = tabActions.open(flowTabPath('/ws/b.flux'))!;
+        tabActions.reorder([b, a]);
+        expect(tabActions.getTabs().map((t) => t.id)).toEqual(['home', b, a]);
+        tabActions.step(1);
+        expect(tabActions.getActiveId()).toBe(a);
+        tabActions.step(1);
+        expect(tabActions.getActiveId()).toBe('home');
+        tabActions.step(-1);
+        expect(tabActions.getActiveId()).toBe(a);
     });
 
     it('notifica al cerrar para liberar el estado por tab', async () => {
@@ -88,7 +114,7 @@ describe('tabs (atoms)', () => {
                 { id: 'x', path: '/ruta-vieja' },
                 { id: 's', path: '/settings' },
                 { id: 's', path: '/settings' }, // id repetido
-            ]),
+            ])
         );
         localStorage.setItem('flux.activeTab.v1', JSON.stringify('x')); // huérfano
         const { tabActions } = await load();

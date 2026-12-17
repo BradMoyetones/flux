@@ -9,6 +9,7 @@ import { Input } from "@flux/ui/input"
 import { Label } from "@flux/ui/label"
 import { Spinner } from "@flux/ui/spinner"
 import { Switch } from "@flux/ui/switch"
+import { confirmAction } from "@/components/confirm-dialog"
 import { SectionCard } from "@/modules/settings/ui/components/controls"
 import { errorMessage } from "@/shared/utils/error-message"
 
@@ -23,8 +24,10 @@ export function VariablesSection() {
     }, [])
 
     const remove = async (key: string) => {
-        const ok = await api.dialog.ask(`Los flujos que usan {{vars.${key}}} dejarán de funcionar.`, {
-            title: `Eliminar "${key}"`, kind: "warning", okLabel: "Eliminar", cancelLabel: "Cancelar",
+        const ok = await confirmAction({
+            title: `Eliminar «${key}»`,
+            message: `Los flujos que usan {{vars.${key}}} dejarán de funcionar.`,
+            action: "Eliminar",
         })
         if (!ok) return
         try {
@@ -36,7 +39,6 @@ export function VariablesSection() {
 
     return (
         <SectionCard
-            title="Variables"
             description="Se usan en cualquier nodo. El valor de las secretas se guarda en el llavero del sistema, nunca en el archivo del flujo."
             action={
                 <Button variant="outline" size="sm" onClick={() => setEditing(EMPTY)}>

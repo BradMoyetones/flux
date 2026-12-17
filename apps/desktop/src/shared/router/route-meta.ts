@@ -25,10 +25,10 @@ export const FLOW_ROUTE_PATTERN = '/flows/:pathId';
 export const FALLBACK_ICON: LucideIcon = File;
 
 export const routeMetas: RouteMeta[] = [
-    { pattern: HOME_PATH, title: 'Home', icon: House, closable: false },
+    { pattern: HOME_PATH, title: 'Inicio', icon: House, closable: false },
     { pattern: '/release-notes', title: 'Notas de la versión', icon: Sparkles, closable: true },
-    { pattern: FLOW_ROUTE_PATTERN, title: 'Flujo de Trabajo', icon: Workflow, closable: true },
-    { pattern: '/settings', title: 'Configuración', icon: Settings, closable: true },
+    { pattern: FLOW_ROUTE_PATTERN, title: 'Flujo', icon: Workflow, closable: true },
+    { pattern: '/settings', title: 'Ajustes', icon: Settings, closable: true },
 ];
 
 export interface ResolvedRoute {
@@ -45,7 +45,10 @@ export function flowTabPath(filePath: string): string {
 }
 
 function titleFromFile(filePath: string, fallback: string): string {
-    const name = filePath.split(/[/\\]/).pop()?.replace(/\.(flux|json)$/i, '');
+    const name = filePath
+        .split(/[/\\]/)
+        .pop()
+        ?.replace(/\.(flux|json)$/i, '');
     return name || fallback;
 }
 

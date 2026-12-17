@@ -7,10 +7,11 @@ import { api, type WhatsAppAccount } from '@flux/api';
 import { Button } from '@flux/ui/button';
 import { Input } from '@flux/ui/input';
 import { Spinner } from '@flux/ui/spinner';
+import { confirmAction } from '@/components/confirm-dialog';
 import { errorMessage } from '@/shared/utils/error-message';
 import { ACCOUNT_STATES, TONE_DOT, useWhatsAppAccounts } from './use-whatsapp-accounts';
 
-/** Crear, vincular, detener y eliminar cuentas. Lo usan Ajustes y el diálogo del editor. */
+/** Crear, vincular, detener y eliminar cuentas. Lo usan Ajustes y el diálogo de la barra superior. */
 export function AccountsPanel() {
     const accounts = useWhatsAppAccounts();
     const [name, setName] = useState('');
@@ -41,14 +42,18 @@ export function AccountsPanel() {
     };
 
     const remove = async (id: string) => {
-        const ok = await api.dialog.ask(
-            `Se desvinculará "${id}" del teléfono y se borrarán sus datos. Los flujos que la usan dejarán de enviar mensajes.`,
-            { title: 'Eliminar cuenta de WhatsApp', kind: 'warning', okLabel: 'Eliminar', cancelLabel: 'Cancelar' },
-        );
+        const ok = await confirmAction({
+            title: `Eliminar la cuenta «${id}»`,
+            message:
+                'Se desvinculará del teléfono y se borrarán sus datos. Los flujos que la usan dejarán de enviar mensajes.',
+            action: 'Eliminar',
+        });
         if (!ok) return;
         run(id, async () => {
             if (!(await api.whatsapp.remove(id))) {
-                toast.warning('Cuenta eliminada, pero WhatsApp no respondió. Quita Flux desde el teléfono, en Dispositivos vinculados.');
+                toast.warning(
+                    'Cuenta eliminada, pero WhatsApp no respondió. Quita Flux desde el teléfono, en Dispositivos vinculados.'
+                );
             }
         });
     };
@@ -95,7 +100,13 @@ export function AccountsPanel() {
     );
 }
 
-function AccountRow({ account, busy, onStart, onStop, onRemove }: {
+function AccountRow({
+    account,
+    busy,
+    onStart,
+    onStop,
+    onRemove,
+}: {
     account: WhatsAppAccount;
     busy: boolean;
     onStart: () => void;
@@ -112,7 +123,8 @@ function AccountRow({ account, busy, onStart, onStop, onRemove }: {
                 <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium">{account.id}</p>
                     <p className="text-xs text-muted-foreground" role="status">
-                        {label} desde {new Date(account.since).toLocaleString('es', { dateStyle: 'short', timeStyle: 'short' })}
+                        {label} desde{' '}
+                        {new Date(account.since).toLocaleString('es', { dateStyle: 'short', timeStyle: 'short' })}
                         {owner && ` · ${owner}`}
                     </p>
                 </div>
@@ -128,7 +140,13 @@ function AccountRow({ account, busy, onStart, onStop, onRemove }: {
                         {account.state === 'awaiting_qr' ? 'Cancelar' : 'Detener'}
                     </Button>
                 )}
-                <Button variant="destructive" size="icon-sm" aria-label={`Eliminar ${account.id}`} onClick={onRemove} disabled={busy}>
+                <Button
+                    variant="destructive"
+                    size="icon-sm"
+                    aria-label={`Eliminar ${account.id}`}
+                    onClick={onRemove}
+                    disabled={busy}
+                >
                     <Trash2 />
                 </Button>
             </div>

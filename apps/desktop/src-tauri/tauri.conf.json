@@ -13,6 +13,7 @@
         "windows": [
             {
                 "label": "main",
+                "create": false,
                 "visible": false,
                 "title": "",
                 "width": 1050,
@@ -21,17 +22,23 @@
                 "minHeight": 600,
                 "resizable": true,
                 "transparent": true,
-                "decorations": true,
                 "dragDropEnabled": false,
                 "titleBarStyle": "Overlay",
                 "hiddenTitle": true,
                 "trafficLightPosition": {
                     "x": 16,
-                    "y": 20
+                    "y": 18
+                },
+                "windowEffects": {
+                    "effects": [
+                        "sidebar",
+                        "mica"
+                    ]
                 }
             },
             {
                 "label": "splashscreen",
+                "create": false,
                 "url": "splashscreen.html",
                 "width": 400,
                 "height": 300,
@@ -39,9 +46,14 @@
                 "resizable": false,
                 "maximizable": false,
                 "minimizable": false,
-                "decorations": false,
                 "transparent": true,
-                "alwaysOnTop": true
+                "alwaysOnTop": true,
+                "titleBarStyle": "Overlay",
+                "hiddenTitle": true,
+                "trafficLightPosition": {
+                    "x": -100,
+                    "y": -100
+                }
             }
         ],
         "macOSPrivateApi": true,

@@ -1,5 +1,7 @@
 use tauri::{command, AppHandle, State};
-use crate::models::workflow::Workflow;
+use chrono::{DateTime, Utc};
+use crate::models::workflow::{Trigger, Workflow};
+use crate::services::scheduler::preview;
 use crate::state::AppState;
 use std::sync::Arc;
 use crate::errors::AppError;
@@ -25,9 +27,8 @@ pub async fn cmd_unschedule_workflow(
     state.scheduler.unschedule_workflow(&workflow_id).await
 }
 
+/// Cuándo se ejecutaría con este trigger, o por qué no es válido.
 #[command]
-pub async fn cmd_list_scheduled(
-    state: State<'_, Arc<AppState>>,
-) -> Result<Vec<String>, AppError> {
-    Ok(state.scheduler.list_scheduled().await)
+pub async fn cmd_next_run(app: AppHandle, trigger: Trigger) -> Result<Option<DateTime<Utc>>, AppError> {
+    preview(&trigger, &crate::storage::config::get_default_timezone(&app))
 }

@@ -17,15 +17,16 @@ pub fn scan_flux_paths(workspaces: &[String]) -> Vec<FluxEntry> {
                 let path = entry.path();
 
                 if path.is_file() && path.extension().and_then(|s| s.to_str()) == Some("flux") {
-                    let name = path
-                        .file_stem()
-                        .and_then(|s| s.to_str())
-                        .unwrap_or("sin-nombre")
-                        .to_string();
+                    let path_text = path.to_string_lossy().to_string();
+                    // El nombre que escribió el usuario; el del archivo no admite todas las letras.
+                    let name = read_json(&path_text)
+                        .and_then(|v| v["name"].as_str().map(str::trim).filter(|n| !n.is_empty()).map(String::from))
+                        .or_else(|| path.file_stem().map(|s| s.to_string_lossy().to_string()))
+                        .unwrap_or_default();
 
                     entries.push(FluxEntry {
                         name,
-                        path: path.to_string_lossy().to_string(),
+                        path: path_text,
                         workspace: workspace.clone(),
                     });
                 }
@@ -188,6 +189,57 @@ pub fn delete_workflow_file(path: &str) -> Result<(), AppError> {
         .map_err(|e| AppError::Storage(format!("No se pudo mover a la papelera: {e}")))
 }
 
+/// Nombre de archivo para un flujo. Solo letras seguras: nunca separadores de ruta ni '..'.
+fn file_name_for(name: &str) -> Result<String, AppError> {
+    let stem: String = name
+        .trim()
+        .to_lowercase()
+        .chars()
+        .map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
+        .collect();
+    match stem.trim_matches('-') {
+        "" => Err(AppError::InvalidConfig("El nombre del flujo no es válido".into())),
+        stem => Ok(format!("{stem}.flux")),
+    }
+}
+
+/// Crea un flujo vacío con el primer nombre libre de la carpeta: «Flujo nuevo», «Flujo nuevo 2»…
+pub fn create_empty_workflow(workspace: &str) -> Result<FluxEntry, AppError> {
+    let mut number = 1;
+    let (name, path) = loop {
+        let name = if number == 1 { "Flujo nuevo".to_string() } else { format!("Flujo nuevo {number}") };
+        let path = Path::new(workspace).join(file_name_for(&name)?);
+        if !path.exists() {
+            break (name, path.to_string_lossy().to_string());
+        }
+        number += 1;
+    };
+    let workflow = Workflow {
+        schema_version: crate::models::workflow::SCHEMA_VERSION,
+        id: uuid::Uuid::new_v4().to_string(),
+        name: name.clone(),
+        description: None,
+        path: None,
+        metadata: None,
+        trigger: Default::default(),
+        nodes: vec![],
+        edges: vec![],
+    };
+    create_workflow_file(&path, &serde_json::to_string_pretty(&workflow.to_saved(None)?)?)?;
+    Ok(FluxEntry { name, path, workspace: workspace.to_string() })
+}
+
+/// Por qué no se puede leer una carpeta, si no se puede.
+pub fn workspace_problem(path: &str) -> Option<String> {
+    use std::io::ErrorKind;
+    let error = std::fs::read_dir(path).err()?;
+    Some(match error.kind() {
+        ErrorKind::NotFound => "La carpeta no existe o el disco no está conectado.".into(),
+        ErrorKind::PermissionDenied => "Flux no tiene permiso para leer esta carpeta.".into(),
+        _ => error.to_string(),
+    })
+}
+
 /// Renombra un archivo .flux en disco y devuelve la nueva ruta.
 pub fn rename_workflow_file(old_path: &str, new_name: &str) -> Result<String, AppError> {
     let old_buf = PathBuf::from(old_path);
@@ -199,19 +251,7 @@ pub fn rename_workflow_file(old_path: &str, new_name: &str) -> Result<String, Ap
     }
     let parent = old_buf.parent().ok_or_else(|| AppError::InvalidConfig("Ruta sin directorio padre".into()))?;
     
-    // Normalize new name (e.g. replacing spaces with hyphens, lowercase)
-    // Solo caracteres seguros: nunca separadores de ruta ni '..'
-    let sanitized_name: String = new_name
-        .trim()
-        .to_lowercase()
-        .chars()
-        .map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
-        .collect();
-    let sanitized_name = sanitized_name.trim_matches('-').to_string();
-    if sanitized_name.is_empty() {
-        return Err(AppError::InvalidConfig("El nombre del flujo no es válido".into()));
-    }
-    let new_buf = parent.join(format!("{}.flux", sanitized_name));
+    let new_buf = parent.join(file_name_for(new_name)?);
 
     if new_buf.exists() {
         // Podríamos retornar la ruta existente si es igual, pero por simplicidad de momento:
@@ -352,6 +392,23 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&copies[0]).unwrap(), damaged);
 
         let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn new_workflows_take_the_first_free_name() {
+        let ws = temp_workspace("new");
+        let folder = ws.to_str().unwrap();
+        create_empty_workflow(folder).unwrap();
+        assert_eq!(create_empty_workflow(folder).unwrap().name, "Flujo nuevo 2");
+
+        std::fs::write(ws.join("roto.flux"), "{").unwrap();
+        let mut names: Vec<_> = scan_flux_paths(&[folder.to_string()]).into_iter().map(|e| e.name).collect();
+        names.sort();
+        assert_eq!(names, ["Flujo nuevo", "Flujo nuevo 2", "roto"]);
+        assert!(workspace_problem(folder).is_none());
+
+        let _ = std::fs::remove_dir_all(&ws);
+        assert!(workspace_problem(folder).is_some());
     }
 
     #[test]

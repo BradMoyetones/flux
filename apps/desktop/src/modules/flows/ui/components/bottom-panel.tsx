@@ -1,0 +1,253 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import { ChevronDown, ChevronUp, Clock, Hand, PanelBottom, Trash2 } from 'lucide-react';
+import { toast } from 'sonner';
+import { cn } from 'cn';
+import { api, type NodeRunData, type NodeStatus, type RunDetail, type RunRecord } from '@flux/api';
+import { Button } from '@flux/ui/button';
+import { Empty, EmptyDescription } from '@flux/ui/empty';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@flux/ui/tabs';
+import { confirmAction } from '@/components/confirm-dialog';
+import { StatusIcon } from '@/components/status';
+import { Tip } from '@/components/tip';
+import { useMinute } from '@/shared/hooks/use-minute';
+import { errorMessage } from '@/shared/utils/error-message';
+import { shortcut } from '@/shared/utils/platform';
+import { ago, between, clock, duration } from '@/shared/utils/time';
+import { useFlowStore } from '../../core/use-flow-store';
+import { useEditor, useEditorLayout } from '../use-editor';
+import { Console } from './console';
+import { NodeRunView } from './node-run-view';
+import { LINE_TAB } from './panel';
+
+/** La barra del panel de abajo. Cerrado, dice cómo fue la última ejecución. */
+export function BottomStrip({ open, children }: { open: boolean; children?: ReactNode }) {
+    useMinute();
+    const { toggleBottom } = useEditor();
+    const last = useFlowStore((s) => s.runs[0]) as RunRecord | undefined;
+    const isExecuting = useFlowStore((s) => s.isExecuting);
+    const label = open ? 'Ocultar el panel' : 'Mostrar el panel';
+
+    return (
+        <div className="flex h-8 shrink-0 items-center gap-2 px-2">
+            {open ? (
+                <TabsList variant="line" className="h-full">
+                    <TabsTrigger value="runs" className={LINE_TAB}>
+                        Ejecuciones
+                    </TabsTrigger>
+                    <TabsTrigger value="console" className={LINE_TAB}>
+                        Consola
+                    </TabsTrigger>
+                </TabsList>
+            ) : (
+                <>
+                    <Button variant="ghost" size="xs" onClick={toggleBottom}>
+                        <PanelBottom />
+                        Ejecuciones y consola
+                    </Button>
+                    {(isExecuting || last) && (
+                        <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                            <StatusIcon status={isExecuting ? 'running' : last!.status} />
+                            {isExecuting ? 'En marcha' : `Última ${ago(last!.startedAt)}`}
+                        </span>
+                    )}
+                </>
+            )}
+            <div className="flex-1" />
+            {children}
+            <Tip text={label} keys={shortcut('J')} side="top">
+                <Button variant="ghost" size="icon-xs" aria-label={label} onClick={toggleBottom}>
+                    {open ? <ChevronDown /> : <ChevronUp />}
+                </Button>
+            </Tip>
+        </div>
+    );
+}
+
+export function BottomPanel() {
+    const { arrange } = useEditor();
+    const [tab, setTab] = useState('runs');
+    const workflowId = useFlowStore((s) => s.workflowId);
+    const loadRuns = useFlowStore((s) => s.loadRuns);
+    const empty = useFlowStore((s) => s.runs.length === 0);
+
+    const clear = async () => {
+        const ok = await confirmAction({
+            title: 'Borrar las ejecuciones guardadas',
+            message: 'Las condiciones «ha cambiado» contarán como cambio la próxima vez.',
+            action: 'Borrar',
+        });
+        if (!ok) return;
+        try {
+            await api.runs.clear(workflowId);
+            arrange({ run: null });
+            await loadRuns();
+        } catch (error) {
+            toast.error('No se pudo borrar el historial', { description: errorMessage(error) });
+        }
+    };
+
+    return (
+        <Tabs value={tab} onValueChange={setTab} className="h-full gap-0 bg-background">
+            <BottomStrip open>
+                {tab === 'runs' && (
+                    <Button variant="destructive" size="xs" disabled={empty} onClick={clear}>
+                        <Trash2 />
+                        Borrar historial
+                    </Button>
+                )}
+            </BottomStrip>
+            <TabsContent value="runs" className="min-h-0 border-t">
+                <Runs />
+            </TabsContent>
+            <TabsContent value="console" className="min-h-0 border-t">
+                <Console />
+            </TabsContent>
+        </Tabs>
+    );
+}
+
+interface Entry extends Partial<NodeRunData> {
+    id: string;
+    label: string;
+    status: NodeStatus;
+    ms?: number;
+}
+
+const NOT_RUN: Partial<Record<NodeStatus, string>> = {
+    pending: 'Todavía no le toca.',
+    cancelled: 'No se ejecutó: el flujo se detuvo antes.',
+    skipped: 'No se ejecutó: el flujo no llegó hasta este nodo.',
+};
+
+const row = (active: boolean) =>
+    cn(
+        'flex h-7 w-full items-center gap-2 rounded-md px-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+        active ? 'bg-accent text-accent-foreground' : 'hover:bg-muted'
+    );
+
+/** Las ejecuciones, los nodos de la elegida y qué recibió y devolvió cada uno. */
+function Runs() {
+    const { arrange } = useEditor();
+    const chosen = useEditorLayout().run;
+    const runs = useFlowStore((s) => s.runs);
+    const nodes = useFlowStore((s) => s.nodes);
+    const isExecuting = useFlowStore((s) => s.isExecuting);
+    const tested = useFlowStore((s) => s.tested);
+    const [picked, setPicked] = useState<string | null>(null);
+
+    const live = isExecuting || tested;
+    // Sin elegir ninguna se sigue la de ahora o, si no hay, la última.
+    const runId = runs.some((run) => run.id === chosen) ? chosen : live ? null : (runs[0]?.id ?? null);
+    const run = useRun(runId);
+
+    if (!runs.length && !live) {
+        return (
+            <Empty className="h-full">
+                <EmptyDescription>Este flujo todavía no se ha ejecutado.</EmptyDescription>
+            </Empty>
+        );
+    }
+
+    const entries: Entry[] = runId
+        ? (run?.nodes ?? []).map((node) => ({
+              ...node,
+              id: node.nodeId,
+              label: node.label || (nodes.find((n) => n.id === node.nodeId)?.data.label ?? 'Nodo eliminado'),
+              ms: between(node.startedAt, node.finishedAt),
+          }))
+        : nodes.flatMap(({ id, data }) => (data.status ? [{ ...data, id, status: data.status }] : []));
+    const entry =
+        entries.find((e) => e.id === picked) ??
+        entries.find((e) => e.status === 'error') ??
+        entries.filter((e) => !NOT_RUN[e.status]).pop() ??
+        entries[0];
+
+    return (
+        <div className="grid h-full grid-cols-[190px_210px_minmax(0,1fr)] divide-x">
+            <div className="overflow-y-auto p-1" role="group" aria-label="Ejecuciones guardadas">
+                {live && (
+                    <button
+                        type="button"
+                        aria-current={!runId}
+                        className={row(!runId)}
+                        onClick={() => arrange({ run: null })}
+                    >
+                        <StatusIcon
+                            status={isExecuting ? 'running' : 'success'}
+                            className={isExecuting ? '' : 'text-muted-foreground'}
+                        />
+                        {isExecuting ? 'En marcha' : 'Pruebas'}
+                    </button>
+                )}
+                {runs
+                    // La que está en marcha ya tiene su fila.
+                    .filter((r) => !(isExecuting && r.status === 'running'))
+                    .map((r) => (
+                        <button
+                            key={r.id}
+                            type="button"
+                            aria-current={runId === r.id}
+                            className={row(runId === r.id)}
+                            onClick={() => arrange({ run: r.id })}
+                        >
+                            <StatusIcon status={r.status} />
+                            <span className="flex-1 truncate tabular-nums">
+                                {clock(r.startedAt)}{' '}
+                                <span className="text-xs text-muted-foreground">{ago(r.startedAt)}</span>
+                            </span>
+                            {r.trigger === 'cron' ? (
+                                <Clock className="size-3 text-muted-foreground" aria-label="Programada" />
+                            ) : (
+                                <Hand className="size-3 text-muted-foreground" aria-label="Manual" />
+                            )}
+                        </button>
+                    ))}
+            </div>
+            <div className="overflow-y-auto p-1" role="group" aria-label="Nodos de la ejecución">
+                {entries.map((e) => (
+                    <button
+                        key={e.id}
+                        type="button"
+                        aria-current={entry.id === e.id}
+                        className={row(entry.id === e.id)}
+                        onClick={() => setPicked(e.id)}
+                    >
+                        <StatusIcon status={e.status} />
+                        <span className="flex-1 truncate">{e.label}</span>
+                        <span className="text-[11px] text-muted-foreground tabular-nums">
+                            {e.status === 'skipped' ? 'Omitido' : e.ms !== undefined && duration(e.ms)}
+                        </span>
+                    </button>
+                ))}
+            </div>
+            <div className="overflow-y-auto p-2">
+                {runId && run?.error && !entries.some((e) => e.error) && (
+                    <p className="p-2 text-xs text-destructive">{run.error}</p>
+                )}
+                {entry &&
+                    (NOT_RUN[entry.status] ? (
+                        <p className="p-2 text-xs text-muted-foreground">{NOT_RUN[entry.status]}</p>
+                    ) : (
+                        <NodeRunView wide input={entry.input} output={entry.output} error={entry.error} />
+                    ))}
+            </div>
+        </div>
+    );
+}
+
+/** El detalle de una ejecución guardada. */
+function useRun(id: string | null) {
+    const [run, setRun] = useState<RunDetail | null>(null);
+    useEffect(() => {
+        if (!id) return;
+        let current = true;
+        api.runs.get(id).then(
+            (next) => current && setRun(next),
+            (error) => toast.error('No se pudo leer la ejecución', { description: errorMessage(error) })
+        );
+        return () => {
+            current = false;
+        };
+    }, [id]);
+    return run?.id === id ? run : null;
+}

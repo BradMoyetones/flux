@@ -22,6 +22,8 @@ import {
   type WorkflowExecutionEvent,
   type NodeStatus,
   type Workflow,
+  type RunRecord,
+  type Scheduled,
   type Trigger,
   type SchedulerStatus,
   type WorkflowMetadata
@@ -31,7 +33,7 @@ import { FLOW_ROUTE_PATTERN, resolveRoute } from '@/shared/router/route-meta';
 import { useTabId } from '@/shared/state/tab-context';
 import { errorMessage } from '@/shared/utils/error-message';
 import { onTabClosed, tabsAtom } from '@/shared/state/tabs';
-import { nodeNameError, renameReferences } from './node-names';
+import { nodeNameError, renameReferences, uniqueNodeName } from './node-names';
 
 export type AppNodeData = {
   name: string;
@@ -42,6 +44,9 @@ export type AppNodeData = {
   input?: unknown;
   output?: unknown;
   error?: string | null;
+  /** Cuándo empezó y cuánto tardó, en ms. */
+  startedAt?: number;
+  ms?: number;
   /** Se está probando este nodo suelto. */
   testing?: boolean;
 };
@@ -58,7 +63,14 @@ export interface FlowState {
   trigger: Trigger;
   nodes: AppNode[];
   edges: Edge[];
+  /** Hay una ejecución en marcha. */
   isExecuting: boolean;
+  /** Hay resultados de «Probar» que no son de una ejecución guardada. */
+  tested: boolean;
+  /** Si está programado y activo, cuándo toca. */
+  schedule: Scheduled | null;
+  /** El historial, con la más reciente primero. */
+  runs: RunRecord[];
 
   /** El documento ya se cargó desde disco. */
   loaded: boolean;
@@ -66,6 +78,8 @@ export interface FlowState {
   loadError?: string;
   /** Huella del documento tal como está en disco. `snapshotOf(estado) !== savedSnapshot` ⇒ hay cambios sin guardar. */
   savedSnapshot: string;
+  /** El trigger que hay en el archivo. */
+  savedTrigger: Trigger;
 
   onNodesChange: OnNodesChange<AppNode>;
   onEdgesChange: OnEdgesChange;
@@ -76,6 +90,10 @@ export interface FlowState {
   setWorkflowName: (name: string) => void;
   setDescription: (desc: string) => void;
 
+  /** Añade un nodo y lo deja seleccionado. Sin posición, va a la derecha del último. Devuelve su id. */
+  addNode: (node: { type: string; position?: { x: number; y: number } } & Pick<AppNodeData, 'label' | 'config' | 'settings'>) => string;
+  duplicateNode: (nodeId: string) => string | undefined;
+  removeNode: (nodeId: string) => void;
   /** Cambia la etiqueta o la configuración de un nodo. */
   updateNode: (nodeId: string, data: Partial<Pick<AppNodeData, 'label' | 'config' | 'settings'>>) => void;
   /** Cambia el nombre de un nodo y las expresiones que lo usan. Devuelve por qué no se pudo, si no vale. */
@@ -83,11 +101,17 @@ export interface FlowState {
   updateNodeStatus: (event: Pick<NodeExecutionEvent, 'node_id' | 'status'> & Partial<NodeRunData>) => void;
   /** Ejecuta solo este nodo, con los datos que dejaron los anteriores. */
   testNode: (nodeId: string) => Promise<void>;
+  /** Ejecuta el flujo una vez, ahora. */
   executeWorkflow: () => Promise<void>;
   stopWorkflow: () => Promise<void>;
+  /** Activa o pausa la programación. */
+  setActive: (active: boolean) => Promise<void>;
+  /** Pregunta al motor si se está ejecutando y cuándo le toca. */
   hydrateExecutionState: () => Promise<void>;
+  loadRuns: () => Promise<void>;
   /** Carga el workflow. Es idempotente: si ya está cargado ese path no hace nada (salvo `force`). */
   loadWorkflow: (filePath: string, options?: { force?: boolean }) => Promise<void>;
+  /** Guarda y deja la programación como dice el flujo. Devuelve la ruta, que cambia con el nombre. */
   saveWorkflow: (currentPath?: string) => Promise<string | undefined>;
 }
 
@@ -210,7 +234,7 @@ function buildWorkflow(s: FlowState, path: string | undefined): Workflow {
 function withoutResults(nodes: AppNode[]): AppNode[] {
   return nodes.map((n) => ({
     ...n,
-    data: { ...n.data, status: 'pending', input: undefined, output: undefined, error: undefined },
+    data: { ...n.data, status: 'pending', ms: undefined, input: undefined, output: undefined, error: undefined },
   }));
 }
 
@@ -255,8 +279,12 @@ function createFlowStore(enableDrafts: boolean): { store: FlowStoreApi; dispose:
     nodes: [],
     edges: [],
     isExecuting: false,
+    tested: false,
+    schedule: null,
+    runs: [],
     loaded: false,
     savedSnapshot: '',
+    savedTrigger: { type: "manual" },
 
     setTrigger: (trigger: Trigger) => set({ trigger }),
     setWorkflowName: (workflowName: string) => set({ workflowName }),
@@ -277,6 +305,7 @@ function createFlowStore(enableDrafts: boolean): { store: FlowStoreApi; dispose:
           workflowPath: filePath,
           originalWorkflowName: doc.name,
           metadata: workflow.metadata,
+          savedTrigger: doc.trigger,
           loaded: true,
         });
         if (workflow.problems?.length) {
@@ -334,6 +363,38 @@ function createFlowStore(enableDrafts: boolean): { store: FlowStoreApi; dispose:
       set({ edges });
     },
 
+    addNode: ({ type, position, ...data }) => {
+      const { nodes } = get();
+      const last = nodes[nodes.length - 1];
+      const node: AppNode = {
+        id: crypto.randomUUID(),
+        type,
+        position: position ?? (last ? { x: last.position.x + 272, y: last.position.y } : { x: 0, y: 0 }),
+        selected: true,
+        data: { name: uniqueNodeName(type, nodes), ...data },
+      };
+      set({ nodes: [...nodes.map((n) => (n.selected ? { ...n, selected: false } : n)), node] });
+      return node.id;
+    },
+
+    duplicateNode: (nodeId) => {
+      const node = get().nodes.find((n) => n.id === nodeId);
+      return node && get().addNode({
+        type: node.type ?? 'default',
+        position: { x: node.position.x + 32, y: node.position.y + 120 },
+        label: `${node.data.label} (copia)`,
+        config: structuredClone(node.data.config),
+        settings: structuredClone(node.data.settings),
+      });
+    },
+
+    removeNode: (nodeId) => {
+      set({
+        nodes: get().nodes.filter((n) => n.id !== nodeId),
+        edges: get().edges.filter((e) => e.source !== nodeId && e.target !== nodeId),
+      });
+    },
+
     updateNode: (nodeId, data) => {
       set({ nodes: get().nodes.map((n) => (n.id === nodeId ? { ...n, data: { ...n.data, ...data } } : n)) });
     },
@@ -356,18 +417,25 @@ function createFlowStore(enableDrafts: boolean): { store: FlowStoreApi; dispose:
     },
 
     updateNodeStatus: ({ node_id, status, input, output, error }) => {
+      const now = Date.now();
       set({
-        nodes: get().nodes.map((node) => (node.id === node_id
+        nodes: get().nodes.map((node) => {
+          if (node.id !== node_id) return node;
+          const { data } = node;
+          // Un reintento vuelve a avisar de que empieza: cuenta desde el primero.
+          const startedAt = status === 'running' && data.status !== 'running' ? now : data.startedAt;
+          const ms = status === 'success' || status === 'error' ? now - (startedAt ?? now) : undefined;
           // Lo que recibió llega al empezar, y lo que devolvió, al terminar.
-          ? { ...node, data: { ...node.data, status, input: input ?? node.data.input, output, error } }
-          : node)),
+          return { ...node, data: { ...data, status, startedAt, ms, input: input ?? data.input, output, error } };
+        }),
       });
     },
 
     testNode: async (nodeId) => {
       const mark = (data: Partial<AppNodeData>) =>
         set({ nodes: get().nodes.map((n) => (n.id === nodeId ? { ...n, data: { ...n.data, ...data } } : n)) });
-      mark({ testing: true, status: 'running', input: undefined, output: undefined, error: undefined });
+      set({ tested: true });
+      mark({ testing: true, status: 'running', startedAt: Date.now(), ms: undefined, input: undefined, output: undefined, error: undefined });
       try {
         await api.execution.testNode(buildWorkflow(get(), get().workflowPath), nodeId);
       } catch (err) {
@@ -382,45 +450,46 @@ function createFlowStore(enableDrafts: boolean): { store: FlowStoreApi; dispose:
       const state = get();
       if (!state.workflowId || state.isExecuting) return;
 
-      set({ isExecuting: true });
-
-      // Reset status of all nodes
-      set({ nodes: withoutResults(state.nodes) });
-
-      const workflowPayload = buildWorkflow(state, state.workflowPath);
-
+      const payload = buildWorkflow(state, state.workflowPath);
+      set({ isExecuting: true, tested: false, nodes: withoutResults(state.nodes) });
       try {
-        if (state.trigger.type === 'cron') {
-          await api.scheduler.scheduleWorkflow(workflowPayload);
-        } else {
-          await api.execution.executeWorkflow(workflowPayload);
-        }
+        await api.execution.executeWorkflow(payload);
       } catch (err) {
-        console.error("Workflow execution failed to start", err);
         set({
           isExecuting: false,
           nodes: get().nodes.map(n => ({ ...n, data: { ...n.data, status: undefined } })),
         });
-        toast.error(
-          state.trigger.type === 'cron' ? 'No se pudo programar el flujo' : 'No se pudo ejecutar el flujo',
-          { description: errorMessage(err) },
-        );
+        toast.error('No se pudo ejecutar el flujo', { description: errorMessage(err) });
       }
     },
 
     stopWorkflow: async () => {
-      const state = get();
-      if (!state.workflowId || !state.isExecuting) return;
-
+      const { workflowId, isExecuting } = get();
+      if (!isExecuting) return;
       try {
-        if (state.trigger.type === 'cron') {
-          await api.scheduler.unscheduleWorkflow(state.workflowId);
-        }
-        await api.execution.stopWorkflow(state.workflowId);
         // El backend emite workflow://status (cancelled) y los nodos pendientes pasan a 'cancelled'.
+        await api.execution.stopWorkflow(workflowId);
       } catch (err) {
-        console.error("Failed to stop workflow", err);
         toast.error('No se pudo detener el flujo', { description: errorMessage(err) });
+      }
+    },
+
+    setActive: async (active) => {
+      const state = get();
+      try {
+        if (active) await api.scheduler.scheduleWorkflow(buildWorkflow(state, state.workflowPath));
+        else await api.scheduler.unscheduleWorkflow(state.workflowId);
+      } catch (err) {
+        toast.error(active ? 'No se pudo programar el flujo' : 'No se pudo pausar el flujo', { description: errorMessage(err) });
+      }
+      await get().hydrateExecutionState();
+    },
+
+    loadRuns: async () => {
+      try {
+        set({ runs: await api.runs.list(get().workflowId) });
+      } catch (err) {
+        toast.error('No se pudo leer el historial', { description: errorMessage(err) });
       }
     },
 
@@ -429,9 +498,11 @@ function createFlowStore(enableDrafts: boolean): { store: FlowStoreApi; dispose:
       if (!state.workflowId) return;
 
       try {
-        const activeFlows = await api.execution.getActiveWorkflows();
-        const isExecuting = activeFlows.executing.includes(state.workflowId) || activeFlows.scheduled.includes(state.workflowId);
-        set({ isExecuting });
+        const { executing, scheduled } = await api.execution.getActiveWorkflows();
+        set({
+          isExecuting: executing.includes(state.workflowId),
+          schedule: scheduled.find((s) => s.workflowId === state.workflowId) ?? null,
+        });
       } catch (err) {
         console.error("Failed to hydrate execution state", err);
       }
@@ -457,15 +528,24 @@ function createFlowStore(enableDrafts: boolean): { store: FlowStoreApi; dispose:
       }
 
       try {
-        await api.workflows.saveWorkflow(pathToSave, buildWorkflow(get(), pathToSave));
-        removeDraft(startPath);
-        removeDraft(pathToSave);
-        set({ workflowPath: pathToSave, savedSnapshot: snapshotOf(get()) });
-        return pathToSave;
+        await api.workflows.saveWorkflow(pathToSave, buildWorkflow(state, pathToSave));
       } catch (e) {
         console.error("Save failed", e);
         throw e;
       }
+      removeDraft(startPath);
+      removeDraft(pathToSave);
+      // Lo que se haya cambiado mientras se guardaba sigue sin guardar.
+      set({ workflowPath: pathToSave, savedSnapshot: snapshotOf(state), savedTrigger: state.trigger });
+
+      // Programar un flujo lo activa; uno en pausa sigue en pausa.
+      const wasScheduled = state.schedule !== null;
+      if (state.trigger.type === 'cron') {
+        if (wasScheduled || state.savedTrigger.type !== 'cron') await get().setActive(true);
+      } else if (wasScheduled) {
+        await get().setActive(false);
+      }
+      return pathToSave;
     },
   }));
 
@@ -528,6 +608,11 @@ export function isFlowTabDirty(tabId: string): boolean {
   return s.loaded && snapshotOf(s) !== s.savedSnapshot;
 }
 
+/** ¿Ese archivo está abierto con cambios sin guardar? */
+export function isFlowFileDirty(path: string): boolean {
+  return [...flowStores].some(([tabId, { store }]) => store.getState().workflowPath === path && isFlowTabDirty(tabId));
+}
+
 /** Store del tab actual (para usar en `useEffect`/handlers sin suscribirse). */
 export function useFlowStoreApi(): FlowStoreApi {
   return getFlowStore(useTabId());
@@ -570,13 +655,14 @@ export const setupFlowListeners = async () => {
     const payload = event.payload;
     const statusStr = typeof payload.status === 'string' ? (payload.status as string).toLowerCase() as NodeStatus : 'pending';
 
-    // Solo cambiar a false si NO es un trigger cron.
-    // Los flujos cron se quedan "Ejecutándose" (esperando su próxima iteración) hasta que se desprogramen.
-    if (statusStr === 'success' || statusStr === 'error' || statusStr === 'cancelled') {
-      forEachStoreOf(payload.workflow_id, (store) => {
-        if (store.getState().trigger.type !== 'cron') store.setState({ isExecuting: false });
-      });
-    }
+    const terminal = statusStr === 'success' || statusStr === 'error' || statusStr === 'cancelled';
+    forEachStoreOf(payload.workflow_id, async (store) => {
+      if (statusStr === 'running') store.setState({ isExecuting: true, tested: false });
+      if (!terminal) return;
+      // Primero el historial: así la ejecución pasa de «En marcha» a guardada sin un hueco en medio.
+      await Promise.all([store.getState().loadRuns(), store.getState().hydrateExecutionState()]);
+      store.setState({ isExecuting: false, tested: false });
+    });
   });
 
   await api.events.listen<{ workflow_id: string }>('workflow://started-tick', (event) => {
@@ -588,7 +674,7 @@ export const setupFlowListeners = async () => {
   await api.events.listen<{ workflow_id: string, status: SchedulerStatus }>('workflow://scheduler-status', (event) => {
     const { workflow_id, status } = event.payload;
 
-    forEachStoreOf(workflow_id, (store) => store.setState({ isExecuting: status === 'scheduled' }));
+    forEachStoreOf(workflow_id, (store) => store.getState().hydrateExecutionState());
 
     if (status === 'expired') toast.info('El flujo programado expiró', { description: 'Llegó su fecha de expiración y se desprogramó.' });
     if (status === 'completed') toast.info('El flujo programado terminó', { description: 'Alcanzó su máximo de ejecuciones y se desprogramó.' });

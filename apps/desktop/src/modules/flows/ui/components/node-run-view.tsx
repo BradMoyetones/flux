@@ -1,11 +1,27 @@
 import type { NodeRunData } from '@flux/api';
 
 /** Qué recibió y qué devolvió un nodo. */
-export function NodeRunView({ input, output, error }: Partial<NodeRunData>) {
+export function NodeRunView({
+    input,
+    output,
+    error,
+    wide,
+}: Partial<NodeRunData> & {
+    /** Los datos van uno al lado del otro y sin barra propia. */
+    wide?: boolean;
+}) {
     return (
-        <div className="flex flex-col gap-3">
+        <div
+            className={
+                wide
+                    ? 'grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-2 [&_[role=alert]]:col-span-full [&_dl]:max-h-none'
+                    : 'flex flex-col gap-3'
+            }
+        >
             {error && (
-                <p role="alert" className="rounded-md bg-destructive/10 p-2 text-xs wrap-break-word text-destructive">{error}</p>
+                <p role="alert" className="rounded-md bg-destructive/10 p-2 text-xs wrap-break-word text-destructive">
+                    {error}
+                </p>
             )}
             <Data title="Devolvió" value={output} />
             <Data title="Recibió" value={input} />
@@ -15,7 +31,8 @@ export function NodeRunView({ input, output, error }: Partial<NodeRunData>) {
 
 function Data({ title, value }: { title: string; value: unknown }) {
     if (value === null || value === undefined) return null;
-    const entries: [string, unknown][] = typeof value === 'object' && !Array.isArray(value) ? Object.entries(value) : [['', value]];
+    const entries: [string, unknown][] =
+        typeof value === 'object' && !Array.isArray(value) ? Object.entries(value) : [['', value]];
     return (
         <section aria-label={title}>
             <h4 className="mb-1 text-xs font-semibold">{title}</h4>

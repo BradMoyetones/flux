@@ -4,7 +4,7 @@ import { check } from '@tauri-apps/plugin-updater';
 import { CircleCheck, Info } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { getVersion, getTauriVersion } from '@tauri-apps/api/app';
+import { getVersion } from '@tauri-apps/api/app';
 import {
     CustomToast,
     CustomToastActions,
@@ -21,13 +21,9 @@ import { Update } from '@tauri-apps/plugin-updater';
 
 const useUpdater = () => {
     const [appVersion, setAppVersion] = useState('');
-    const [tauriVersion, setTauriVersion] = useState<string>("Unknown");
 
     useEffect(() => {
         getVersion().then((v) => setAppVersion(v));
-        getTauriVersion().then((v) => setTauriVersion(v)).catch(() => {
-            setTauriVersion("Unknown");
-        });
     }, []);
 
     async function checkForUpdates(): Promise<Update | null> {
@@ -132,11 +128,12 @@ const useUpdater = () => {
                     </CustomToastActions>
                 </CustomToast>
             ),
-            { duration: Infinity }
+            // Con `id`, buscar otra vez no repite el aviso que ya está en pantalla.
+            { id: 'update', duration: Infinity }
         );
     }
 
-    return { appVersion, tauriVersion, checkForUpdates, promptUpdate };
+    return { appVersion, checkForUpdates, promptUpdate };
 };
 
 export { useUpdater };

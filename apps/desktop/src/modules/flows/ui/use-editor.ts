@@ -1,0 +1,87 @@
+import { useMemo } from 'react';
+import { useAtomValue, useSetAtom } from 'jotai';
+import type { Viewport } from '@xyflow/react';
+import { toast } from 'sonner';
+import type { NodeSpec } from '@flux/api';
+import { useHomeStore } from '@/modules/home/stores/home-store';
+import { flowTabPath } from '@/shared/router/route-meta';
+import { useTabId } from '@/shared/state/tab-context';
+import { tabScopedAtom } from '@/shared/state/tab-scoped';
+import { tabActions } from '@/shared/state/tabs';
+import { errorMessage } from '@/shared/utils/error-message';
+import { useFlowStoreApi } from '../core/use-flow-store';
+import { defaultConfig } from '../plugins/specs';
+
+export type NodeTab = 'config' | 'result';
+
+/** Cómo está colocado el editor de una pestaña. Sobrevive al cambiar de pestaña. */
+interface EditorLayout {
+    left: boolean;
+    /** Sin decidir hasta saber si el flujo tiene nodos. */
+    bottom?: boolean;
+    right: { kind: 'node'; id: string; tab: NodeTab } | { kind: 'flow' } | null;
+    /** La ejecución elegida en el historial; `null`: la de ahora o la última. */
+    run: string | null;
+    viewport?: Viewport;
+}
+
+const layoutScope = tabScopedAtom<EditorLayout>({ left: true, right: null, run: null });
+
+export const useEditorLayout = () => useAtomValue(layoutScope.family(useTabId()));
+
+/** Lo que se puede hacer en el editor, desde sus botones, sus menús y el teclado. */
+export function useEditor() {
+    const tabId = useTabId();
+    const flow = useFlowStoreApi();
+    const setLayout = useSetAtom(layoutScope.family(tabId));
+
+    return useMemo(() => {
+        const arrange = (patch: Partial<EditorLayout>) => setLayout((layout) => ({ ...layout, ...patch }));
+        const openNode = (id: string, tab: NodeTab = 'config') => arrange({ right: { kind: 'node', id, tab } });
+
+        return {
+            arrange,
+            openNode,
+            toggleBottom: () => setLayout((layout) => ({ ...layout, bottom: !layout.bottom })),
+            /** `visible`: si se ve ahora. En una ventana estrecha puede estar abierto y no caber. */
+            toggleLeft: (visible: boolean) =>
+                setLayout((layout) => ({
+                    ...layout,
+                    left: !visible,
+                    right: !visible && layout.left ? null : layout.right,
+                })),
+
+            save: async () => {
+                const { workflowPath, saveWorkflow } = flow.getState();
+                try {
+                    const path = await saveWorkflow();
+                    if (path && path !== workflowPath) tabActions.updatePath(tabId, flowTabPath(path));
+                } catch (error) {
+                    toast.error('No se pudo guardar el flujo', { description: errorMessage(error) });
+                }
+                useHomeStore.getState().load();
+            },
+            execute: () => {
+                const { nodes, isExecuting, executeWorkflow } = flow.getState();
+                if (!nodes.length || isExecuting) return;
+                arrange({ run: null, bottom: true });
+                executeWorkflow();
+            },
+            test: (id: string) => {
+                arrange({ run: null, right: { kind: 'node', id, tab: 'result' } });
+                flow.getState().testNode(id);
+            },
+            add: (spec: NodeSpec, position?: { x: number; y: number }) =>
+                openNode(
+                    flow
+                        .getState()
+                        .addNode({ type: spec.type, label: spec.label, config: defaultConfig(spec), position })
+                ),
+            /** Sin `id`, el nodo seleccionado. */
+            duplicate: (id = flow.getState().nodes.find((node) => node.selected)?.id) => {
+                const copy = id && flow.getState().duplicateNode(id);
+                if (copy) openNode(copy);
+            },
+        };
+    }, [tabId, flow, setLayout]);
+}

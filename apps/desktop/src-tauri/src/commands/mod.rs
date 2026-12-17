@@ -33,7 +33,7 @@ pub fn get_handlers() -> impl Fn(tauri::ipc::Invoke) -> bool {
         workflows::cmd_save_workflow,
         workflows::cmd_rename_workflow,
         workflows::cmd_get_workflow,
-        workflows::cmd_register_workflow,
+        workflows::cmd_open_workspace,
         workflows::cmd_delete_workflow,
         execution::cmd_execute_workflow,
         execution::cmd_stop_workflow,
@@ -53,7 +53,7 @@ pub fn get_handlers() -> impl Fn(tauri::ipc::Invoke) -> bool {
         whatsapp::cmd_wa_groups,
         scheduler::cmd_schedule_workflow,
         scheduler::cmd_unschedule_workflow,
-        scheduler::cmd_list_scheduled,
+        scheduler::cmd_next_run,
         window::cmd_get_terminal_history,
         notifications::cmd_test_notification,
     ]

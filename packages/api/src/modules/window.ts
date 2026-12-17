@@ -2,6 +2,10 @@ import { invoke } from '@tauri-apps/api/core';
 import { platform, type } from '@tauri-apps/plugin-os';
 
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import type { LogLine } from '../types';
+
+/** Líneas nuevas de la consola (payload: `LogLine[]`). */
+export const LOG_EVENT = 'log://lines';
 
 export const window = {
   getCurrentWindow,
@@ -10,10 +14,12 @@ export const window = {
   closeSplashscreen: () => invoke<void>('close_splashscreen'),
   toggleFullscreen: () => invoke<void>('toggle_fullscreen'),
   setRunInBackground: (runInBackground: boolean) => invoke<void>('set_run_in_background', { runInBackground }),
-  getTerminalHistory: () => invoke<string[]>('cmd_get_terminal_history'),
+  getTerminalHistory: () => invoke<LogLine[]>('cmd_get_terminal_history'),
 };
 
 export const system = {
   platform: () => platform(),
   type: () => type(),
+  /** Muestra un archivo en el explorador del sistema. */
+  reveal: (path: string) => invoke<void>('plugin:opener|reveal_item_in_dir', { paths: [path] }),
 };

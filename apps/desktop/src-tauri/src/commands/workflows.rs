@@ -1,22 +1,56 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 use serde_json::Value;
 use tauri::{AppHandle, State, command};
+use tauri_plugin_opener::OpenerExt;
 use crate::models::workflow::Workflow;
 use crate::state::AppState;
 use crate::storage::file_scanner::{
-    scan_flux_paths, create_workflow_file, save_workflow, delete_workflow_file, rename_workflow_file,
-    ensure_workflow_path, FluxEntry,
+    scan_flux_paths, create_empty_workflow, save_workflow, delete_workflow_file, rename_workflow_file,
+    ensure_workflow_path, workspace_problem,
 };
+use crate::storage::db::WorkflowSummary;
 use crate::errors::AppError;
 
 fn join_error(e: tauri::Error) -> AppError {
     AppError::Internal(format!("spawn_blocking error: {e}"))
 }
 
+#[derive(serde::Serialize)]
+pub struct Workspace {
+    path: String,
+    /// Por qué no se puede leer.
+    error: Option<String>,
+}
+
 #[command]
-pub async fn cmd_get_workspaces(state: State<'_, Arc<AppState>>) -> Result<Vec<String>, AppError> {
-    Ok(state.config.workspaces())
+pub async fn cmd_get_workspaces(state: State<'_, Arc<AppState>>) -> Result<Vec<Workspace>, AppError> {
+    let workspaces = state.config.workspaces();
+    tauri::async_runtime::spawn_blocking(move || {
+        workspaces.into_iter().map(|path| Workspace { error: workspace_problem(&path), path }).collect()
+    })
+    .await
+    .map_err(join_error)
+}
+
+/// Los flujos del índice, con su última ejecución y la próxima.
+fn summaries(state: &AppState) -> Result<Vec<WorkflowSummary>, AppError> {
+    let mut index = state.db.list_index()?;
+    for scheduled in state.scheduler.scheduled() {
+        if let Some(flow) = index.iter_mut().find(|f| Some(&f.path) == scheduled.path.as_ref()) {
+            flow.next_run = scheduled.next_run;
+        }
+    }
+    Ok(index)
+}
+
+/// Abre la carpeta de un workspace con el explorador de archivos del sistema.
+#[command]
+pub async fn cmd_open_workspace(app: AppHandle, state: State<'_, Arc<AppState>>, path: String) -> Result<(), AppError> {
+    if !state.config.workspaces().contains(&path) {
+        return Err(AppError::InvalidConfig("El workspace no está registrado".into()));
+    }
+    app.opener().open_path(path, None::<&str>).map_err(|e| AppError::Storage(e.to_string()))
 }
 
 #[command]
@@ -24,7 +58,7 @@ pub async fn cmd_add_workspace(
     app: AppHandle,
     state: State<'_, Arc<AppState>>,
     path: String,
-) -> Result<Vec<FluxEntry>, AppError> {
+) -> Result<Vec<WorkflowSummary>, AppError> {
     if !Path::new(&path).is_dir() {
         return Err(AppError::InvalidConfig(format!("'{path}' no es una carpeta válida")));
     }
@@ -37,9 +71,7 @@ pub async fn cmd_add_workspace(
 
     // Merge con el índice existente (los ya conocidos no se duplican)
     state.db.upsert_index_many(&new_entries)?;
-    let index = state.db.list_index()?;
-
-    Ok(index)
+    summaries(&state)
 }
 
 #[command]
@@ -54,15 +86,15 @@ pub async fn cmd_remove_workspace(
 
 /// Devuelve el índice de workflows (SQLite). No toca el filesystem.
 #[command]
-pub async fn cmd_scan_workflows(state: State<'_, Arc<AppState>>) -> Result<Vec<FluxEntry>, AppError> {
-    state.db.list_index()
+pub async fn cmd_scan_workflows(state: State<'_, Arc<AppState>>) -> Result<Vec<WorkflowSummary>, AppError> {
+    summaries(&state)
 }
 
 /// Fuerza un re-escaneo completo de todos los workspaces y reconstruye el índice.
 #[command]
 pub async fn cmd_resync_workspaces(
     state: State<'_, Arc<AppState>>,
-) -> Result<Vec<FluxEntry>, AppError> {
+) -> Result<Vec<WorkflowSummary>, AppError> {
     let workspaces = state.config.workspaces();
 
     let entries = tauri::async_runtime::spawn_blocking(move || scan_flux_paths(&workspaces))
@@ -70,7 +102,7 @@ pub async fn cmd_resync_workspaces(
         .map_err(join_error)?;
 
     state.db.replace_index(&entries)?;
-    state.db.list_index()
+    summaries(&state)
 }
 
 #[command]
@@ -80,6 +112,7 @@ pub async fn cmd_save_workflow(
     workflow: Workflow,
 ) -> Result<(), AppError> {
     let workspaces = state.config.workspaces();
+    let (saved_path, name) = (path.clone(), workflow.name.clone());
 
     tauri::async_runtime::spawn_blocking(move || -> Result<(), AppError> {
         ensure_workflow_path(&workspaces, &path)?;
@@ -87,7 +120,8 @@ pub async fn cmd_save_workflow(
         save_workflow(&path, &workflow)
     })
     .await
-    .map_err(join_error)?
+    .map_err(join_error)??;
+    state.db.rename_index(&saved_path, &saved_path, &name)
 }
 
 #[derive(serde::Serialize)]
@@ -116,36 +150,15 @@ pub async fn cmd_get_workflow(
     .map_err(join_error)?
 }
 
-/// Crea el archivo de un workflow nuevo. Falla si ya existe uno con ese nombre.
+/// Crea un flujo vacío en un workspace y devuelve su ruta.
 #[command]
-pub async fn cmd_create_workflow(
-    state: State<'_, Arc<AppState>>,
-    path: String,
-    workflow: Workflow,
-) -> Result<(), AppError> {
-    let workspaces = state.config.workspaces();
-
-    tauri::async_runtime::spawn_blocking(move || -> Result<(), AppError> {
-        ensure_workflow_path(&workspaces, &path)?;
-        create_workflow_file(&path, &serde_json::to_string_pretty(&workflow.to_saved(None)?)?)
-    })
-    .await
-    .map_err(join_error)?
-}
-
-/// Registra un workflow recién creado en el índice.
-#[command]
-pub async fn cmd_register_workflow(
-    state: State<'_, Arc<AppState>>,
-    path: String,
-    name: String,
-    workspace: String,
-) -> Result<(), AppError> {
-    ensure_workflow_path(&state.config.workspaces(), &path)?;
+pub async fn cmd_create_workflow(state: State<'_, Arc<AppState>>, workspace: String) -> Result<String, AppError> {
     if !state.config.workspaces().contains(&workspace) {
         return Err(AppError::InvalidConfig("El workspace no está registrado".into()));
     }
-    state.db.upsert_index(&FluxEntry { name, path, workspace })
+    let entry = tauri::async_runtime::spawn_blocking(move || create_empty_workflow(&workspace)).await.map_err(join_error)??;
+    state.db.upsert_index(&entry)?;
+    Ok(entry.path)
 }
 
 /// Mueve un archivo .flux a la papelera y lo quita del índice (y del scheduler).
@@ -187,7 +200,7 @@ pub async fn cmd_rename_workflow(
     new_name: String,
 ) -> Result<String, AppError> {
     let workspaces = state.config.workspaces();
-    let old_path_clone = old_path.clone();
+    let (old_path_clone, name) = (old_path.clone(), new_name.trim().to_string());
 
     // 1. Mover el archivo físico
     let new_path = tauri::async_runtime::spawn_blocking(move || {
@@ -198,13 +211,7 @@ pub async fn cmd_rename_workflow(
     .map_err(join_error)??;
 
     // 2. Actualizar el índice
-    let name_stem = PathBuf::from(&new_path)
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("sin-nombre")
-        .to_string();
-
-    state.db.rename_index(&old_path, &new_path, &name_stem)?;
+    state.db.rename_index(&old_path, &new_path, &name)?;
 
     Ok(new_path)
 }

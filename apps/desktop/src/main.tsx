@@ -5,6 +5,7 @@ import { invoke } from '@tauri-apps/api/core';
 import App from './modules/app/react/App';
 import { OnboardingView } from './modules/onboarding/onboarding-view';
 import { Toaster } from '@flux/ui/sonner';
+import { ConfirmDialog } from './components/confirm-dialog';
 import { useUpdater } from './ui/hooks/use-updater';
 import { TooltipProvider } from '@flux/ui/tooltip';
 import { ColorThemeProvider } from './shared/contexts/color-theme-provider';
@@ -32,45 +33,34 @@ function UpdaterComponent() {
     return null;
 }
 
-function FloatVersionComponent() {
-    const { appVersion } = useUpdater();
-    return (
-        <div className="fixed bottom-2 right-2 z-50">
-            <p className="text-muted-foreground text-sm">v{appVersion}</p>
-        </div>
-    );
-}
-
 function Root() {
     const isFirstTime = useUserStore((s) => s.isFirstTime);
     return isFirstTime ? <OnboardingView /> : <App />;
 }
 
 async function initApp() {
+    // Rust dice si la ventana tiene material translúcido; el resto es una variable CSS.
+    document.documentElement.dataset.effect = window.__FLUX_EFFECT__ ? 'on' : 'off';
+
     try {
         // Inicializar el store de Zustand desde tauri-plugin-store
         await useUserStore.getState().initStore();
     } catch (error) {
-        console.error("Error al inicializar el store:", error);
+        console.error('Error al inicializar el store:', error);
     }
 
     ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
         <React.StrictMode>
-            <ThemeProvider
-                attribute="class"
-                defaultTheme="system"
-                enableSystem
-                disableTransitionOnChange
-            >
+            <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
                 <ErrorBoundary>
                     <ColorThemeProvider>
                         <TooltipProvider delayDuration={0}>
                             <Root />
                             <Toaster />
+                            <ConfirmDialog />
 
                             {/* Componentes de utilidad en segundo plano */}
                             <UpdaterComponent />
-                            <FloatVersionComponent />
                         </TooltipProvider>
                     </ColorThemeProvider>
                 </ErrorBoundary>

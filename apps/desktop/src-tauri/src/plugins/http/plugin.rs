@@ -28,7 +28,7 @@ pub fn spec() -> NodeSpec {
 
     NodeSpec {
         node_type: "http",
-        label: "HTTP Request",
+        label: "Petición HTTP",
         description: "Llama a una página o a una API y devuelve su respuesta.",
         icon: "Globe",
         color: "#3b82f6",

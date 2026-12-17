@@ -1,9 +1,9 @@
-import { Fragment, useId } from 'react';
+import { useId, useState, type ReactNode } from 'react';
+import { ChevronRight } from 'lucide-react';
 import type { KeyValueRow, NodeField } from '@flux/api';
 import { Input } from '@flux/ui/input';
 import { Label } from '@flux/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@flux/ui/select';
-import { Separator } from '@flux/ui/separator';
 import { Switch } from '@flux/ui/switch';
 import { Textarea } from '@flux/ui/textarea';
 import { KeyValueBuilder } from '../ui/components/key-value-builder';
@@ -28,32 +28,67 @@ const CUSTOM_FIELDS: Record<string, React.ComponentType<CustomFieldProps>> = {
     'whatsapp-contact': WhatsAppContactField,
 };
 
-/** Un formulario a partir de la descripción de sus campos. */
-export function ConfigForm({ fields, config, onChange }: {
+/** Un formulario a partir de la descripción de sus campos. Cada `section` se pliega. */
+export function ConfigForm({
+    fields,
+    config,
+    onChange,
+}: {
     fields: NodeField[];
     config: Config;
     onChange: (config: Config) => void;
 }) {
+    const groups: { title: string | null; fields: NodeField[] }[] = [];
+    for (const field of activeFields(fields, config)) {
+        if (field.kind === 'hidden') continue;
+        if (!groups.length || field.section) groups.push({ title: field.section, fields: [] });
+        groups[groups.length - 1].fields.push(field);
+    }
+    const changed = (field: NodeField) =>
+        JSON.stringify(fieldValue(fields, field.key, config)) !== JSON.stringify(field.default);
+
+    return groups.map(({ title, fields: group }, i) => {
+        const rows = group.map((field) => (
+            // Dos campos con la misma clave y distinto tipo son controles distintos.
+            <FieldRow
+                key={`${field.key}:${field.kind}`}
+                field={field}
+                value={fieldValue(fields, field.key, config)}
+                config={config}
+                onChange={(patch) => onChange({ ...config, ...patch })}
+            />
+        ));
+        return title ? (
+            <Section key={title} title={title} changed={group.some(changed)}>
+                {rows}
+            </Section>
+        ) : (
+            <div key={i} className="flex flex-col gap-3 p-3">
+                {rows}
+            </div>
+        );
+    });
+}
+
+/** Se abre sola si al mostrarse ya tiene algo distinto de lo normal. */
+function Section({ title, changed, children }: { title: string; changed: boolean; children: ReactNode }) {
+    const [open, setOpen] = useState(changed);
     return (
-        <div className="flex flex-col gap-3">
-            {activeFields(fields, config).map((field) => field.kind !== 'hidden' && (
-                // Dos campos con la misma clave y distinto tipo son controles distintos.
-                <Fragment key={`${field.key}:${field.kind}`}>
-                    {field.section && (
-                        <>
-                            <Separator />
-                            <h4 className="text-xs font-semibold">{field.section}</h4>
-                        </>
-                    )}
-                    <FieldRow
-                        field={field}
-                        value={fieldValue(fields, field.key, config)}
-                        config={config}
-                        onChange={(patch) => onChange({ ...config, ...patch })}
+        <details className="group/section border-t" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+            <summary className="flex h-8 cursor-default list-none items-center gap-1.5 px-3 font-medium outline-none select-none hover:bg-muted/50 focus-visible:bg-muted [&::-webkit-details-marker]:hidden">
+                <ChevronRight className="size-3.5 text-muted-foreground transition-transform group-open/section:rotate-90" />
+                {title}
+                {changed && (
+                    <span
+                        className="size-1.5 rounded-full bg-primary"
+                        role="img"
+                        aria-label="Con cambios"
+                        title="Distinto de lo normal"
                     />
-                </Fragment>
-            ))}
-        </div>
+                )}
+            </summary>
+            <div className="flex flex-col gap-3 px-3 pt-1 pb-3">{children}</div>
+        </details>
     );
 }
 
@@ -64,30 +99,43 @@ interface FieldProps {
     onChange: (patch: Config) => void;
 }
 
-function FieldRow(props: FieldProps) {
-    const { field } = props;
-    const id = useId();
-    const help = field.help && <p className="text-[11px] text-muted-foreground">{field.help}</p>;
+/** Los controles cortos van en la misma línea que su nombre. */
+const SHORT = ['toggle', 'select', 'number'];
 
-    if (field.kind === 'toggle') {
+function FieldRow(props: FieldProps) {
+    const { field, value, onChange } = props;
+    const id = useId();
+    const help = field.help && <p className="text-[11px] leading-snug text-muted-foreground">{field.help}</p>;
+
+    if (field.kind === 'keyValue') {
         return (
-            <div className="space-y-1">
-                <div className="flex items-center justify-between">
-                    <Label htmlFor={id} className="text-xs">{field.label}</Label>
-                    <Switch
-                        id={id}
-                        checked={props.value === true}
-                        onCheckedChange={(checked) => props.onChange({ [field.key]: checked })}
-                    />
-                </div>
-                {help}
-            </div>
+            <KeyValueBuilder
+                label={field.label}
+                rows={Array.isArray(value) ? (value as KeyValueRow[]) : []}
+                files={field.files}
+                onChange={(rows) => onChange({ [field.key]: rows })}
+                help={help}
+            />
         );
     }
+    const label = (
+        <Label htmlFor={id} className="text-[13px] font-normal text-muted-foreground">
+            {field.label}
+        </Label>
+    );
     return (
-        <div className="space-y-1.5">
-            <Label htmlFor={id} className="text-xs font-medium text-muted-foreground">{field.label}</Label>
-            <FieldControl {...props} id={id} />
+        <div className="space-y-1">
+            {SHORT.includes(field.kind) ? (
+                <div className="flex min-h-7 items-center justify-between gap-3">
+                    {label}
+                    <FieldControl {...props} id={id} />
+                </div>
+            ) : (
+                <>
+                    {label}
+                    <FieldControl {...props} id={id} />
+                </>
+            )}
             {help}
         </div>
     );
@@ -99,30 +147,23 @@ function FieldControl({ id, field, value, config, onChange }: FieldProps & { id:
     const set = (next: unknown) => onChange({ [field.key]: next });
 
     switch (field.kind) {
+        case 'toggle':
+            return <Switch id={id} checked={value === true} onCheckedChange={set} />;
         case 'select':
             return (
                 <Select value={text} onValueChange={set}>
-                    <SelectTrigger id={id} className="w-full text-xs">
+                    <SelectTrigger id={id} className="w-44">
                         <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
                         {fieldChoices(field, text).map((choice) => (
-                            <SelectItem key={choice.value} value={choice.value} className="text-xs">{choice.label}</SelectItem>
+                            <SelectItem key={choice.value} value={choice.value}>
+                                {choice.label}
+                            </SelectItem>
                         ))}
                     </SelectContent>
                 </Select>
             );
-        case 'keyValue':
-            return (
-                <KeyValueBuilder
-                    label={field.label}
-                    rows={Array.isArray(value) ? (value as KeyValueRow[]) : []}
-                    files={field.files}
-                    onChange={set}
-                />
-            );
-        case 'secret':
-            return <SecretField id={id} value={text} onChange={set} />;
         case 'number':
             return (
                 <Input
@@ -133,9 +174,11 @@ function FieldControl({ id, field, value, config, onChange }: FieldProps & { id:
                     // Vacío vale: al ejecutar se usa el valor por defecto.
                     onChange={(e) => set(e.target.value === '' ? '' : Number(e.target.value))}
                     placeholder={String(field.default)}
-                    className="text-xs"
+                    className="w-24 text-right tabular-nums"
                 />
             );
+        case 'secret':
+            return <SecretField id={id} value={text} onChange={set} />;
         case 'custom': {
             const Custom = CUSTOM_FIELDS[field.component];
             if (Custom) return <Custom id={id} value={text} config={config} onChange={onChange} />;
@@ -143,14 +186,26 @@ function FieldControl({ id, field, value, config, onChange }: FieldProps & { id:
         }
         case 'json':
             return (
-                <Textarea id={id} value={text} onChange={(e) => set(e.target.value)} placeholder={placeholder} className="min-h-20 font-mono text-xs" />
+                <Textarea
+                    id={id}
+                    value={text}
+                    onChange={(e) => set(e.target.value)}
+                    placeholder={placeholder}
+                    className="min-h-16 font-mono md:text-xs"
+                />
             );
         case 'text':
             if (field.multiline) {
                 return (
-                    <Textarea id={id} value={text} onChange={(e) => set(e.target.value)} placeholder={placeholder} className="min-h-20 text-xs" />
+                    <Textarea
+                        id={id}
+                        value={text}
+                        onChange={(e) => set(e.target.value)}
+                        placeholder={placeholder}
+                        className="min-h-16"
+                    />
                 );
             }
     }
-    return <Input id={id} value={text} onChange={(e) => set(e.target.value)} placeholder={placeholder} className="text-xs" />;
+    return <Input id={id} value={text} onChange={(e) => set(e.target.value)} placeholder={placeholder} />;
 }

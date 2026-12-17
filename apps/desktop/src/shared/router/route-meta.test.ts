@@ -4,7 +4,7 @@ import { flowTabPath, resolveRoute, HOME_PATH, FLOW_ROUTE_PATTERN } from './rout
 describe('resolveRoute', () => {
     it('resuelve rutas exactas', () => {
         expect(resolveRoute(HOME_PATH)?.meta.closable).toBe(false);
-        expect(resolveRoute('/settings')?.title).toBe('Configuración');
+        expect(resolveRoute('/settings')?.title).toBe('Ajustes');
     });
 
     it('devuelve undefined para rutas desconocidas', () => {

@@ -17,14 +17,18 @@ const apiMock = vi.hoisted(() => ({
     renameWorkflow: vi.fn(),
 }));
 
-const executionMock = vi.hoisted(() => ({ testNode: vi.fn() }));
+const executionMock = vi.hoisted(() => ({ testNode: vi.fn(), executeWorkflow: vi.fn(), getActiveWorkflows: vi.fn() }));
+const schedulerMock = vi.hoisted(() => ({ scheduleWorkflow: vi.fn(), unscheduleWorkflow: vi.fn() }));
+const runsMock = vi.hoisted(() => ({ list: vi.fn() }));
+const listeners = vi.hoisted(() => new Map<string, (event: { payload: unknown }) => void>());
 
 vi.mock('@flux/api', () => ({
     api: {
         workflows: apiMock,
         execution: executionMock,
-        scheduler: {},
-        events: { listen: vi.fn() },
+        scheduler: schedulerMock,
+        runs: runsMock,
+        events: { listen: vi.fn(async (name: string, fn: () => void) => void listeners.set(name, fn)) },
     },
 }));
 
@@ -43,6 +47,10 @@ beforeEach(() => {
     apiMock.getWorkflow.mockReset().mockImplementation(async () => structuredClone(workflow));
     apiMock.saveWorkflow.mockReset().mockResolvedValue(undefined);
     apiMock.renameWorkflow.mockReset();
+    executionMock.getActiveWorkflows.mockReset().mockResolvedValue({ executing: [], scheduled: [] });
+    schedulerMock.scheduleWorkflow.mockReset();
+    schedulerMock.unscheduleWorkflow.mockReset();
+    runsMock.list.mockReset().mockResolvedValue([]);
     vi.useRealTimers();
 });
 
@@ -169,6 +177,66 @@ describe('store de flujo por tab', () => {
         executionMock.testNode.mockRejectedValue(new Error('sin permiso'));
         await store.getState().testNode('n1');
         expect(data().status).toBeUndefined();
+    });
+
+    it('guardar activa un flujo recién programado, respeta la pausa y lo desactiva al pasarlo a manual', async () => {
+        const { store } = await setup();
+        const { getState } = store;
+        const cron = (expression: string) => ({ type: 'cron' as const, expression });
+        await getState().loadWorkflow(FILE);
+
+        getState().setTrigger(cron('0 * * * *'));
+        await getState().saveWorkflow();
+        expect(schedulerMock.scheduleWorkflow).toHaveBeenCalledTimes(1);
+
+        // El motor dice que no está activo: alguien lo pausó.
+        getState().setTrigger(cron('5 * * * *'));
+        await getState().saveWorkflow();
+        expect(schedulerMock.scheduleWorkflow).toHaveBeenCalledTimes(1);
+
+        const scheduled = [{ workflowId: 'wf-1', path: FILE, nextRun: null }];
+        executionMock.getActiveWorkflows.mockResolvedValue({ executing: [], scheduled });
+        await getState().setActive(true);
+        expect(getState().schedule).toEqual(scheduled[0]);
+        getState().setTrigger({ type: 'manual' });
+        await getState().saveWorkflow();
+        expect(schedulerMock.unscheduleWorkflow).toHaveBeenCalledWith('wf-1');
+    });
+
+    it('lo que se cambia mientras se guarda sigue sin guardar', async () => {
+        const { store, flow, tabId } = await setup();
+        await store.getState().loadWorkflow(FILE);
+        store.getState().setDescription('uno');
+        apiMock.saveWorkflow.mockImplementation(async () => store.getState().setDescription('dos'));
+        await store.getState().saveWorkflow();
+        expect(flow.isFlowTabDirty(tabId)).toBe(true);
+    });
+
+    it('una ejecución programada se ve en marcha y al terminar recarga el historial', async () => {
+        const { store, flow } = await setup();
+        await flow.setupFlowListeners();
+        await store.getState().loadWorkflow(FILE);
+        const emit = (status: string) => listeners.get('workflow://status')!({ payload: { workflow_id: 'wf-1', status } });
+
+        emit('running');
+        expect(store.getState().isExecuting).toBe(true);
+        runsMock.list.mockResolvedValue([{ id: 'r1' }]);
+        emit('success');
+        await vi.waitFor(() => expect(store.getState().isExecuting).toBe(false));
+        expect(store.getState().runs).toEqual([{ id: 'r1' }]);
+    });
+
+    it('duplicar copia la configuración con otro nombre, y quitar un nodo quita sus conexiones', async () => {
+        const { store } = await setup();
+        await store.getState().loadWorkflow(FILE);
+        const copy = store.getState().duplicateNode('n1')!;
+        store.getState().onConnect({ source: 'n1', target: copy, sourceHandle: null, targetHandle: null });
+        expect(store.getState().nodes[1].data).toMatchObject({ name: 'http_1', label: 'HTTP (copia)', config: { url: 'https://a.test' } });
+        expect(store.getState().nodes[1].data.config).not.toBe(store.getState().nodes[0].data.config);
+
+        store.getState().removeNode('n1');
+        expect(store.getState().nodes.map((n) => n.id)).toEqual([copy]);
+        expect(store.getState().edges).toEqual([]);
     });
 
     it('un error de carga queda en el store (archivo borrado/fuera de workspace)', async () => {

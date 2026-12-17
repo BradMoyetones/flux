@@ -36,6 +36,7 @@ function useChats(config: Record<string, unknown>, kind: 'contacts' | 'groups') 
 export function WhatsAppAccountField({ id, value, onChange }: CustomFieldProps) {
     const accounts = useWhatsAppAccounts();
     const account = accounts.find((a) => a.id === value);
+    const [managing, setManaging] = useState(false);
 
     return (
         <>
@@ -45,20 +46,37 @@ export function WhatsAppAccountField({ id, value, onChange }: CustomFieldProps) 
                         <SelectValue placeholder="Seleccionar cuenta" />
                     </SelectTrigger>
                     <SelectContent>
-                        {!account && <SelectItem value={value} className="text-xs">{value}</SelectItem>}
+                        {!account && (
+                            <SelectItem value={value} className="text-xs">
+                                {value}
+                            </SelectItem>
+                        )}
                         {accounts.map((a) => (
-                            <SelectItem key={a.id} value={a.id} className="text-xs">{a.id}</SelectItem>
+                            <SelectItem key={a.id} value={a.id} className="text-xs">
+                                {a.id}
+                            </SelectItem>
                         ))}
                     </SelectContent>
                 </Select>
-                <AccountsDialog>
-                    <Button variant="outline" size="icon" title="Gestionar cuentas">
-                        <Settings />
-                    </Button>
-                </AccountsDialog>
+                <Button
+                    variant="outline"
+                    size="icon"
+                    aria-label="Gestionar cuentas"
+                    title="Gestionar cuentas"
+                    onClick={() => setManaging(true)}
+                >
+                    <Settings />
+                </Button>
+                <AccountsDialog open={managing} onOpenChange={setManaging} />
             </div>
             <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground" role="status">
-                <span className={cn('size-1.5 shrink-0 rounded-full', TONE_DOT[account ? ACCOUNT_STATES[account.state].tone : 'danger'])} aria-hidden />
+                <span
+                    className={cn(
+                        'size-1.5 shrink-0 rounded-full',
+                        TONE_DOT[account ? ACCOUNT_STATES[account.state].tone : 'danger']
+                    )}
+                    aria-hidden
+                />
                 {account
                     ? [ACCOUNT_STATES[account.state].label, account.phone, account.reason].filter(Boolean).join(' · ')
                     : 'Esta cuenta no existe: elige otra o vincúlala'}
@@ -70,15 +88,18 @@ export function WhatsAppAccountField({ id, value, onChange }: CustomFieldProps) 
 export function WhatsAppGroupField({ id, value, config, onChange }: CustomFieldProps) {
     const { chats: groups, connected, error } = useChats(config, 'groups');
     // El grupo guardado se muestra aunque la lista no esté cargada o ya no pertenezca a la cuenta.
-    const options = value && !groups.some((g) => g.jid === value)
-        ? [{ jid: value, name: String(config.groupName || value) }, ...groups]
-        : groups;
+    const options =
+        value && !groups.some((g) => g.jid === value)
+            ? [{ jid: value, name: String(config.groupName || value) }, ...groups]
+            : groups;
 
     return (
         <>
             <Select
                 value={value}
-                onValueChange={(groupId) => onChange({ groupId, groupName: options.find((g) => g.jid === groupId)?.name })}
+                onValueChange={(groupId) =>
+                    onChange({ groupId, groupName: options.find((g) => g.jid === groupId)?.name })
+                }
             >
                 <SelectTrigger id={id} className="w-full text-xs">
                     <SelectValue placeholder="Seleccionar grupo..." />
@@ -90,7 +111,9 @@ export function WhatsAppGroupField({ id, value, config, onChange }: CustomFieldP
                         </SelectItem>
                     )}
                     {options.map((g) => (
-                        <SelectItem key={g.jid} value={g.jid} className="text-xs">{g.name}</SelectItem>
+                        <SelectItem key={g.jid} value={g.jid} className="text-xs">
+                            {g.name}
+                        </SelectItem>
                     ))}
                 </SelectContent>
             </Select>

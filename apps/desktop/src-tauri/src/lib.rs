@@ -12,10 +12,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use tauri::{Manager, WindowEvent, Emitter};
+use tauri::{Manager, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 #[cfg(target_os = "macos")]
 use tauri::RunEvent;
-use window_vibrancy::*;
 
 use crate::services::autostart;
 use crate::state::{AppConfig, StartupState};
@@ -24,6 +23,27 @@ use crate::state::{AppConfig, StartupState};
 /// ventana principal igualmente para que la app nunca parezca colgada tras el splash.
 const SPLASH_TIMEOUT: Duration = Duration::from_secs(15);
 
+/// macOS y Windows 11 pueden dibujar un material translúcido detrás de la ventana.
+fn has_window_effect() -> bool {
+    cfg!(target_os = "macos")
+        || cfg!(windows)
+            && tauri_plugin_os::version().to_string().split('.').nth(2).and_then(|b| b.parse().ok()).is_some_and(|build: u32| build >= 22000)
+}
+
+/// Crea una ventana descrita en `tauri.conf.json` con lo que cambia de un sistema a otro.
+/// La interfaz solo recibe si hay efecto o no.
+fn create_window(app: &tauri::App, label: &str, effect: bool) -> tauri::Result<WebviewWindow> {
+    let mut config = app.config().app.windows.iter().find(|w| w.label == label).cloned().ok_or(tauri::Error::WindowNotFound)?;
+    // Fuera de macOS los botones de la ventana los dibuja la interfaz.
+    config.decorations = cfg!(target_os = "macos");
+    if !effect && config.window_effects.take().is_some() {
+        config.transparent = false;
+    }
+    WebviewWindowBuilder::from_config(app.handle(), &config)?
+        .initialization_script(format!("window.__FLUX_EFFECT__ = {effect};"))
+        .build()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // La app se relanza con este argumento desde el inicio automático del sistema:
@@ -31,6 +51,8 @@ pub fn run() {
     let start_minimized = std::env::args().any(|a| a == autostart::MINIMIZED_ARG);
 
     let builder = tauri::Builder::default()
+        // El menú por defecto usa ⌘W para cerrar la ventana; aquí cierra la pestaña.
+        .enable_macos_default_menu(false)
         .plugin(tauri_plugin_store::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_dialog::init())
@@ -59,27 +81,15 @@ pub fn run() {
             use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
             let terminal_layer = crate::core::terminal_logger::init_terminal_logger(app.handle().clone());
             tracing_subscriber::registry()
+                .with(tracing_subscriber::filter::LevelFilter::INFO)
                 .with(terminal_layer)
                 .init();
 
-            // Setup Global Panic Hook
-            let app_handle = app.handle().clone();
+            // Un fallo interno también se ve en la consola de la app.
+            let default_hook = std::panic::take_hook();
             std::panic::set_hook(Box::new(move |info| {
-                let msg = match info.payload().downcast_ref::<&'static str>() {
-                    Some(s) => *s,
-                    None => match info.payload().downcast_ref::<String>() {
-                        Some(s) => &s[..],
-                        None => "Box<dyn Any>",
-                    },
-                };
-
-                let location = info
-                    .location()
-                    .map(|l| l.to_string())
-                    .unwrap_or_else(|| "ubicación desconocida".to_string());
-                let panic_msg = format!("\x1b[31m[PANIC] Thread panicked at '{}', {}\x1b[0m\r\n", msg, location);
-                eprintln!("{}", panic_msg);
-                let _ = app_handle.emit("terminal://stdout", panic_msg);
+                tracing::error!("Fallo interno: {info}");
+                default_hook(info);
             }));
 
             app.manage(StartupState {
@@ -87,20 +97,12 @@ pub fn run() {
                 done: AtomicBool::new(false),
             });
 
-            // Obtenemos la ventana nativa de Tauri v2
-            let window = app
-                .get_webview_window("main")
-                .ok_or("No se encontró la ventana principal 'main'")?;
-
-            // El vibrancy es cosmético: si el SO no lo soporta NO debe tumbar la app.
             #[cfg(target_os = "macos")]
-            if let Err(e) = apply_vibrancy(&window, NSVisualEffectMaterial::HudWindow, None, None) {
-                tracing::warn!("No se pudo aplicar el vibrancy en macOS: {e}");
-            }
+            app.set_menu(crate::core::menu::app_menu(app.handle())?)?;
 
-            #[cfg(target_os = "windows")]
-            if let Err(e) = apply_acrylic(&window, Some((0, 0, 0, 0))) {
-                tracing::warn!("No se pudo aplicar acrylic en Windows: {e}");
+            let window = create_window(app, "main", has_window_effect())?;
+            if !start_minimized {
+                create_window(app, "splashscreen", false)?;
             }
 
             // Config: dueño único en Rust (ConfigService).

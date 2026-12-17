@@ -39,8 +39,8 @@ function sanitizeTabs(raw: unknown): Tab[] | undefined {
         seen.add(tab.id);
         return true;
     });
-    if (!tabs.some((tab) => tab.path === HOME_PATH)) tabs.unshift(HOME_TAB);
-    return tabs;
+    // Home va siempre la primera.
+    return [HOME_TAB, ...tabs.filter((tab) => tab.path !== HOME_PATH)];
 }
 
 const sanitizeId = (raw: unknown): string | undefined => (typeof raw === 'string' && raw ? raw : undefined);
@@ -112,11 +112,14 @@ export const activateTabAtom = atom(null, (get, set, id: string) => {
 export const updateTabPathAtom = atom(null, (get, set, input: { id: string; path: string }) => {
     set(
         storedTabsAtom,
-        get(storedTabsAtom).map((tab) => (tab.id === input.id ? { ...tab, path: input.path } : tab)),
+        get(storedTabsAtom).map((tab) => (tab.id === input.id ? { ...tab, path: input.path } : tab))
     );
 });
 
-/** Cierra un tab (Home no se puede cerrar) y activa el vecino de la izquierda. */
+/** Rutas de los tabs cerrados, para reabrirlos. No sobreviven a un reinicio. */
+let closedPaths: string[] = [];
+
+/** Cierra un tab (Home no se puede cerrar) y activa el que ocupa su sitio o, si era el último, el anterior. */
 export const closeTabAtom = atom(null, (get, set, id: string) => {
     const tabs = get(storedTabsAtom);
     const index = tabs.findIndex((tab) => tab.id === id);
@@ -125,10 +128,10 @@ export const closeTabAtom = atom(null, (get, set, id: string) => {
 
     const next = tabs.filter((tab) => tab.id !== id);
     if (get(activeTabIdAtom) === id) {
-        const neighbour = next[index - 1] ?? next[0];
-        if (neighbour) set(storedActiveIdAtom, neighbour.id);
+        set(storedActiveIdAtom, (next[index] ?? next[next.length - 1]).id);
     }
     set(storedTabsAtom, next);
+    closedPaths.push(tabs[index].path);
     closeListeners.forEach((listener) => listener(id));
 });
 
@@ -141,6 +144,29 @@ export const tabActions = {
     activate: (id: string) => store.set(activateTabAtom, id),
     close: (id: string) => store.set(closeTabAtom, id),
     updatePath: (id: string, path: string) => store.set(updateTabPathAtom, { id, path }),
+    /** Nuevo orden de los tabs, sin contar Home. */
+    reorder: (ids: string[]) => {
+        const tabs = store.get(storedTabsAtom);
+        store.set(storedTabsAtom, [HOME_TAB, ...ids.flatMap((id) => tabs.find((tab) => tab.id === id) ?? [])]);
+    },
+    /** Activa el tab de al lado. Después del último viene el primero. */
+    step: (offset: number) => {
+        const tabs = store.get(storedTabsAtom);
+        const index = tabs.findIndex((tab) => tab.id === store.get(activeTabIdAtom));
+        store.set(storedActiveIdAtom, tabs[(index + offset + tabs.length) % tabs.length].id);
+    },
+    reopen: () => {
+        const path = closedPaths.pop();
+        if (path) store.set(openTabAtom, { path });
+    },
+    /** Un archivo eliminado: se cierran sus tabs y no se pueden reabrir. */
+    forget: (path: string) => {
+        store
+            .get(storedTabsAtom)
+            .filter((tab) => tab.path === path)
+            .forEach((tab) => store.set(closeTabAtom, tab.id));
+        closedPaths = closedPaths.filter((closed) => closed !== path);
+    },
     getTabs: () => store.get(tabsAtom),
     getActiveId: () => store.get(activeTabIdAtom),
 };
@@ -160,12 +186,12 @@ export function useTabs() {
         () => ({
             tabs,
             activeId,
-            activePath: activeTab.path,
+            activeTab,
             openTab: (path: string, options?: OpenTabOptions) => open({ path, ...options }),
             activateTab,
             closeTab,
             updateTabPath: (id: string, path: string) => updateTabPath({ id, path }),
         }),
-        [tabs, activeId, activeTab.path, open, activateTab, closeTab, updateTabPath],
+        [tabs, activeId, activeTab, open, activateTab, closeTab, updateTabPath]
     );
 }

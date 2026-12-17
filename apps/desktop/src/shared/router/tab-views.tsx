@@ -1,17 +1,10 @@
 import { type ComponentType } from 'react';
-import { ReactFlowProvider } from '@xyflow/react';
 
 import { HomeView } from '@/modules/home/ui/screens/home-view';
 import { ReleaseNotes } from '@/modules/release-notes/ui/screens/release-notes';
-import FlowCanvas from '@/modules/flows/ui/screens/flow-canvas';
+import { FlowEditor } from '@/modules/flows/ui/screens/flow-editor';
 import SettingsView from '@/modules/settings/ui/screens';
 import { FLOW_ROUTE_PATTERN, HOME_PATH } from './route-meta';
-
-const FlowView = () => (
-    <ReactFlowProvider>
-        <FlowCanvas />
-    </ReactFlowProvider>
-);
 
 /**
  * Vista (componente) de cada ruta. Va separado de `route-meta.ts` (solo datos) para
@@ -22,6 +15,6 @@ const FlowView = () => (
 export const tabViews: Record<string, ComponentType> = {
     [HOME_PATH]: HomeView,
     '/release-notes': ReleaseNotes,
-    [FLOW_ROUTE_PATTERN]: FlowView,
+    [FLOW_ROUTE_PATTERN]: FlowEditor,
     '/settings': SettingsView,
 };

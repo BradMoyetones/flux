@@ -154,12 +154,28 @@ export interface WhatsAppChat {
   phone?: string;
 }
 
-export type Workspace = string;
+export interface Workspace {
+  path: string;
+  /** Por qué no se puede leer la carpeta. */
+  error: string | null;
+}
 
-export interface FluxEntry {
+/** Un flujo del índice, con lo que se sabe de él sin abrirlo. */
+export interface WorkflowSummary {
   name: string;
   path: string;
   workspace: string;
+  lastStatus: RunStatus | null;
+  lastRun: string | null;
+  /** Solo si está programado y activo. */
+  nextRun: string | null;
+}
+
+/** Una línea de la consola. */
+export interface LogLine {
+  at: string;
+  level: 'ERROR' | 'WARN' | 'INFO' | 'DEBUG' | 'TRACE';
+  message: string;
 }
 
 export interface NotificationConfig {
@@ -216,9 +232,16 @@ export type ConfigPatch = Partial<
 /** Estado del scheduler emitido en `workflow://scheduler-status`. */
 export type SchedulerStatus = 'scheduled' | 'unscheduled' | 'expired' | 'completed';
 
+/** Un flujo programado y activo. */
+export interface Scheduled {
+  workflowId: string;
+  path: string | null;
+  nextRun: string | null;
+}
+
 export interface ActiveWorkflows {
   executing: string[];
-  scheduled: string[];
+  scheduled: Scheduled[];
 }
 
 

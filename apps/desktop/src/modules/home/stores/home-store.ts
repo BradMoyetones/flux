@@ -1,124 +1,122 @@
 import { create } from 'zustand';
 import { toast } from 'sonner';
-import { api, type FluxEntry, type Workspace } from '@flux/api';
-import { tabActions } from '@/shared/state/tabs';
+import { api, type WorkflowSummary, type Workspace } from '@flux/api';
 import { flowTabPath } from '@/shared/router/route-meta';
+import { tabActions } from '@/shared/state/tabs';
 import { errorMessage } from '@/shared/utils/error-message';
 
-export type ViewMode = 'grid' | 'list';
+export type ViewMode = 'list' | 'grid';
 export type SortMode = 'recent' | 'name';
 
-interface HomeState {
+interface HomeStore {
     workspaces: Workspace[];
-    workflows: FluxEntry[];
-    dialogOpen: boolean;
-    targetWorkspace: Workspace | undefined;
-    selected: Workspace | null;
+    workflows: WorkflowSummary[];
+    /** Por qué no se pudo leer la lista. */
+    error: string | null;
+    /** Carpeta elegida; `null`: todas. */
+    selected: string | null;
     query: string;
     view: ViewMode;
     sort: SortMode;
+
+    /** Lee el índice. Con `folders`, vuelve a leer antes las carpetas. */
+    load: (options?: { folders?: boolean }) => Promise<void>;
+    /** Crea un flujo vacío y lo abre. Sin carpeta, usa la primera; si no hay ninguna, la pide. */
+    createFlow: (workspace?: string) => Promise<void>;
+    deleteFlow: (path: string) => Promise<void>;
+    /** Pide una carpeta y la añade. */
+    addWorkspace: () => Promise<string | undefined>;
+    removeWorkspace: (path: string) => Promise<void>;
 }
 
-interface HomeActions {
-    setQuery: (query: string) => void;
-    setView: (view: ViewMode) => void;
-    setSort: (sort: SortMode) => void;
-    selectWorkspace: (workspace: Workspace | null) => void;
-    setDialogOpen: (open: boolean) => void;
-    openCreateDialog: (workspace?: Workspace) => void;
-    loadData: () => Promise<void>;
-    addWorkspace: () => Promise<string | null>;
-    removeWorkspace: (workspace: Workspace) => Promise<void>;
-    deleteWorkflow: (path: string) => Promise<void>;
-    resyncWorkspaces: () => Promise<void>;
-}
-
-type HomeStore = HomeState & HomeActions;
-
-export const useHomeStore = create<HomeStore>()((set, get) => ({
-    // Initial state
-    workspaces: [],
-    workflows: [],
-    dialogOpen: false,
-    targetWorkspace: undefined,
-    selected: null,
-    query: '',
-    view: 'grid',
-    sort: 'recent',
-
-    // Synchronous actions
-    setQuery: (query) => set({ query }),
-    setView: (view) => set({ view }),
-    setSort: (sort) => set({ sort }),
-    selectWorkspace: (workspace) => set({ selected: workspace, query: '' }),
-    setDialogOpen: (open) => set({ dialogOpen: open }),
-    openCreateDialog: (workspace) => set({ targetWorkspace: workspace, dialogOpen: true }),
-
-    // Asynchronous actions
-    loadData: async () => {
+export const useHomeStore = create<HomeStore>()((set, get) => {
+    /** Todo lo que falla aquí se le dice al usuario: son acciones suyas. */
+    const attempt = async (failure: string, action: () => Promise<void>) => {
         try {
-            const workspaces = await api.workflows.getWorkspaces();
-            set({ workspaces: workspaces as any }); // Cast needed if the backend returns string[] but Workspace is expected, wait no... the backend returns Vec<String>. 
-            // Wait, my type definition says Workspace is an object, but get_workspaces returns string[]. I should just fix the cast for now.
-            // Wait, I will just cast it to any to not break the user's existing TS code if it was already somewhat hacky.
-
-            const workflows = await api.workflows.scanWorkspaces();
-            set({ workflows });
+            await action();
         } catch (error) {
-            console.error('Failed to load data', error);
+            toast.error(failure, { description: errorMessage(error) });
         }
-    },
+    };
 
-    addWorkspace: async () => {
-        try {
-            const selectedPath = await api.dialog.open({
-                directory: true,
-                multiple: false,
-                title: 'Seleccionar Carpeta de Workspace',
-            });
+    return {
+        workspaces: [],
+        workflows: [],
+        error: null,
+        selected: null,
+        query: '',
+        view: 'list',
+        sort: 'recent',
 
-            if (selectedPath && typeof selectedPath === 'string') {
-                const workflows = await api.workflows.addWorkspace(selectedPath);
-                set({ workflows });
-                const workspaces = await api.workflows.getWorkspaces();
-                set({ workspaces: workspaces as any });
-
-                return selectedPath;
+        load: async (options) => {
+            try {
+                const [workspaces, workflows] = await Promise.all([
+                    api.workflows.getWorkspaces(),
+                    options?.folders ? api.workflows.resyncWorkspaces() : api.workflows.scanWorkspaces(),
+                ]);
+                set({ workspaces, workflows, error: null });
+            } catch (error) {
+                set({ error: errorMessage(error) });
             }
-            return null;
-        } catch (error) {
-            console.error('Failed to add workspace', error);
-            return null;
-        }
-    },
+        },
 
-    removeWorkspace: async (workspace) => {
-        try {
-            await api.workflows.removeWorkspace(workspace as any);
-            await get().loadData();
-        } catch (error) {
-            console.error('Failed to remove workspace', error);
-        }
-    },
+        createFlow: (workspace) =>
+            attempt('No se pudo crear el flujo', async () => {
+                const folder =
+                    workspace ?? get().workspaces.find((w) => !w.error)?.path ?? (await get().addWorkspace());
+                if (!folder) return;
+                const path = await api.workflows.createWorkflow(folder);
+                await get().load();
+                tabActions.open(flowTabPath(path));
+            }),
 
-    deleteWorkflow: async (path) => {
-        try {
-            await api.workflows.deleteWorkflow(path);
-            // Si el flujo estaba abierto en algún tab, ese tab ya no tiene sentido.
-            const route = flowTabPath(path);
-            tabActions.getTabs().filter((t) => t.path === route).forEach((t) => tabActions.close(t.id));
-            await get().loadData();
-        } catch (error) {
-            toast.error('No se pudo eliminar el flujo', { description: errorMessage(error) });
-        }
-    },
+        deleteFlow: (path) =>
+            attempt('No se pudo eliminar el flujo', async () => {
+                await api.workflows.deleteWorkflow(path);
+                tabActions.forget(flowTabPath(path));
+                await get().load();
+                toast.success('El archivo está en la papelera');
+            }),
 
-    resyncWorkspaces: async () => {
-        try {
-            const workflows = await api.workflows.resyncWorkspaces();
-            set({ workflows });
-        } catch (error) {
-            console.error('Failed to resync', error);
-        }
+        addWorkspace: async () => {
+            let added: string | undefined;
+            await attempt('No se pudo añadir la carpeta', async () => {
+                const path = await api.dialog.open({
+                    directory: true,
+                    multiple: false,
+                    title: 'Elige una carpeta para tus flujos',
+                });
+                if (!path) return;
+                await api.workflows.addWorkspace(path);
+                await get().load();
+                set({ selected: path });
+                added = path;
+            });
+            return added;
+        },
+
+        removeWorkspace: (path) =>
+            attempt('No se pudo quitar la carpeta', async () => {
+                await api.workflows.removeWorkspace(path);
+                set({ selected: null });
+                await get().load();
+            }),
+    };
+});
+
+let started = false;
+
+/** Primera lectura y, desde ahí, al día con lo que se ejecuta y se programa. */
+export function startHome() {
+    if (started) return;
+    started = true;
+    const { load } = useHomeStore.getState();
+    // Primero lo que ya se sabe; leer las carpetas puede tardar.
+    load().then(() => load({ folders: true }));
+    for (const event of ['workflow://status', 'workflow://scheduler-status']) {
+        api.events.listen(event, () => load()).catch(console.error);
     }
-}));
+}
+
+/** Una carpeta se llama como la última parte de su ruta. */
+export const workspaceName = (path: string) => path.split(/[/\\]/).filter(Boolean).pop() || path;

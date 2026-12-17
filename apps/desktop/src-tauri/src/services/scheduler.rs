@@ -137,8 +137,8 @@ fn parse_datetime(raw: &Option<String>, tz: Tz, field: &str) -> Result<Option<Da
     Err(AppError::InvalidConfig(format!("'{field}' tiene un formato de fecha inválido: '{raw}'")))
 }
 
-fn parse_schedule(workflow: &Workflow, default_tz: &str) -> Result<ParsedSchedule, AppError> {
-    let Trigger::Cron { expression, timezone, starts_at, expires_at, max_runs } = &workflow.trigger else {
+fn parse_schedule(trigger: &Trigger, default_tz: &str) -> Result<ParsedSchedule, AppError> {
+    let Trigger::Cron { expression, timezone, starts_at, expires_at, max_runs } = trigger else {
         return Err(AppError::InvalidConfig("El workflow no tiene un trigger de tipo cron".into()));
     };
 
@@ -167,6 +167,39 @@ fn parse_schedule(workflow: &Workflow, default_tz: &str) -> Result<ParsedSchedul
     }
 
     Ok(ParsedSchedule { cron_expr, tz, starts_at, expires_at, max_runs: *max_runs })
+}
+
+/// Cuándo le toca, con las mismas reglas que aplica `on_tick`.
+fn next_run(schedule: &ParsedSchedule, now: DateTime<Utc>) -> Result<Option<DateTime<Utc>>, AppError> {
+    let from = schedule.starts_at.map_or(now, |s| s.max(now)).with_timezone(&schedule.tz);
+    let cron = croner::Cron::new(&schedule.cron_expr)
+        .with_seconds_required()
+        .with_dom_and_dow()
+        .parse()
+        .map_err(|e| AppError::InvalidConfig(format!("La expresión cron no es válida: {e}")))?;
+    let next = cron.iter_from(from).next().map(|d| d.with_timezone(&Utc));
+    Ok(next.filter(|n| schedule.expires_at.is_none_or(|e| *n < e)))
+}
+
+/// Comprueba un trigger que todavía no se ha guardado y dice cuándo se ejecutaría.
+pub fn preview(trigger: &Trigger, default_tz: &str) -> Result<Option<DateTime<Utc>>, AppError> {
+    next_run(&parse_schedule(trigger, default_tz)?, Utc::now())
+}
+
+/// Guardar un flujo activo lo reprograma: solo vuelve a contar desde cero si cambió cuándo se ejecuta.
+fn runs_to_keep(previous: Option<&ScheduleEntry>, workflow: &Workflow) -> u64 {
+    previous
+        .filter(|e| e.status == ScheduleStatus::Active && e.workflow.trigger == workflow.trigger)
+        .map_or(0, |e| e.runs)
+}
+
+/// Un flujo activo y cuándo le toca.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Scheduled {
+    pub workflow_id: String,
+    pub path: Option<String>,
+    pub next_run: Option<DateTime<Utc>>,
 }
 
 // ──── Servicio ────
@@ -260,10 +293,10 @@ impl SchedulerService {
     }
 
     /// Programa (o reprograma) un workflow. Es idempotente: si ya había un job para
-    /// este workflow se elimina primero. El contador de ejecuciones se reinicia.
+    /// este workflow se elimina primero.
     pub async fn schedule_workflow(&self, workflow: Workflow) -> Result<(), AppError> {
         let default_tz = crate::storage::config::get_default_timezone(&self.inner.app);
-        let parsed = parse_schedule(&workflow, &default_tz)?;
+        let parsed = parse_schedule(&workflow.trigger, &default_tz)?;
         if let Some(exp) = parsed.expires_at {
             if exp <= Utc::now() {
                 return Err(AppError::InvalidConfig("La fecha de expiración ya pasó".into()));
@@ -276,9 +309,10 @@ impl SchedulerService {
         // El estado se inserta ANTES de registrar el job para que un tick inmediato lo encuentre.
         {
             let mut state = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
+            let runs = runs_to_keep(state.entries.get(&id), &workflow);
             state.entries.insert(
                 id.clone(),
-                ScheduleEntry { workflow: workflow.clone(), runs: 0, status: ScheduleStatus::Active },
+                ScheduleEntry { workflow: workflow.clone(), runs, status: ScheduleStatus::Active },
             );
         }
         if let Err(e) = self.inner.register_job(&workflow).await {
@@ -316,8 +350,12 @@ impl SchedulerService {
             .collect()
     }
 
-    pub async fn list_scheduled(&self) -> Vec<String> {
-        self.inner.jobs.lock().await.keys().cloned().collect()
+    pub fn scheduled(&self) -> Vec<Scheduled> {
+        let default_tz = crate::storage::config::get_default_timezone(&self.inner.app);
+        self.active_workflows()
+            .into_iter()
+            .map(|w| Scheduled { next_run: preview(&w.trigger, &default_tz).ok().flatten(), workflow_id: w.id, path: w.path })
+            .collect()
     }
 
     /// Borra todo el estado persistido (factory reset).
@@ -370,7 +408,7 @@ impl Inner {
     /// Crea el job en el scheduler (sin tocar el estado persistido).
     async fn register_job(self: &Arc<Self>, workflow: &Workflow) -> Result<(), AppError> {
         let default_tz = crate::storage::config::get_default_timezone(&self.app);
-        let parsed = parse_schedule(workflow, &default_tz)?;
+        let parsed = parse_schedule(&workflow.trigger, &default_tz)?;
         let workflow_id = workflow.id.clone();
 
         let inner = Arc::clone(self);
@@ -403,7 +441,7 @@ impl Inner {
         };
 
         let default_tz = crate::storage::config::get_default_timezone(&self.app);
-        let parsed = match parse_schedule(&workflow, &default_tz) {
+        let parsed = match parse_schedule(&workflow.trigger, &default_tz) {
             Ok(p) => p,
             Err(e) => {
                 tracing::error!("Scheduler: configuración inválida para '{}': {e}", workflow.name);
@@ -535,7 +573,7 @@ mod tests {
 
     #[test]
     fn null_fields_mean_unbounded() {
-        let p = parse_schedule(&cron_workflow("0 9 * * *", None, None, None, None), "America/Bogota").unwrap();
+        let p = parse_schedule(&cron_workflow("0 9 * * *", None, None, None, None).trigger, "America/Bogota").unwrap();
         assert_eq!(p.cron_expr, "0 0 9 * * *");
         assert!(p.starts_at.is_none() && p.expires_at.is_none() && p.max_runs.is_none());
         assert_eq!(p.tz, chrono_tz::America::Bogota);
@@ -543,7 +581,7 @@ mod tests {
 
     #[test]
     fn empty_strings_are_treated_as_null() {
-        let p = parse_schedule(&cron_workflow("0 9 * * *", Some(""), Some(""), Some("  "), None), "America/Bogota").unwrap();
+        let p = parse_schedule(&cron_workflow("0 9 * * *", Some(""), Some(""), Some("  "), None).trigger, "America/Bogota").unwrap();
         assert!(p.starts_at.is_none() && p.expires_at.is_none());
         assert_eq!(p.tz, chrono_tz::America::Bogota);
     }
@@ -552,7 +590,7 @@ mod tests {
     fn naive_dates_use_the_trigger_timezone() {
         // 09:00 en Bogotá (UTC-5) == 14:00 UTC
         let p = parse_schedule(
-            &cron_workflow("0 9 * * *", Some("America/Bogota"), Some("2030-01-01T09:00"), None, None),
+            &cron_workflow("0 9 * * *", Some("America/Bogota"), Some("2030-01-01T09:00"), None, None).trigger,
             "UTC",
         )
         .unwrap();
@@ -562,7 +600,7 @@ mod tests {
     #[test]
     fn rfc3339_offset_is_respected() {
         let p = parse_schedule(
-            &cron_workflow("0 9 * * *", None, Some("2030-01-01T09:00:00Z"), None, None),
+            &cron_workflow("0 9 * * *", None, Some("2030-01-01T09:00:00Z"), None, None).trigger,
             "America/Bogota",
         )
         .unwrap();
@@ -571,12 +609,12 @@ mod tests {
 
     #[test]
     fn rejects_bad_input() {
-        assert!(parse_schedule(&cron_workflow("0 9 * * *", Some("Mars/Base"), None, None, None), "UTC").is_err());
-        assert!(parse_schedule(&cron_workflow("0 9 * * *", None, Some("mañana"), None, None), "UTC").is_err());
-        assert!(parse_schedule(&cron_workflow("0 9 * * *", None, None, None, Some(0)), "UTC").is_err());
-        assert!(parse_schedule(&cron_workflow("", None, None, None, None), "UTC").is_err());
+        assert!(parse_schedule(&cron_workflow("0 9 * * *", Some("Mars/Base"), None, None, None).trigger, "UTC").is_err());
+        assert!(parse_schedule(&cron_workflow("0 9 * * *", None, Some("mañana"), None, None).trigger, "UTC").is_err());
+        assert!(parse_schedule(&cron_workflow("0 9 * * *", None, None, None, Some(0)).trigger, "UTC").is_err());
+        assert!(parse_schedule(&cron_workflow("", None, None, None, None).trigger, "UTC").is_err());
         assert!(parse_schedule(
-            &cron_workflow("0 9 * * *", None, Some("2030-02-01T00:00"), Some("2030-01-01T00:00"), None),
+            &cron_workflow("0 9 * * *", None, Some("2030-02-01T00:00"), Some("2030-01-01T00:00"), None).trigger,
             "UTC"
         )
         .is_err());
@@ -586,6 +624,30 @@ mod tests {
     fn manual_trigger_is_not_schedulable() {
         let mut wf = cron_workflow("0 9 * * *", None, None, None, None);
         wf.trigger = Trigger::Manual { config: None };
-        assert!(parse_schedule(&wf, "UTC").is_err());
+        assert!(parse_schedule(&wf.trigger, "UTC").is_err());
+    }
+
+    #[test]
+    fn next_run_respects_the_start_and_end_dates() {
+        let now = DateTime::parse_from_rfc3339("2030-01-01T12:00:00Z").unwrap().with_timezone(&Utc);
+        let next = |starts, expires| {
+            let trigger = cron_workflow("0 9 * * *", Some("America/Bogota"), starts, expires, None).trigger;
+            next_run(&parse_schedule(&trigger, "UTC").unwrap(), now).unwrap().map(|d| d.to_rfc3339())
+        };
+        // 09:00 en Bogotá (UTC-5) == 14:00 UTC
+        assert_eq!(next(None, None).as_deref(), Some("2030-01-01T14:00:00+00:00"));
+        assert_eq!(next(Some("2030-01-05T09:00"), None).as_deref(), Some("2030-01-05T14:00:00+00:00"));
+        assert_eq!(next(None, Some("2030-01-01T08:00")), None);
+        assert!(preview(&cron_workflow("0 99 * * *", None, None, None, None).trigger, "UTC").is_err());
+    }
+
+    #[test]
+    fn saving_again_keeps_the_run_count_unless_the_schedule_changes() {
+        let workflow = cron_workflow("0 9 * * *", None, None, None, Some(5));
+        let entry = |status| ScheduleEntry { workflow: workflow.clone(), runs: 3, status };
+        assert_eq!(runs_to_keep(Some(&entry(ScheduleStatus::Active)), &workflow), 3);
+        assert_eq!(runs_to_keep(Some(&entry(ScheduleStatus::Completed)), &workflow), 0);
+        assert_eq!(runs_to_keep(Some(&entry(ScheduleStatus::Active)), &cron_workflow("0 8 * * *", None, None, None, Some(5))), 0);
+        assert_eq!(runs_to_keep(None, &workflow), 0);
     }
 }

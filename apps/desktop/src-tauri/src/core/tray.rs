@@ -5,9 +5,9 @@ use tauri::{
 };
 
 pub fn setup_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
-    let show_i = MenuItem::with_id(app, "show", "Show Flux", true, None::<&str>)?;
-    let hide_i = MenuItem::with_id(app, "hide", "Hide Flux", true, None::<&str>)?;
-    let quit_i = MenuItem::with_id(app, "quit", "Quit Flux", true, None::<&str>)?;
+    let show_i = MenuItem::with_id(app, "show", "Mostrar Flux", true, None::<&str>)?;
+    let hide_i = MenuItem::with_id(app, "hide", "Ocultar Flux", true, None::<&str>)?;
+    let quit_i = MenuItem::with_id(app, "quit", "Salir de Flux", true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
 
     let menu = Menu::with_items(app, &[&show_i, &hide_i, &separator, &quit_i])?;
