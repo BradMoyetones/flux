@@ -4,7 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
-  # release.yml reutiliza estas comprobaciones antes de publicar.
+  # release.yml reuses these checks before publishing.
   workflow_call:
 
 concurrency:
@@ -34,7 +34,7 @@ jobs:
       - run: pnpm --filter @flux/desktop build:vite
 
   sidecar:
-    name: Sidecar de WhatsApp
+    name: WhatsApp sidecar
     runs-on: ubuntu-24.04
     defaults:
       run:

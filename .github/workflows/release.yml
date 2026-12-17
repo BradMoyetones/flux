@@ -1,8 +1,8 @@
 name: Release
 
-# 1. Comprobaciones  2. Borrador  3. Cada plataforma sube sus archivos al borrador
-# 4. El borrador se publica solo si TODAS las plataformas terminaron bien.
-# Lanzado a mano es un ensayo: deja el borrador con los instaladores, sin publicarlo.
+# 1. Checks  2. Draft  3. Each platform uploads its files to the draft
+# 4. The draft is published only if EVERY platform succeeded.
+# A manual run is a rehearsal: it leaves the draft with the installers, unpublished.
 on:
   push:
     tags:
@@ -17,7 +17,7 @@ jobs:
     uses: ./.github/workflows/ci.yml
 
   draft:
-    name: Crear borrador
+    name: Create draft
     needs: checks
     runs-on: ubuntu-24.04
     outputs:
@@ -33,7 +33,7 @@ jobs:
         run: |
           TAG="v$(node -p "require('./apps/desktop/package.json').version")"
           if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "$TAG" ]; then
-            echo "::error::El tag $GITHUB_REF_NAME no coincide con la versión $TAG de package.json"
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $TAG in package.json"
             exit 1
           fi
 
@@ -41,18 +41,18 @@ jobs:
             gh api --paginate "repos/$GH_REPO/releases" --jq ".[] | select(.tag_name == \"$TAG\") | \"\(.id) \(.draft)\"" | head -n 1
           }
 
-          # Al relanzar el workflow se reutiliza el borrador; una versión ya publicada no se toca.
+          # A rerun reuses the draft; a published release is never touched.
           RELEASE="$(find_release)"
           if [ -z "$RELEASE" ]; then
-            # latest.md empieza con un bloque YAML que usa la app, no la página de la release.
+            # latest.md starts with a YAML block for the app, not for the release page.
             awk 'NR==1 && /^---$/ {fm=1; next} fm && /^---$/ {fm=0; next} !fm' apps/desktop/releases/latest.md > notes.md
-            # Se usa el id que devuelve: la lista de releases tarda unos segundos en incluir el borrador.
+            # Use the returned id: the release list takes a few seconds to include the new draft.
             ID="$(gh api "repos/$GH_REPO/releases" -f tag_name="$TAG" -f target_commitish="$GITHUB_SHA" \
               -f name="Flux $TAG" -F draft=true -F body=@notes.md --jq .id)"
             RELEASE="$ID true"
           fi
           if [ "${RELEASE#* }" != true ]; then
-            echo "::error::No hay un borrador de $TAG (¿ya está publicada?)"
+            echo "::error::There is no draft for $TAG (is it already published?)"
             exit 1
           fi
 
@@ -123,7 +123,7 @@ jobs:
           args: --target ${{ matrix.target }}
 
   publish:
-    name: Publicar
+    name: Publish
     needs: [draft, build]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-24.04
