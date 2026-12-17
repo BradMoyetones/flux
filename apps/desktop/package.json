@@ -5,7 +5,7 @@
     "type": "module",
     "scripts": {
         "dev": "tauri dev",
-        "icon": "tauri icon app-icon.svg",
+        "icon": "tauri icon public/app-icon.svg -o node_modules/.icons && cd node_modules/.icons && cp 32x32.png 128x128.png 128x128@2x.png icon.icns icon.ico ../../src-tauri/icons/",
         "dev:vite": "vite",
         "build:vite": "tsc && vite build",
         "build": "tauri build",
