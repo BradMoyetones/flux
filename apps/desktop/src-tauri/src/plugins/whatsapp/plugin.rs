@@ -5,8 +5,7 @@ use serde_json::{json, Value};
 use tauri::AppHandle;
 
 use super::config::{WhatsAppAction, WhatsAppNodeConfig, DEFAULT_ACCOUNT};
-use crate::engine::context::ExecutionContext;
-use crate::engine::registry::NodePlugin;
+use crate::engine::registry::{Call, Failure, NodePlugin, Output};
 use crate::engine::spec::{Field, NodeSpec, MESSAGING};
 use crate::models::workflow::Workflow;
 use crate::services::whatsapp_manager::WhatsAppManager;
@@ -57,6 +56,7 @@ pub fn spec() -> NodeSpec {
                 .placeholder("/ruta/al/archivo.pdf"),
             Field::text("mediaCaption", "Texto que acompaña al archivo").when("action", ["send_media"]),
         ],
+        ..Default::default()
     }
 }
 
@@ -79,9 +79,9 @@ impl NodePlugin for WhatsAppPlugin {
         spec()
     }
 
-    async fn execute(&self, _ctx: &ExecutionContext, config: &Value) -> Result<Value, String> {
+    async fn execute(&self, Call { config, .. }: Call<'_>) -> Result<Output, Failure> {
         let cfg: WhatsAppNodeConfig = serde_json::from_value(config.clone())
-            .map_err(|e| format!("La configuración del nodo de WhatsApp no es válida: {e}"))?;
+            .map_err(|e| Failure::permanent(format!("La configuración del nodo de WhatsApp no es válida: {e}")))?;
 
         // Solo llega uno de los dos: el otro no se aplica.
         let to = if cfg.group_id.is_empty() { &cfg.phone_number } else { &cfg.group_id };
@@ -100,9 +100,9 @@ impl NodePlugin for WhatsAppPlugin {
 
         if matches!(cfg.action, WhatsAppAction::CheckSession) {
             let info = self.wa.list().into_iter().find(|a| a.id == account);
-            return Ok(json!({ "connected": true, "phone": info.and_then(|a| a.phone) }));
+            return Ok(json!({ "connected": true, "phone": info.and_then(|a| a.phone) }).into());
         }
-        self.wa.call(&self.app, account, method, params).await.map_err(|e| e.to_string())
+        Ok(self.wa.call(&self.app, account, method, params).await.map_err(|e| e.to_string())?.into())
     }
 }
 

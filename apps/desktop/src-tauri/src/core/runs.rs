@@ -6,13 +6,14 @@
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::engine::context::Variables;
-use crate::engine::run::{execute, RunEvent, Sink};
+use crate::engine::context::ExecutionContext;
+use crate::engine::run::{execute, execute_one, NodeReport, RunEvent, Sink};
 use crate::errors::AppError;
 use crate::models::runtime::{NodeExecutionEvent, NodeStatus, WorkflowExecutionEvent};
 use crate::models::workflow::Workflow;
 use crate::services::{notifications, variables};
 use crate::state::{ActiveRun, AppState};
+use crate::storage::db::Db;
 use crate::storage::file_scanner::touch_workflow_metadata;
 
 fn app_state(app: &AppHandle) -> Result<tauri::State<'_, Arc<AppState>>, AppError> {
@@ -31,11 +32,25 @@ pub fn is_running(app: &AppHandle, workflow_id: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// Retención del historial.
+const KEEP_DAYS: i64 = 30;
+const KEEP_PER_WORKFLOW: u32 = 200;
+
+pub fn prune_history(db: &Db) -> Result<usize, AppError> {
+    db.prune_runs(KEEP_DAYS, KEEP_PER_WORKFLOW)
+}
+
+fn emit_node(app: &AppHandle, workflow_id: &str, node_id: String, status: NodeStatus, report: NodeReport) {
+    let NodeReport { input, output, error } = report;
+    let event = NodeExecutionEvent { workflow_id: workflow_id.to_string(), node_id, status, input, output, error };
+    let _ = app.emit("workflow://node-status", event);
+}
+
 /// Lleva lo que cuenta el motor al historial, a la interfaz y a las notificaciones.
 fn report(app: &AppHandle, state: Arc<AppState>, workflow: &Workflow, run_id: String, trigger: String) -> Sink {
     let app = app.clone();
     let (id, name, path) = (workflow.id.clone(), workflow.name.clone(), workflow.path.clone());
-    let node_ids: Vec<String> = workflow.nodes.iter().map(|n| n.id.clone()).collect();
+    let nodes: Vec<_> = workflow.nodes.iter().map(|n| (n.id.clone(), n.label.clone())).collect();
 
     Arc::new(move |event| {
         let status_changed = |status| {
@@ -43,25 +58,24 @@ fn report(app: &AppHandle, state: Arc<AppState>, workflow: &Workflow, run_id: St
         };
         let saved = match event {
             RunEvent::Started => {
-                let saved = state.db.run_started(&run_id, &id, &name, path.as_deref(), &trigger, &node_ids);
+                let saved = state.db.run_started(&run_id, &id, &name, path.as_deref(), &trigger, &nodes);
                 status_changed(NodeStatus::Running);
                 saved
             }
-            RunEvent::Node { node_id, status, result, error } => {
-                let saved = state.db.node_status(&run_id, &node_id, status.as_str(), error.as_deref());
-                let event = NodeExecutionEvent { workflow_id: id.clone(), node_id, status, result, error };
-                let _ = app.emit("workflow://node-status", event);
+            RunEvent::Node { node_id, status, report } => {
+                let saved = state.db.node_status(&run_id, &node_id, status.as_str(), &report);
+                emit_node(&app, &id, node_id, status, report);
                 saved
             }
             RunEvent::Finished { status, error } => {
-                let saved = state.db.run_finished(&run_id, status.as_str(), error.as_deref());
+                let saved = state.db.run_finished(&run_id, status.as_str(), error.as_deref()).and_then(|()| prune_history(&state.db));
                 let _ = match &status {
                     NodeStatus::Success => notifications::notify_flow_success(&app, &name),
                     NodeStatus::Error => notifications::notify_flow_error(&app, &name, error.as_deref().unwrap_or_default()),
                     _ => Ok(()),
                 };
                 status_changed(status);
-                saved
+                saved.map(|_| ())
             }
         };
         if let Err(e) = saved {
@@ -79,6 +93,62 @@ async fn count_execution(app: &AppHandle, workflow: &Workflow) {
     if let Ok(Some((path, metadata))) = updated.await {
         let _ = app.emit("workflow://metadata-updated", serde_json::json!({ "path": path, "metadata": metadata }));
     }
+}
+
+fn new_context(state: &Arc<AppState>, workflow: &Workflow) -> Arc<ExecutionContext> {
+    let (variables_of, history, workflow_id) = (Arc::clone(state), Arc::clone(state), workflow.id.clone());
+    Arc::new(ExecutionContext::new(
+        Arc::new(move |key| variables::lookup(&variables_of, key)),
+        Arc::new(move |node_id| {
+            history.db.last_output(&workflow_id, node_id).unwrap_or_else(|e| {
+                tracing::warn!("Historial: no se pudo leer el resultado anterior: {e}");
+                None
+            })
+        }),
+    ))
+}
+
+/// Guarda los resultados y las cookies de la última ejecución, para probar nodos con ellos.
+fn remember(state: &AppState, workflow: &Workflow, ctx: &Arc<ExecutionContext>) {
+    state.last_contexts.lock().unwrap_or_else(|e| e.into_inner()).insert(workflow.id.clone(), Arc::clone(ctx));
+}
+
+/// Ejecuta un solo nodo con los datos que dejaron los anteriores. No queda en el historial ni
+/// cuenta como ejecución. El resultado llega a la interfaz como el de cualquier nodo.
+pub async fn test_node(app: &AppHandle, workflow: Workflow, node_id: &str) -> Result<(), AppError> {
+    let state = app_state(app)?;
+    let node = workflow
+        .nodes
+        .iter()
+        .find(|n| n.id == node_id)
+        .cloned()
+        .ok_or_else(|| AppError::Internal("El nodo no está en el flujo".into()))?;
+    let known = state.last_contexts.lock().unwrap_or_else(|e| e.into_inner()).get(&workflow.id).cloned();
+    let ctx = known.unwrap_or_else(|| new_context(&state, &workflow));
+    remember(&state, &workflow, &ctx);
+
+    let (registry, handle, id) = (Arc::clone(&state.registry), app.clone(), workflow.id.clone());
+    let sink: Sink = Arc::new(move |event| {
+        if let RunEvent::Node { node_id, status, report } = event {
+            emit_node(&handle, &id, node_id, status, report);
+        }
+    });
+    let key = node.id.clone();
+    let task = tauri::async_runtime::spawn(async move { execute_one(&workflow, &node, registry, ctx, sink).await });
+    // Se guarda para poder detenerla. Una prueba nueva del mismo nodo sustituye a la anterior.
+    let before = state.tests.lock().unwrap_or_else(|e| e.into_inner()).insert(key.clone(), task.inner().abort_handle());
+    if let Some(before) = before {
+        before.abort();
+    }
+    let _ = task.await;
+    Ok(())
+}
+
+pub fn stop_test(app: &AppHandle, node_id: &str) -> Result<(), AppError> {
+    if let Some(test) = app_state(app)?.tests.lock().unwrap_or_else(|e| e.into_inner()).remove(node_id) {
+        test.abort();
+    }
+    Ok(())
 }
 
 /// Lanza un workflow en segundo plano. Política de solapamiento: **skip** — si ya hay
@@ -100,12 +170,12 @@ pub fn start_run(app: &AppHandle, workflow: Workflow, trigger: &str) -> Result<(
     let app_task = app.clone();
     let run_id_task = run_id.clone();
     let sink = report(app, Arc::clone(&app_state), &workflow, run_id.clone(), trigger.to_string());
+    let ctx = new_context(&state, &workflow);
+    remember(&state, &workflow, &ctx);
     let handle = tauri::async_runtime::spawn(async move {
         let registry = Arc::clone(&app_state.registry);
-        let source = Arc::clone(&app_state);
-        let variables: Variables = Arc::new(move |key| variables::lookup(&source, key));
         // El motor ya informa del resultado por `sink`.
-        let _ = execute(&workflow, registry, variables, sink).await;
+        let _ = execute(&workflow, registry, ctx, sink).await;
         count_execution(&app_task, &workflow).await;
 
         let mut active = app_state.active_executions.lock().unwrap_or_else(|e| e.into_inner());

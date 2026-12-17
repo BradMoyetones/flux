@@ -129,8 +129,7 @@ pub fn run() {
                 Ok(_) => {}
                 Err(e) => tracing::warn!("No se pudo revisar el historial: {e}"),
             }
-            // Retención del historial: 30 días / 200 runs por flujo.
-            if let Err(e) = db.prune_runs(30, 200) {
+            if let Err(e) = crate::core::runs::prune_history(&db) {
                 tracing::warn!("No se pudo podar el historial: {e}");
             }
 
@@ -152,7 +151,9 @@ pub fn run() {
                 db,
                 scheduler: Arc::new(scheduler),
                 registry: Arc::new(crate::plugins::build_registry(app.handle(), &wa_manager)),
-                active_executions: std::sync::Mutex::new(std::collections::HashMap::new()),
+                active_executions: Default::default(),
+                last_contexts: Default::default(),
+                tests: Default::default(),
             });
             let scheduler_for_restore = Arc::clone(&app_state.scheduler);
             app.manage(app_state);

@@ -1,23 +1,33 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use petgraph::algo::toposort;
 use petgraph::graphmap::DiGraphMap;
-use petgraph::Direction::Incoming;
-use serde_json::Value;
+use serde::Deserialize;
+use serde_json::{json, Value};
 use tokio::sync::watch;
 use tokio::task::JoinSet;
 
-use super::context::{ExecutionContext, Variables};
-use super::interpolate::resolve_config;
-use super::registry::PluginRegistry;
+use super::context::ExecutionContext;
+use super::interpolate::resolve_fields;
+use super::registry::{Call, Failure, NodePlugin, Output, PluginRegistry};
+use super::spec::NodeSpec;
 use crate::models::runtime::NodeStatus;
 use crate::models::workflow::{Node, Workflow};
 
+/// Cómo va un nodo. `input` y `output` ya vienen sin secretos y recortados.
+#[derive(Default)]
+pub struct NodeReport {
+    pub input: Option<Value>,
+    pub output: Option<Value>,
+    pub error: Option<String>,
+}
+
 pub enum RunEvent {
     Started,
-    Node { node_id: String, status: NodeStatus, result: Option<Value>, error: Option<String> },
+    Node { node_id: String, status: NodeStatus, report: NodeReport },
     /// Siempre el último, también si la ejecución se cancela.
     Finished { status: NodeStatus, error: Option<String> },
 }
@@ -27,20 +37,39 @@ const LOG: &str = "flujo";
 
 pub type Sink = Arc<dyn Fn(RunEvent) + Send + Sync>;
 
-/// Si un nodo terminó bien; `None` mientras no ha terminado.
-type Done = watch::Receiver<Option<bool>>;
+#[derive(Clone, Copy, PartialEq)]
+enum Done {
+    /// Terminó, y sigue por esa salida. `None` si solo tiene una.
+    Passed(Option<&'static str>),
+    /// El flujo fue por otro camino.
+    NotTaken,
+    Failed,
+}
 
-/// Por qué no terminó bien un nodo.
-enum Stopped {
-    /// No se ejecutó porque falló uno anterior.
-    Skipped,
-    Failed(String),
+/// Cómo terminó un nodo; `None` mientras no ha terminado.
+type Waiting = watch::Receiver<Option<Done>>;
+
+/// Una conexión que llega a un nodo, con la salida del anterior de la que parte.
+struct Incoming {
+    from: Waiting,
+    port: Option<String>,
+}
+
+/// Ajustes comunes de un nodo (`spec::settings_for`).
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Settings {
+    retries: u32,
+    #[serde(default)]
+    retry_delay_ms: u64,
+    #[serde(default)]
+    on_error: String,
 }
 
 struct Run {
     /// Nombre del flujo, para los mensajes.
     name: String,
-    ctx: ExecutionContext,
+    ctx: Arc<ExecutionContext>,
     registry: Arc<PluginRegistry>,
     emit: Sink,
     statuses: Mutex<HashMap<String, NodeStatus>>,
@@ -48,9 +77,27 @@ struct Run {
 }
 
 impl Run {
-    fn node(&self, node_id: &str, status: NodeStatus, result: Option<Value>, error: Option<String>) {
+    fn new<'a>(
+        workflow: &Workflow,
+        node_ids: impl Iterator<Item = &'a str>,
+        registry: Arc<PluginRegistry>,
+        ctx: Arc<ExecutionContext>,
+        emit: Sink,
+    ) -> Self {
+        ctx.name_nodes(workflow);
+        Self {
+            name: workflow.name.clone(),
+            ctx,
+            registry,
+            emit,
+            statuses: Mutex::new(node_ids.map(|id| (id.to_string(), NodeStatus::Pending)).collect()),
+            finished: AtomicBool::new(false),
+        }
+    }
+
+    fn node(&self, node_id: &str, status: NodeStatus, report: NodeReport) {
         self.statuses.lock().unwrap_or_else(|e| e.into_inner()).insert(node_id.to_string(), status.clone());
-        (self.emit)(RunEvent::Node { node_id: node_id.to_string(), status, result, error });
+        (self.emit)(RunEvent::Node { node_id: node_id.to_string(), status, report });
     }
 
     /// Cierra los nodos que no llegaron a terminar.
@@ -64,7 +111,7 @@ impl Run {
                 .collect()
         };
         for id in open {
-            self.node(&id, status.clone(), None, error.map(String::from));
+            self.node(&id, status.clone(), NodeReport { error: error.map(String::from), ..Default::default() });
         }
     }
 
@@ -73,45 +120,103 @@ impl Run {
         (self.emit)(RunEvent::Finished { status, error });
     }
 
-    async fn run_node(&self, node: &Node, parents: Vec<Done>) -> Result<(), Stopped> {
-        for mut parent in parents {
+    /// Espera a los nodos anteriores. Se ejecuta si el flujo llega por alguna de las
+    /// conexiones, así dos caminos se pueden volver a juntar. Si alguno falló, no.
+    async fn wait_turn(&self, node: &Node, incoming: Vec<Incoming>) -> Result<(), Done> {
+        let mut reached = incoming.is_empty();
+        for mut edge in incoming {
             // Un `Err` es que el nodo anterior desapareció sin avisar (panic).
-            if !parent.wait_for(Option::is_some).await.is_ok_and(|done| *done == Some(true)) {
-                tracing::warn!(target: LOG, "{} · «{}» omitido: falló un nodo anterior", self.name, node.label);
-                self.node(&node.id, NodeStatus::Skipped, None, Some("Omitido: un nodo previo falló".into()));
-                return Err(Stopped::Skipped);
+            let done = edge.from.wait_for(Option::is_some).await.map_or(Done::Failed, |done| done.unwrap_or(Done::Failed));
+            match done {
+                Done::Failed => {
+                    tracing::warn!(target: LOG, "{} · «{}» omitido: falló un nodo anterior", self.name, node.label);
+                    let error = Some("Omitido: un nodo previo falló".into());
+                    self.node(&node.id, NodeStatus::Skipped, NodeReport { error, ..Default::default() });
+                    return Err(Done::Failed);
+                }
+                Done::Passed(None) => reached = true,
+                Done::Passed(port) => reached |= edge.port.as_deref() == port,
+                Done::NotTaken => {}
             }
         }
+        if reached {
+            return Ok(());
+        }
+        self.node(&node.id, NodeStatus::Skipped, NodeReport::default());
+        Err(Done::NotTaken)
+    }
 
+    /// El `Err` es por qué falla el flujo.
+    async fn run_node(&self, node: &Node) -> Result<Done, String> {
         tracing::info!(target: LOG, "{} · «{}» en marcha ({})", self.name, node.label, node.node_type);
-        self.node(&node.id, NodeStatus::Running, None, None);
-
-        match self.execute_node(node).await {
-            Ok(result) => {
-                self.ctx.set_result(&node.id, result.clone());
-                if !node.name.is_empty() {
-                    self.ctx.set_result(&node.name, result.clone());
-                }
-                tracing::info!(target: LOG, "{} · «{}» completado", self.name, node.label);
-                self.node(&node.id, NodeStatus::Success, Some(result), None);
-                Ok(())
+        let (tolerant, result) = match self.prepare(node) {
+            Ok((spec, plugin, settings)) => {
+                let result = match resolve_fields(&spec.fields, &node.config, &self.ctx) {
+                    Ok(config) => {
+                        let input = Some(self.ctx.for_display(&config));
+                        self.node(&node.id, NodeStatus::Running, NodeReport { input, ..Default::default() });
+                        self.attempt(node, plugin, &config, &settings).await
+                    }
+                    Err(error) => Err(Failure::permanent(error)),
+                };
+                (settings.on_error == "continue", result)
             }
-            Err(error) => {
-                let error = self.ctx.redact(&error);
+            Err(error) => (false, Err(Failure::permanent(error))),
+        };
+
+        match result {
+            Ok(Output { mut value, port, .. }) => {
+                let output = Some(self.ctx.for_display(&value));
+                if let (true, Some(value)) = (tolerant, value.as_object_mut()) {
+                    value.insert("error".into(), Value::Null);
+                }
+                self.ctx.set_result(&node.id, value);
+                tracing::info!(target: LOG, "{} · «{}» completado", self.name, node.label);
+                self.node(&node.id, NodeStatus::Success, NodeReport { output, ..Default::default() });
+                Ok(Done::Passed(port))
+            }
+            Err(failure) => {
+                let error = self.ctx.redact(&failure.message);
                 tracing::error!(target: LOG, "{} · «{}» falló: {error}", self.name, node.label);
-                self.node(&node.id, NodeStatus::Error, None, Some(error.clone()));
-                Err(Stopped::Failed(format!("Falló «{}»: {error}", node.label)))
+                let output = failure.output.as_ref().map(|o| self.ctx.for_display(o));
+                self.node(&node.id, NodeStatus::Error, NodeReport { output, error: Some(error.clone()), input: None });
+                if !tolerant {
+                    return Err(format!("Falló «{}»: {error}", node.label));
+                }
+                let mut value = failure.output.filter(Value::is_object).unwrap_or_else(|| json!({}));
+                value["error"] = json!(error);
+                self.ctx.set_result(&node.id, value);
+                Ok(Done::Passed(None))
             }
         }
     }
 
-    async fn execute_node(&self, node: &Node) -> Result<Value, String> {
+    fn prepare(&self, node: &Node) -> Result<(&NodeSpec, &dyn NodePlugin, Settings), String> {
         let (spec, plugin) = self
             .registry
             .get(&node.node_type)
             .ok_or_else(|| format!("Esta versión de Flux no tiene el nodo '{}'", node.node_type))?;
-        let config = resolve_config(spec, &node.config, &self.ctx)?;
-        plugin.execute(&self.ctx, &config).await
+        let settings = serde_json::from_value(resolve_fields(&spec.settings, &node.settings, &self.ctx)?)
+            .map_err(|e| format!("Los ajustes de «Si falla» no son válidos: {e}"))?;
+        Ok((spec, plugin, settings))
+    }
+
+    async fn attempt(&self, node: &Node, plugin: &dyn NodePlugin, config: &Value, settings: &Settings) -> Result<Output, Failure> {
+        let mut left = settings.retries;
+        loop {
+            let result = plugin.execute(Call { ctx: &self.ctx, node_id: &node.id, config }).await;
+            let repeat = match &result {
+                Ok(output) => output.provisional,
+                Err(failure) => !failure.permanent,
+            };
+            if !repeat || left == 0 {
+                return result;
+            }
+            let reason = result.err().map(|f| self.ctx.redact(&f.message)).unwrap_or_default();
+            tracing::warn!(target: LOG, "{} · «{}» se repite (quedan {left}) {reason}", self.name, node.label);
+            left -= 1;
+            tokio::time::sleep(Duration::from_millis(settings.retry_delay_ms)).await;
+        }
     }
 }
 
@@ -129,16 +234,9 @@ impl Drop for Run {
 
 /// Ejecuta el flujo: cada nodo empieza cuando terminan bien los que tiene delante, y las
 /// ramas independientes van en paralelo. Para cancelarlo basta con descartar el future.
-pub async fn execute(workflow: &Workflow, registry: Arc<PluginRegistry>, variables: Variables, emit: Sink) -> Result<(), String> {
+pub async fn execute(workflow: &Workflow, registry: Arc<PluginRegistry>, ctx: Arc<ExecutionContext>, emit: Sink) -> Result<(), String> {
     let nodes: HashMap<&str, &Node> = workflow.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
-    let run = Arc::new(Run {
-        name: workflow.name.clone(),
-        ctx: ExecutionContext::new(variables),
-        registry,
-        emit,
-        statuses: Mutex::new(nodes.keys().map(|id| (id.to_string(), NodeStatus::Pending)).collect()),
-        finished: AtomicBool::new(false),
-    });
+    let run = Arc::new(Run::new(workflow, nodes.keys().copied(), registry, ctx, emit));
     (run.emit)(RunEvent::Started);
     tracing::info!(target: LOG, "{} · empieza ({} nodos)", workflow.name, nodes.len());
 
@@ -157,16 +255,22 @@ pub async fn execute(workflow: &Workflow, registry: Arc<PluginRegistry>, variabl
     result
 }
 
+/// Ejecuta un solo nodo con lo que `ctx` recuerda de los anteriores. El resultado llega por
+/// `emit` y queda en `ctx` para probar el siguiente.
+pub async fn execute_one(workflow: &Workflow, node: &Node, registry: Arc<PluginRegistry>, ctx: Arc<ExecutionContext>, emit: Sink) {
+    let run = Run::new(workflow, std::iter::once(node.id.as_str()), registry, ctx, emit);
+    let error = run.run_node(node).await.err();
+    run.finish(if error.is_some() { NodeStatus::Error } else { NodeStatus::Success }, error);
+}
+
 async fn run_graph(run: &Arc<Run>, workflow: &Workflow, nodes: &HashMap<&str, &Node>) -> Result<(), String> {
+    // Una conexión con un nodo borrado no cuenta: esperarlo dejaría el flujo colgado.
+    let known = |id: &str| nodes.contains_key(id);
+    let edges: Vec<_> = workflow.edges.iter().filter(|e| known(&e.source) && known(&e.target)).collect();
+
     let mut graph = DiGraphMap::new();
-    for id in nodes.keys() {
-        graph.add_node(*id);
-    }
-    for edge in &workflow.edges {
-        // Una conexión con un nodo borrado no cuenta: esperarlo dejaría el flujo colgado.
-        if nodes.contains_key(edge.source.as_str()) && nodes.contains_key(edge.target.as_str()) {
-            graph.add_edge(edge.source.as_str(), edge.target.as_str(), ());
-        }
+    for edge in &edges {
+        graph.add_edge(edge.source.as_str(), edge.target.as_str(), ());
     }
     if let Err(cycle) = toposort(&graph, None) {
         run.close_open_nodes(NodeStatus::Skipped, None);
@@ -177,21 +281,28 @@ async fn run_graph(run: &Arc<Run>, workflow: &Workflow, nodes: &HashMap<&str, &N
     }
 
     let mut senders = HashMap::new();
-    let mut done: HashMap<&str, Done> = HashMap::new();
+    let mut waiting: HashMap<&str, Waiting> = HashMap::new();
     for id in nodes.keys() {
         let (tx, rx) = watch::channel(None);
         senders.insert(*id, tx);
-        done.insert(*id, rx);
+        waiting.insert(*id, rx);
     }
 
     let mut tasks = JoinSet::new();
     for (id, tx) in senders {
-        let parents = graph.neighbors_directed(id, Incoming).map(|parent| done[parent].clone()).collect();
+        let incoming = edges
+            .iter()
+            .filter(|e| e.target == id)
+            .map(|e| Incoming { from: waiting[e.source.as_str()].clone(), port: e.source_handle.clone() })
+            .collect();
         let node = nodes[id].clone();
         let run = Arc::clone(run);
         tasks.spawn(async move {
-            let result = run.run_node(&node, parents).await;
-            let _ = tx.send(Some(result.is_ok()));
+            let result = match run.wait_turn(&node, incoming).await {
+                Ok(()) => run.run_node(&node).await,
+                Err(skipped) => Ok(skipped),
+            };
+            let _ = tx.send(Some(*result.as_ref().unwrap_or(&Done::Failed)));
             result
         });
     }
@@ -199,8 +310,8 @@ async fn run_graph(run: &Arc<Run>, workflow: &Workflow, nodes: &HashMap<&str, &N
     let mut first_error = None;
     while let Some(task) = tasks.join_next().await {
         match task {
-            Ok(Ok(()) | Err(Stopped::Skipped)) => {}
-            Ok(Err(Stopped::Failed(error))) => {
+            Ok(Ok(_)) => {}
+            Ok(Err(error)) => {
                 first_error.get_or_insert(error);
             }
             Err(e) => {
@@ -215,32 +326,53 @@ async fn run_graph(run: &Arc<Run>, workflow: &Workflow, nodes: &HashMap<&str, &N
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
-    use serde_json::json;
+    use std::sync::atomic::AtomicU32;
 
     use super::*;
-    use crate::engine::registry::NodePlugin;
-    use crate::engine::spec::{Field, NodeSpec, NETWORK};
+    use crate::engine::spec::{Field, Port};
 
     /// Nodo de prueba: devuelve su texto, falla, se queda esperando o revienta.
-    struct Probe;
+    #[derive(Default)]
+    struct Probe {
+        attempts: AtomicU32,
+    }
+
+    /// Nodo de prueba que sigue por la salida que dice su texto.
+    struct Fork;
+
+    #[async_trait::async_trait]
+    impl NodePlugin for Fork {
+        fn spec(&self) -> NodeSpec {
+            NodeSpec {
+                node_type: "desvio",
+                fields: vec![Field::text("texto", "Texto")],
+                outputs: &[Port { id: "si", label: "Sí" }, Port { id: "no", label: "No" }],
+                ..Default::default()
+            }
+        }
+
+        async fn execute(&self, call: Call<'_>) -> Result<Output, Failure> {
+            let port = if call.config["texto"] == "si" { "si" } else { "no" };
+            Ok(Output { port: Some(port), ..json!({}).into() })
+        }
+    }
 
     #[async_trait::async_trait]
     impl NodePlugin for Probe {
         fn spec(&self) -> NodeSpec {
-            NodeSpec {
-                node_type: "prueba", label: "", description: "", icon: "", color: "", category: NETWORK, summary: &[],
-                fields: vec![Field::text("texto", "Texto")],
-            }
+            NodeSpec { node_type: "prueba", fields: vec![Field::text("texto", "Texto")], ..Default::default() }
         }
 
-        async fn execute(&self, _ctx: &ExecutionContext, config: &Value) -> Result<Value, String> {
-            match config["texto"].as_str().unwrap() {
-                "falla" => Err("no se pudo".into()),
+        async fn execute(&self, call: Call<'_>) -> Result<Output, Failure> {
+            let attempt = self.attempts.fetch_add(1, Ordering::SeqCst) + 1;
+            match call.config["texto"].as_str().unwrap() {
+                "falla" => Err("no se pudo".to_string().into()),
+                "imposible" => Err(Failure { output: Some(json!({ "estado": 404 })), ..Failure::permanent("no existe") }),
+                "a la tercera" if attempt < 3 => Err("todavía no".to_string().into()),
+                "flojo" => Ok(Output { provisional: true, ..json!({ "intento": attempt }).into() }),
                 "espera" => std::future::pending().await,
                 "revienta" => panic!("prueba"),
-                text => Ok(json!({ "texto": text })),
+                text => Ok(json!({ "texto": text }).into()),
             }
         }
     }
@@ -257,6 +389,7 @@ mod tests {
 
     #[derive(Default)]
     struct Log {
+        /// Estado y resultado (o error) de cada nodo.
         nodes: HashMap<String, (NodeStatus, Option<Value>)>,
         finished: Vec<(NodeStatus, Option<String>)>,
     }
@@ -267,9 +400,9 @@ mod tests {
         (log, Arc::new(move |event| {
             let mut log = sink.lock().unwrap();
             match event {
-                RunEvent::Node { node_id, status, result, .. } => {
+                RunEvent::Node { node_id, status, report } => {
                     assert!(log.finished.is_empty(), "un nodo cambió después de terminar");
-                    log.nodes.insert(node_id, (status, result));
+                    log.nodes.insert(node_id, (status, report.output));
                 }
                 RunEvent::Finished { status, error } => log.finished.push((status, error)),
                 RunEvent::Started => {}
@@ -279,18 +412,19 @@ mod tests {
 
     fn registry() -> Arc<PluginRegistry> {
         let mut registry = PluginRegistry::default();
-        registry.register(Probe);
+        registry.register(Probe::default());
+        registry.register(Fork);
         Arc::new(registry)
     }
 
-    fn no_variables() -> Variables {
-        Arc::new(|key| Err(format!("La variable '{key}' no existe")))
+    fn ctx() -> Arc<ExecutionContext> {
+        Arc::new(ExecutionContext::new(Arc::new(|key| Err(format!("La variable '{key}' no existe"))), Arc::new(|_| None)))
     }
 
     /// Ejecuta el flujo entero. Ninguno de estos casos puede quedarse colgado.
     async fn run(workflow: Workflow) -> Log {
         let (log, sink) = recorder();
-        let result = tokio::time::timeout(Duration::from_secs(5), execute(&workflow, registry(), no_variables(), sink))
+        let result = tokio::time::timeout(Duration::from_secs(5), execute(&workflow, registry(), ctx(), sink))
             .await
             .expect("la ejecución se quedó colgada");
         let log = std::mem::take(&mut *log.lock().unwrap());
@@ -342,6 +476,87 @@ mod tests {
         assert_eq!(log.nodes["b"].0, NodeStatus::Skipped);
     }
 
+    /// `a` → desvío → `si` por una salida y `no` por la otra; los dos caminos llegan a `fin`.
+    fn forked(choice: &str, yes: &str) -> Workflow {
+        let mut workflow = flow(
+            &[("d", choice), ("si", yes), ("no", "x"), ("fin", "x")],
+            &[("d", "si"), ("d", "no"), ("si", "fin"), ("no", "fin")],
+        );
+        workflow.nodes[0].node_type = "desvio".into();
+        workflow.edges[0].source_handle = Some("si".into());
+        workflow.edges[1].source_handle = Some("no".into());
+        workflow
+    }
+
+    #[tokio::test]
+    async fn only_the_chosen_path_runs_and_both_can_join_again() {
+        let log = run(forked("si", "x")).await;
+        assert_eq!(log.finished[0].0, NodeStatus::Success);
+        assert_eq!(log.nodes["si"].0, NodeStatus::Success);
+        assert_eq!(log.nodes["no"].0, NodeStatus::Skipped);
+        assert_eq!(log.nodes["fin"].0, NodeStatus::Success);
+
+        let log = run(forked("si", "falla")).await;
+        assert_eq!(log.nodes["fin"].0, NodeStatus::Skipped);
+        assert_eq!(log.finished[0].0, NodeStatus::Error);
+    }
+
+    #[tokio::test]
+    async fn a_path_not_taken_skips_everything_after_it() {
+        let mut workflow = forked("si", "x");
+        workflow.edges.retain(|e| e.id != "sifin");
+        let log = run(workflow).await;
+        assert_eq!(log.nodes["fin"].0, NodeStatus::Skipped);
+        assert_eq!(log.finished[0].0, NodeStatus::Success);
+    }
+
+    #[tokio::test]
+    async fn retries_until_it_works_or_gives_up() {
+        let with = |text: &str, retries: u32| {
+            let mut workflow = flow(&[("a", text)], &[]);
+            workflow.nodes[0].settings = json!({ "retries": retries, "retryDelayMs": 1 });
+            workflow
+        };
+        assert_eq!(run(with("a la tercera", 1)).await.finished[0].0, NodeStatus::Error);
+        assert_eq!(run(with("a la tercera", 2)).await.finished[0].0, NodeStatus::Success);
+        // Un resultado provisional vale cuando ya no quedan intentos.
+        assert_eq!(run(with("flojo", 2)).await.nodes["a"], (NodeStatus::Success, Some(json!({ "intento": 3 }))));
+    }
+
+    #[tokio::test]
+    async fn a_tolerated_failure_lets_the_flow_continue() {
+        let mut workflow = flow(&[("a", "imposible"), ("b", "{{a.estado}}: {{a.error}}"), ("c", "x"), ("d", "[{{c.error}}]")], &[("a", "b"), ("c", "d")]);
+        for node in &mut workflow.nodes {
+            node.settings = json!({ "onError": "continue", "retries": 5, "retryDelayMs": 60_000 });
+        }
+        let log = run(workflow).await;
+        assert_eq!(log.finished[0].0, NodeStatus::Success);
+        assert_eq!(log.nodes["a"], (NodeStatus::Error, Some(json!({ "estado": 404 }))));
+        assert_eq!(log.nodes["b"].1, Some(json!({ "texto": "404: no existe" })));
+        assert_eq!(log.nodes["d"].1, Some(json!({ "texto": "[]" })));
+    }
+
+    #[tokio::test]
+    async fn one_node_can_be_tested_with_what_the_others_left() {
+        let (ctx, mut workflow) = (ctx(), flow(&[("a", "uno"), ("b", "{{a.texto}} y {{a2.texto}}")], &[("a", "b")]));
+        let test = |workflow: Workflow, i: usize| {
+            let ctx = Arc::clone(&ctx);
+            async move {
+                let (log, sink) = recorder();
+                execute_one(&workflow, &workflow.nodes[i], registry(), ctx, sink).await;
+                let log = std::mem::take(&mut *log.lock().unwrap());
+                log.nodes
+            }
+        };
+        assert_eq!(test(workflow.clone(), 1).await["b"].0, NodeStatus::Error);
+        let nodes = test(workflow.clone(), 0).await;
+        assert_eq!((nodes.len(), &nodes["a"].0), (1, &NodeStatus::Success));
+        // El nodo cambia de nombre entre una prueba y otra.
+        workflow.nodes[0].name = "a2".into();
+        workflow.nodes[1].config = json!({ "texto": "{{a2.texto}} y dos" });
+        assert_eq!(test(workflow, 1).await["b"].1, Some(json!({ "texto": "uno y dos" })));
+    }
+
     #[tokio::test]
     async fn an_unknown_node_or_expression_fails_that_node() {
         let mut workflow = flow(&[("a", "{{nadie.x}}"), ("b", "x")], &[]);
@@ -355,7 +570,7 @@ mod tests {
     async fn cancelling_closes_every_open_node() {
         let (log, sink) = recorder();
         let workflow = flow(&[("a", "x"), ("b", "espera"), ("c", "x")], &[("a", "b"), ("b", "c")]);
-        let task = tokio::spawn(async move { execute(&workflow, registry(), no_variables(), sink).await });
+        let task = tokio::spawn(async move { execute(&workflow, registry(), ctx(), sink).await });
 
         let wait = |ready: fn(&Log) -> bool| {
             let log = Arc::clone(&log);

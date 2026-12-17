@@ -7,10 +7,10 @@ use serde_json::{json, Map, Value};
 use crate::errors::AppError;
 
 /// Versión del formato `.flux` que escribe esta app. Un archivo sin versión es la 0.
-pub const SCHEMA_VERSION: u64 = 1;
+pub const SCHEMA_VERSION: u64 = 2;
 
 /// `MIGRATIONS[n]` lleva un archivo de la versión `n` a la `n + 1`.
-const MIGRATIONS: [fn(&mut Value); SCHEMA_VERSION as usize] = [v0_to_v1];
+const MIGRATIONS: [fn(&mut Value); SCHEMA_VERSION as usize] = [v0_to_v1, v1_to_v2];
 
 fn current_version() -> u64 {
     SCHEMA_VERSION
@@ -86,6 +86,9 @@ pub struct Node {
     pub label: String,
     #[serde(default)]
     pub config: Value,
+    /// Reintentos y qué hacer si falla (`spec::settings_for`).
+    #[serde(default, skip_serializing_if = "Value::is_null")]
+    pub settings: Value,
     pub position: Option<XYPosition>,
 }
 
@@ -115,6 +118,41 @@ fn v0_to_v1(file: &mut Value) {
                 node.insert("name".into(), json!(format!("node_{}", i + 1)));
             }
         }
+    }
+}
+
+/// v2: en el nodo HTTP las listas conservan el orden y los repetidos, el cuerpo se elige
+/// por tipo y los reintentos pasan a los ajustes comunes. Los nodos que ya existían siguen
+/// dando por buena una respuesta 4xx o 5xx; los nuevos no.
+fn v1_to_v2(file: &mut Value) {
+    for node in file["nodes"].as_array_mut().into_iter().flatten().filter(|n| n["type"] == "http") {
+        let Some(config) = node["config"].as_object_mut() else { continue };
+
+        for key in ["headers", "queryParams", "bodyParams"] {
+            if let Some(Value::Object(pairs)) = config.get(key) {
+                let rows = pairs.iter().map(|(k, v)| json!({ "key": k, "value": v, "enabled": true })).collect();
+                config.insert(key.into(), Value::Array(rows));
+            }
+        }
+
+        let has_body = config.get("body").and_then(Value::as_str).is_some_and(|b| !b.is_empty());
+        let body_type = match config.get("contentType").and_then(Value::as_str) {
+            _ if config.get("method") == Some(&json!("DELETE")) => "none",
+            None | Some("application/json") => "json",
+            Some("application/x-www-form-urlencoded") => "form",
+            Some("multipart/form-data") if !has_body => "multipart",
+            Some(_) => "text",
+        };
+        if body_type != "text" {
+            config.remove("contentType");
+        }
+        config.insert("bodyType".into(), json!(body_type));
+        config.entry("persistCookies").or_insert(json!(false));
+        config.insert("failOnStatus".into(), json!(false));
+
+        let retries = config.remove("retryCount").unwrap_or(json!(0));
+        let delay = config.remove("retryDelayMs").unwrap_or(json!(1000));
+        node["settings"] = json!({ "retries": retries, "retryDelayMs": delay });
     }
 }
 
@@ -259,6 +297,30 @@ mod tests {
         assert_eq!(flow.nodes[1].name, "aviso");
         assert_eq!(flow.edges[0].source_handle.as_deref(), Some("true"));
         assert!(matches!(flow.trigger, Trigger::Cron { .. }));
+    }
+
+    #[test]
+    fn http_nodes_from_before_v2_keep_behaving_the_same() {
+        let mut file = old_file();
+        file["nodes"] = json!([
+            { "id": "a", "type": "http", "label": "Login", "config": {
+                "method": "POST", "contentType": "application/x-www-form-urlencoded", "bodyParams": { "user": "ana" },
+                "persistCookies": true, "retryCount": 2, "retryDelayMs": 500 } },
+            { "id": "b", "type": "http", "label": "Aviso", "config": { "method": "POST", "contentType": "text/xml", "body": "<a/>" } },
+            { "id": "c", "type": "whatsapp", "label": "WA", "config": { "message": "hola" } },
+        ]);
+        file["edges"] = json!([]);
+        let (flow, problems) = Workflow::from_saved(file).unwrap();
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(flow.nodes[0].config, json!({
+            "method": "POST", "bodyType": "form", "bodyParams": [{ "key": "user", "value": "ana", "enabled": true }],
+            "persistCookies": true, "failOnStatus": false,
+        }));
+        assert_eq!(flow.nodes[0].settings, json!({ "retries": 2, "retryDelayMs": 500 }));
+        assert_eq!(flow.nodes[1].config["bodyType"], "text");
+        assert_eq!(flow.nodes[1].config["contentType"], "text/xml");
+        assert_eq!(flow.nodes[1].config["persistCookies"], false);
+        assert_eq!(flow.nodes[2].config, json!({ "message": "hola" }));
     }
 
     #[test]

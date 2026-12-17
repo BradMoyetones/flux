@@ -5,16 +5,32 @@
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 
-#[derive(Serialize, Clone, Copy)]
+#[derive(Serialize, Clone, Copy, Default)]
 pub struct Category {
     pub label: &'static str,
     pub icon: &'static str,
 }
 
 pub const NETWORK: Category = Category { label: "Red y APIs", icon: "Globe" };
+pub const DATA: Category = Category { label: "Datos", icon: "Database" };
+pub const LOGIC: Category = Category { label: "Lógica", icon: "GitBranch" };
 pub const MESSAGING: Category = Category { label: "Mensajería", icon: "MessageSquare" };
 
-#[derive(Serialize, Clone)]
+/// Una de las salidas de un nodo que elige por dónde sigue el flujo.
+#[derive(Serialize, Clone, Copy)]
+pub struct Port {
+    pub id: &'static str,
+    pub label: &'static str,
+}
+
+/// El nodo se puede rellenar a partir de un texto pegado (`NodePlugin::import`).
+#[derive(Serialize, Clone, Copy)]
+pub struct Import {
+    pub label: &'static str,
+    pub placeholder: &'static str,
+}
+
+#[derive(Serialize, Clone, Default)]
 pub struct NodeSpec {
     #[serde(rename = "type")]
     pub node_type: &'static str,
@@ -27,6 +43,11 @@ pub struct NodeSpec {
     /// Campos que se muestran en la tarjeta del nodo.
     pub summary: &'static [&'static str],
     pub fields: Vec<Field>,
+    /// Vacío si el nodo tiene una sola salida.
+    pub outputs: &'static [Port],
+    pub import: Option<Import>,
+    /// Ajustes comunes a todos los nodos. Los pone el registro (`settings_for`).
+    pub settings: Vec<Field>,
 }
 
 #[derive(Serialize, Clone)]
@@ -49,13 +70,17 @@ pub struct Field {
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum FieldKind {
     Text { multiline: bool },
+    /// Su valor se tapa en el historial y en los mensajes.
+    Secret,
     /// Texto JSON: los valores insertados entre comillas se escapan.
     Json,
     Number { min: i64 },
     Toggle,
     /// `retired`: opciones que ya no se ofrecen, pero siguen valiendo en los flujos que las usan.
     Select { options: Vec<Choice>, retired: Vec<Choice> },
-    KeyValue,
+    /// Lista ordenada de `{ key, value, enabled }`. Con `files`, `file: true` indica que el
+    /// valor es la ruta de un archivo.
+    KeyValue { files: bool },
     /// Texto que se edita con un componente propio de la interfaz.
     Custom { component: &'static str },
     /// Dato que acompaña a otro campo y no se edita.
@@ -103,6 +128,10 @@ impl Field {
         Self::new(key, label, FieldKind::Text { multiline: true }, "")
     }
 
+    pub fn secret(key: &'static str, label: &'static str) -> Self {
+        Self::new(key, label, FieldKind::Secret, "")
+    }
+
     pub fn json(key: &'static str, label: &'static str) -> Self {
         Self::new(key, label, FieldKind::Json, "")
     }
@@ -121,7 +150,11 @@ impl Field {
     }
 
     pub fn key_value(key: &'static str, label: &'static str) -> Self {
-        Self::new(key, label, FieldKind::KeyValue, json!({}))
+        Self::new(key, label, FieldKind::KeyValue { files: false }, json!([]))
+    }
+
+    pub fn key_value_or_file(key: &'static str, label: &'static str) -> Self {
+        Self::new(key, label, FieldKind::KeyValue { files: true }, json!([]))
     }
 
     pub fn custom(key: &'static str, label: &'static str, component: &'static str, default: &'static str) -> Self {
@@ -173,22 +206,37 @@ impl Field {
     }
 }
 
+/// Valor de un campo tal como está guardado, o el inicial si falta.
+fn value<'a>(fields: &'a [Field], key: &str, config: &'a Map<String, Value>) -> &'a Value {
+    config
+        .get(key)
+        .filter(|v| !v.is_null())
+        .unwrap_or_else(|| fields.iter().find(|f| f.key == key).map_or(&Value::Null, |f| &f.default))
+}
+
+/// Campos que existen con esta configuración. Dos campos pueden compartir clave si sus
+/// condiciones se excluyen.
+pub fn active_fields<'a>(fields: &'a [Field], config: &'a Map<String, Value>) -> impl Iterator<Item = &'a Field> {
+    fields.iter().filter(move |f| f.when.iter().all(|c| c.values.contains(value(fields, c.key, config)) != c.negate))
+}
+
+/// Lo que se puede ajustar en cualquier nodo.
+pub fn settings_for(spec: &NodeSpec) -> Vec<Field> {
+    let mut fields = vec![
+        Field::number("retries", "Reintentos", 0).section("Si falla"),
+        Field::number("retryDelayMs", "Espera entre reintentos (ms)", 1_000).unless("retries", [0]),
+    ];
+    // Un nodo que elige el camino no puede elegir ninguno si falla.
+    if spec.outputs.is_empty() {
+        fields.push(
+            Field::select("onError", "Después", &[("stop", "Detener el flujo"), ("continue", "Continuar con el siguiente")])
+                .help("Al continuar, el motivo queda en {{nodo.error}}, vacío si no hubo fallo."),
+        );
+    }
+    fields
+}
+
 impl NodeSpec {
-    /// Valor de un campo tal como está guardado, o el inicial si falta.
-    fn value<'a>(&'a self, key: &str, config: &'a Map<String, Value>) -> &'a Value {
-        config.get(key).filter(|v| !v.is_null()).unwrap_or_else(|| {
-            self.fields.iter().find(|f| f.key == key).map_or(&Value::Null, |f| &f.default)
-        })
-    }
-
-    /// Campos que existen con esta configuración. Dos campos pueden compartir clave si
-    /// sus condiciones se excluyen.
-    pub fn active_fields<'a>(&'a self, config: &'a Map<String, Value>) -> impl Iterator<Item = &'a Field> {
-        self.fields
-            .iter()
-            .filter(move |f| f.when.iter().all(|c| c.values.contains(self.value(c.key, config)) != c.negate))
-    }
-
     /// Fallos de la propia descripción, para los tests de los nodos.
     #[cfg(test)]
     pub fn mistakes(&self) -> Vec<String> {

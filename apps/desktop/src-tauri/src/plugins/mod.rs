@@ -1,4 +1,8 @@
-pub mod http;
+mod assign;
+mod condition;
+mod extract;
+mod http;
+mod wait;
 pub mod whatsapp;
 
 use std::sync::Arc;
@@ -13,6 +17,10 @@ use crate::services::whatsapp_manager::WhatsAppManager;
 pub fn build_registry(app: &AppHandle, wa: &Arc<WhatsAppManager>) -> PluginRegistry {
     let mut registry = PluginRegistry::default();
     registry.register(http::plugin::HttpPlugin);
+    registry.register(extract::ExtractPlugin);
+    registry.register(assign::AssignPlugin);
+    registry.register(condition::ConditionPlugin);
+    registry.register(wait::WaitPlugin);
     registry.register(whatsapp::plugin::WhatsAppPlugin { app: app.clone(), wa: Arc::clone(wa) });
     registry
 }
@@ -22,29 +30,43 @@ mod tests {
     use serde_json::{json, Value};
 
     use super::*;
-    use crate::engine::{context::ExecutionContext, interpolate::resolve_config, spec::NodeSpec};
+    use crate::engine::context::ExecutionContext;
+    use crate::engine::interpolate::resolve_fields;
+    use crate::engine::registry::{Call, NodePlugin};
+    use crate::engine::spec::NodeSpec;
+
+    fn ctx() -> ExecutionContext {
+        ExecutionContext::new(Arc::new(|key| Err(key.into())), Arc::new(|_| None))
+    }
 
     fn resolve(spec: &NodeSpec, config: Value) -> Result<Value, String> {
-        resolve_config(spec, &config, &ExecutionContext::new(Arc::new(|key| Err(key.into()))))
+        resolve_fields(&spec.fields, &config, &ctx())
+    }
+
+    /// Ejecuta un nodo suelto con esta configuración.
+    pub async fn execute(plugin: &dyn NodePlugin, config: Value) -> Result<Value, String> {
+        let config = resolve(&plugin.spec(), config)?;
+        plugin.execute(Call { ctx: &ctx(), node_id: "n", config: &config }).await.map(|o| o.value).map_err(|f| f.message)
     }
 
     #[test]
     fn descriptions_only_mention_fields_that_exist() {
-        for spec in [http::plugin::spec(), whatsapp::plugin::spec()] {
+        let specs = [http::plugin::spec(), extract::spec(), assign::spec(), condition::spec(), wait::spec(), whatsapp::plugin::spec()];
+        for spec in specs {
             assert_eq!(spec.mistakes(), Vec::<String>::new());
         }
     }
 
-    #[test]
-    fn a_node_with_only_the_required_fields_is_complete() {
-        let http = resolve(&http::plugin::spec(), json!({ "url": "https://a.test" })).unwrap();
-        let http: http::config::HttpNodeConfig = serde_json::from_value(http).unwrap();
-        assert_eq!((http.timeout_ms, http.max_redirects, http.follow_redirects), (30_000, 10, true));
-        assert!(http.body.is_none(), "un GET no lleva cuerpo");
+    #[tokio::test]
+    async fn assigned_data_keeps_its_name_and_type() {
+        let values = json!([{ "key": "sede", "value": "Norte" }, { "key": "n", "value": 3 }, { "key": "no", "value": "x", "enabled": false }]);
+        assert_eq!(execute(&assign::AssignPlugin, json!({ "values": values })).await.unwrap(), json!({ "sede": "Norte", "n": 3 }));
+    }
 
-        let wa = resolve(&whatsapp::plugin::spec(), json!({ "phoneNumber": "+57", "message": "hola" })).unwrap();
-        let wa: whatsapp::config::WhatsAppNodeConfig = serde_json::from_value(wa).unwrap();
-        assert_eq!((wa.session_id.as_str(), wa.message.as_str()), ("default", "hola"));
+    #[tokio::test]
+    async fn waits_the_time_it_is_told() {
+        assert_eq!(execute(&wait::WaitPlugin, json!({ "amount": 0.0005, "unit": "minutes" })).await.unwrap(), json!({ "seconds": 0.03 }));
+        assert!(execute(&wait::WaitPlugin, json!({ "amount": -1 })).await.is_err());
     }
 
     #[test]
@@ -54,5 +76,9 @@ mod tests {
         assert_eq!(resolve(&whatsapp::plugin::spec(), group).unwrap_err(), "Falta «Grupo de destino»");
         // Comprobar la sesión no necesita destino ni mensaje.
         assert!(resolve(&whatsapp::plugin::spec(), json!({ "action": "check_session" })).is_ok());
+
+        let wa = resolve(&whatsapp::plugin::spec(), json!({ "phoneNumber": "+57", "message": "hola" })).unwrap();
+        let wa: whatsapp::config::WhatsAppNodeConfig = serde_json::from_value(wa).unwrap();
+        assert_eq!((wa.session_id.as_str(), wa.message.as_str()), ("default", "hola"));
     }
 }

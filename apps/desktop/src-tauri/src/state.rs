@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 
+use crate::engine::context::ExecutionContext;
 use crate::engine::registry::PluginRegistry;
 use crate::services::whatsapp_manager::WhatsAppManager;
 use crate::storage::config::ConfigService;
@@ -124,4 +125,8 @@ pub struct AppState {
     pub scheduler: Arc<crate::services::scheduler::SchedulerService>,
     pub registry: Arc<PluginRegistry>,
     pub active_executions: Mutex<HashMap<String, ActiveRun>>,
+    /// Resultados y cookies de la última ejecución de cada flujo, para probar un nodo suelto.
+    pub last_contexts: Mutex<HashMap<String, Arc<ExecutionContext>>>,
+    /// Pruebas de un nodo en curso, por id de nodo.
+    pub tests: Mutex<HashMap<String, tokio::task::AbortHandle>>,
 }

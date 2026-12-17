@@ -15,8 +15,10 @@ use std::sync::Mutex;
 use chrono::{Duration, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
+use serde_json::Value;
 use tauri::{AppHandle, Manager};
 
+use crate::engine::run::NodeReport;
 use crate::errors::AppError;
 use crate::storage::file_scanner::FluxEntry;
 
@@ -59,6 +61,12 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (run_id, node_id)
     );
     ",
+    // v2: qué recibió y qué devolvió cada nodo (JSON, sin secretos y recortado).
+    "
+    ALTER TABLE node_runs ADD COLUMN label  TEXT NOT NULL DEFAULT '';
+    ALTER TABLE node_runs ADD COLUMN input  TEXT;
+    ALTER TABLE node_runs ADD COLUMN output TEXT;
+    ",
 ];
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -81,10 +89,14 @@ pub struct RunRecord {
 #[serde(rename_all = "camelCase")]
 pub struct NodeRunRecord {
     pub node_id: String,
+    /// Como se llamaba el nodo entonces. Vacío en ejecuciones anteriores a guardarlo.
+    pub label: String,
     pub status: String,
     pub started_at: Option<String>,
     pub finished_at: Option<String>,
     pub error: Option<String>,
+    pub input: Option<Value>,
+    pub output: Option<Value>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -250,7 +262,7 @@ impl Db {
         workflow_name: &str,
         workflow_path: Option<&str>,
         trigger: &str,
-        node_ids: &[String],
+        nodes: &[(String, String)],
     ) -> Result<(), AppError> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
@@ -260,9 +272,9 @@ impl Db {
             params![run_id, workflow_id, workflow_name, workflow_path, trigger, now()],
         )?;
         {
-            let mut stmt = tx.prepare("INSERT INTO node_runs (run_id, node_id, status) VALUES (?1, ?2, 'pending')")?;
-            for id in node_ids {
-                stmt.execute(params![run_id, id])?;
+            let mut stmt = tx.prepare("INSERT INTO node_runs (run_id, node_id, label, status) VALUES (?1, ?2, ?3, 'pending')")?;
+            for (id, label) in nodes {
+                stmt.execute(params![run_id, id, label])?;
             }
         }
         tx.commit()?;
@@ -271,16 +283,18 @@ impl Db {
 
     /// Actualiza el estado de un nodo. `started_at` se fija al pasar a `running`;
     /// `finished_at` al pasar a un estado terminal.
-    pub fn node_status(&self, run_id: &str, node_id: &str, status: &str, error: Option<&str>) -> Result<(), AppError> {
+    pub fn node_status(&self, run_id: &str, node_id: &str, status: &str, report: &NodeReport) -> Result<(), AppError> {
         let terminal = matches!(status, "success" | "error" | "cancelled" | "skipped");
         self.conn().execute(
             "UPDATE node_runs SET
                 status      = ?3,
                 error       = ?4,
+                input       = COALESCE(?7, input),
+                output      = COALESCE(?8, output),
                 started_at  = CASE WHEN ?3 = 'running' THEN ?5 ELSE started_at END,
                 finished_at = CASE WHEN ?6 THEN ?5 ELSE finished_at END
              WHERE run_id = ?1 AND node_id = ?2",
-            params![run_id, node_id, status, error, now(), terminal],
+            params![run_id, node_id, status, report.error, now(), terminal, report.input, report.output],
         )?;
         Ok(())
     }
@@ -358,7 +372,7 @@ impl Db {
 
         let conn = self.conn();
         let mut stmt = conn.prepare(
-            "SELECT node_id, status, started_at, finished_at, error FROM node_runs WHERE run_id = ?1 ORDER BY rowid",
+            "SELECT node_id, status, started_at, finished_at, error, label, input, output FROM node_runs WHERE run_id = ?1 ORDER BY rowid",
         )?;
         let nodes = stmt
             .query_map([run_id], |r| {
@@ -368,10 +382,28 @@ impl Db {
                     started_at: r.get(2)?,
                     finished_at: r.get(3)?,
                     error: r.get(4)?,
+                    label: r.get(5)?,
+                    input: r.get(6)?,
+                    output: r.get(7)?,
                 })
             })?
             .collect::<Result<_, _>>()?;
         Ok(Some(RunDetail { run, nodes }))
+    }
+
+    /// Lo que devolvió un nodo la última vez que se ejecutó y el flujo terminó bien.
+    pub fn last_output(&self, workflow_id: &str, node_id: &str) -> Result<Option<Value>, AppError> {
+        Ok(self
+            .conn()
+            .query_row(
+                "SELECT n.output FROM runs r JOIN node_runs n ON n.run_id = r.id
+                 WHERE r.workflow_id = ?1 AND r.status = 'success' AND n.node_id = ?2 AND n.status = 'success'
+                 ORDER BY r.started_at DESC LIMIT 1",
+                [workflow_id, node_id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .flatten())
     }
 
     pub fn clear_runs(&self, workflow_id: Option<&str>) -> Result<usize, AppError> {
@@ -402,7 +434,13 @@ impl Db {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
+
+    fn node(id: &str) -> (String, String) {
+        (id.into(), format!("Nodo {id}"))
+    }
 
     fn entry(name: &str, ws: &str) -> FluxEntry {
         FluxEntry { name: name.into(), path: format!("{ws}/{name}.flux"), workspace: ws.into() }
@@ -446,11 +484,11 @@ mod tests {
     #[test]
     fn run_lifecycle() {
         let db = Db::open_in_memory().unwrap();
-        let nodes = vec!["n1".to_string(), "n2".to_string()];
+        let nodes = [node("n1"), node("n2")];
         db.run_started("r1", "wf", "Ventas", Some("/ws/v.flux"), "manual", &nodes).unwrap();
-        db.node_status("r1", "n1", "running", None).unwrap();
-        db.node_status("r1", "n1", "success", None).unwrap();
-        db.node_status("r1", "n2", "error", Some("boom")).unwrap();
+        db.node_status("r1", "n1", "running", &NodeReport { input: Some(json!({ "url": "x" })), ..Default::default() }).unwrap();
+        db.node_status("r1", "n1", "success", &NodeReport { output: Some(json!({ "total": 4 })), ..Default::default() }).unwrap();
+        db.node_status("r1", "n2", "error", &NodeReport { error: Some("boom".into()), ..Default::default() }).unwrap();
         db.run_finished("r1", "error", Some("boom")).unwrap();
 
         let runs = db.list_runs(Some("wf"), 10).unwrap();
@@ -462,15 +500,31 @@ mod tests {
         let detail = db.get_run("r1").unwrap().unwrap();
         assert_eq!(detail.nodes.len(), 2);
         assert!(detail.nodes[0].started_at.is_some() && detail.nodes[0].finished_at.is_some());
+        assert_eq!(detail.nodes[0].label, "Nodo n1");
+        assert_eq!((&detail.nodes[0].input, &detail.nodes[0].output), (&Some(json!({ "url": "x" })), &Some(json!({ "total": 4 }))));
         assert_eq!(detail.nodes[1].error.as_deref(), Some("boom"));
         assert!(db.get_run("nope").unwrap().is_none());
     }
 
     #[test]
+    fn the_last_output_comes_from_a_run_that_ended_well() {
+        let db = Db::open_in_memory().unwrap();
+        for (run, value, status) in [("r1", 1, "success"), ("r2", 2, "success"), ("r3", 3, "error")] {
+            db.run_started(run, "wf", "W", None, "cron", &[node("n1")]).unwrap();
+            db.node_status(run, "n1", "success", &NodeReport { output: Some(json!({ "v": value })), ..Default::default() }).unwrap();
+            db.run_finished(run, status, None).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(2)); // started_at distinto
+        }
+        assert_eq!(db.last_output("wf", "n1").unwrap(), Some(json!({ "v": 2 })));
+        assert_eq!(db.last_output("wf", "otro").unwrap(), None);
+        assert_eq!(db.last_output("otro", "n1").unwrap(), None);
+    }
+
+    #[test]
     fn orphan_runs_are_marked_interrupted() {
         let db = Db::open_in_memory().unwrap();
-        db.run_started("r1", "wf", "W", None, "cron", &["n1".to_string()]).unwrap();
-        db.node_status("r1", "n1", "running", None).unwrap();
+        db.run_started("r1", "wf", "W", None, "cron", &[node("n1")]).unwrap();
+        db.node_status("r1", "n1", "running", &NodeReport::default()).unwrap();
 
         assert_eq!(db.mark_orphan_runs_interrupted().unwrap(), 1);
         let d = db.get_run("r1").unwrap().unwrap();

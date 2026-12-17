@@ -32,7 +32,8 @@ pub struct NodeExecutionEvent {
     pub workflow_id: String,
     pub node_id: String,
     pub status: NodeStatus,
-    pub result: Option<serde_json::Value>,
+    pub input: Option<serde_json::Value>,
+    pub output: Option<serde_json::Value>,
     pub error: Option<String>,
 }
 

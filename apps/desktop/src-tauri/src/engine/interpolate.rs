@@ -6,25 +6,25 @@
 use std::sync::OnceLock;
 
 use regex::{Captures, Regex};
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 
 use super::context::ExecutionContext;
-use super::spec::{Field, FieldKind, NodeSpec};
+use super::spec::{active_fields, Field, FieldKind};
 
 /// Deja la configuración lista para ejecutar: solo los campos que se aplican, con su
 /// valor inicial si faltan, las expresiones resueltas y el tipo que declara cada uno.
-pub fn resolve_config(spec: &NodeSpec, saved: &Value, ctx: &ExecutionContext) -> Result<Value, String> {
+pub fn resolve_fields(fields: &[Field], saved: &Value, ctx: &ExecutionContext) -> Result<Value, String> {
     let empty = Map::new();
     let saved = saved.as_object().unwrap_or(&empty);
     let mut config = Map::new();
 
     // Lo que el nodo no describe llega igual: puede venir de un archivo editado a mano.
     for (key, value) in saved {
-        if !spec.fields.iter().any(|f| f.key == key) {
+        if !fields.iter().any(|f| f.key == key) {
             config.insert(key.clone(), render_texts(value, ctx)?);
         }
     }
-    for field in spec.active_fields(saved) {
+    for field in active_fields(fields, saved) {
         let value = resolve_field(field, saved.get(field.key), ctx)?;
         if field.required && value.as_str().is_some_and(|v| v.trim().is_empty()) {
             return Err(format!("Falta «{}»", field.label));
@@ -51,7 +51,20 @@ fn resolve_field(field: &Field, saved: Option<&Value>, ctx: &ExecutionContext) -
         (FieldKind::Json, Value::String(template)) => render_json(template, ctx).map(Value::String),
         (FieldKind::Json, value) => Ok(Value::String(render_texts(value, ctx)?.to_string())),
         (FieldKind::Number { .. } | FieldKind::Toggle | FieldKind::Hidden, value) => Ok(value.clone()),
-        (FieldKind::KeyValue, value) => render_texts(value, ctx),
+        (FieldKind::KeyValue { .. }, Value::Array(rows)) => rows
+            .iter()
+            .filter(|row| row["enabled"] != false && row["key"].as_str().is_some_and(|key| !key.trim().is_empty()))
+            .map(|row| {
+                let value = row["value"].as_str().map_or(Ok(row["value"].clone()), |text| render(text, ctx))?;
+                Ok(json!({ "key": row["key"].as_str().map(str::trim), "value": value, "file": row["file"] == true }))
+            })
+            .collect(),
+        (FieldKind::KeyValue { .. }, _) => Err(format!("«{}» debe ser una lista", field.label)),
+        (FieldKind::Secret, value) => {
+            let secret = render_text(&to_text(value), ctx)?;
+            ctx.hide(&secret);
+            Ok(Value::String(secret))
+        }
         (FieldKind::Text { .. } | FieldKind::Select { .. } | FieldKind::Custom { .. }, value) => {
             render_text(&to_text(value), ctx).map(Value::String)
         }
@@ -140,7 +153,7 @@ fn render_texts(value: &Value, ctx: &ExecutionContext) -> Result<Value, String> 
     })
 }
 
-fn to_text(value: &Value) -> String {
+pub fn to_text(value: &Value) -> String {
     match value {
         Value::String(text) => text.clone(),
         Value::Null => String::new(),
@@ -168,7 +181,8 @@ fn resolve(expression: &str, ctx: &ExecutionContext) -> Result<Value, String> {
     }
 }
 
-fn navigate(node: &str, value: &Value, path: &str) -> Result<Value, String> {
+/// El dato que hay en `path` ("items.0.name"). `node` solo sirve para explicar el fallo.
+pub fn navigate(node: &str, value: &Value, path: &str) -> Result<Value, String> {
     let mut current = value;
     for key in path.split('.').filter(|k| !k.is_empty()) {
         // Un array se recorre por posición: "items.0.name"
@@ -242,22 +256,16 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::engine::spec::{Field, NETWORK};
     use crate::state::GlobalVariable;
 
     fn ctx() -> ExecutionContext {
-        let ctx = ExecutionContext::new(Arc::new(|key| match key {
+        let variables = |key: &str| match key {
             "clave" => Ok(GlobalVariable { key: key.into(), value: "s3creta".into(), secret: true }),
             _ => Err(format!("La variable '{key}' no existe")),
-        }));
+        };
+        let ctx = ExecutionContext::new(Arc::new(variables), Arc::new(|_| None));
         ctx.set_result("consulta", json!({ "total": 42, "texto": "dijo \"hola\"\n", "nada": null, "lista": [{ "id": 7 }] }));
         ctx
-    }
-
-    fn spec(fields: Vec<Field>) -> NodeSpec {
-        NodeSpec {
-            node_type: "prueba", label: "", description: "", icon: "", color: "", category: NETWORK, summary: &[], fields,
-        }
     }
 
     #[test]
@@ -286,33 +294,49 @@ mod tests {
 
     #[test]
     fn each_field_gets_the_type_it_declares() {
-        let spec = spec(vec![
+        let fields = [
             Field::number("espera", "Espera", 5),
             Field::number("limite", "Límite", 10),
             Field::text("telefono", "Teléfono"),
-            Field::key_value("cabeceras", "Cabeceras"),
-        ]);
-        let saved = json!({
-            "espera": "{{consulta.total}}", "telefono": "{{consulta.total}}",
-            "cabeceras": { "X-Total": "{{consulta.total}}" }, "otro": "{{consulta.total}}",
-        });
+        ];
+        let saved = json!({ "espera": "{{consulta.total}}", "telefono": "{{consulta.total}}", "otro": "{{consulta.total}}" });
         assert_eq!(
-            resolve_config(&spec, &saved, &ctx()).unwrap(),
-            json!({ "espera": 42, "limite": 10, "telefono": "42", "cabeceras": { "X-Total": "42" }, "otro": "42" })
+            resolve_fields(&fields, &saved, &ctx()).unwrap(),
+            json!({ "espera": 42, "limite": 10, "telefono": "42", "otro": "42" })
         );
-        let error = resolve_config(&spec, &json!({ "espera": "pronto" }), &ctx()).unwrap_err();
+        let error = resolve_fields(&fields, &json!({ "espera": "pronto" }), &ctx()).unwrap_err();
         assert!(error.contains("Espera"), "{error}");
     }
 
     #[test]
+    fn a_list_keeps_order_repeats_and_types_and_drops_disabled_rows() {
+        let fields = [Field::key_value("datos", "Datos")];
+        let row = |key: &str, value: &str, enabled: bool| json!({ "key": key, "value": value, "enabled": enabled });
+        let saved = json!({ "datos": [
+            row("z", "{{consulta.total}}", true), row("a", "n={{consulta.total}}", true), row("a", "2", true),
+            row("no", "{{nodo_borrado.x}}", false), row(" ", "sin nombre", true),
+        ] });
+        let resolved = resolve_fields(&fields, &saved, &ctx()).unwrap();
+        let rows: Vec<_> = resolved["datos"].as_array().unwrap().iter().map(|r| (r["key"].as_str().unwrap(), &r["value"])).collect();
+        assert_eq!(rows, [("z", &json!(42)), ("a", &json!("n=42")), ("a", &json!("2"))]);
+    }
+
+    #[test]
+    fn a_secret_field_is_hidden_from_then_on() {
+        let ctx = ctx();
+        resolve_fields(&[Field::secret("token", "Token")], &json!({ "token": "abc123" }), &ctx).unwrap();
+        assert_eq!(ctx.redact("no vale abc123"), "no vale ••••");
+    }
+
+    #[test]
     fn fields_that_do_not_apply_are_neither_resolved_nor_required() {
-        let spec = spec(vec![
+        let fields = [
             Field::toggle("grupo", "Grupo", false),
             Field::text("id", "Destino").required().when("grupo", [true]),
             Field::text("numero", "Número").required().unless("grupo", [true]),
-        ]);
+        ];
         let saved = json!({ "grupo": true, "id": "g1", "numero": "{{nodo_borrado.x}}" });
-        assert_eq!(resolve_config(&spec, &saved, &ctx()).unwrap(), json!({ "grupo": true, "id": "g1" }));
-        assert_eq!(resolve_config(&spec, &json!({}), &ctx()).unwrap_err(), "Falta «Número»");
+        assert_eq!(resolve_fields(&fields, &saved, &ctx()).unwrap(), json!({ "grupo": true, "id": "g1" }));
+        assert_eq!(resolve_fields(&fields, &json!({}), &ctx()).unwrap_err(), "Falta «Número»");
     }
 }

@@ -1,15 +1,65 @@
 use serde_json::Value;
 
 use super::context::ExecutionContext;
-use super::spec::NodeSpec;
+use super::spec::{settings_for, NodeSpec};
+
+/// Lo que recibe un nodo al ejecutarse.
+pub struct Call<'a> {
+    pub ctx: &'a ExecutionContext,
+    pub node_id: &'a str,
+    /// Con los `{{ }}` resueltos, los valores por defecto puestos y sin los campos que no se
+    /// aplican (ver `resolve_fields`).
+    pub config: &'a Value,
+}
+
+/// El resultado de un nodo.
+#[derive(Debug)]
+pub struct Output {
+    pub value: Value,
+    /// Por cuál de sus salidas sigue el flujo. `None` si solo tiene una.
+    pub port: Option<&'static str>,
+    /// Vale como resultado, pero antes conviene agotar los reintentos.
+    pub provisional: bool,
+}
+
+impl From<Value> for Output {
+    fn from(value: Value) -> Self {
+        Self { value, port: None, provisional: false }
+    }
+}
+
+/// Por qué falló un nodo.
+#[derive(Debug)]
+pub struct Failure {
+    pub message: String,
+    /// Lo que se obtuvo a pesar del fallo, como el cuerpo de una respuesta 404.
+    pub output: Option<Value>,
+    /// Repetirlo daría lo mismo.
+    pub permanent: bool,
+}
+
+impl From<String> for Failure {
+    fn from(message: String) -> Self {
+        Self { message, output: None, permanent: false }
+    }
+}
+
+impl Failure {
+    pub fn permanent(message: impl Into<String>) -> Self {
+        Self { permanent: true, ..message.into().into() }
+    }
+}
 
 #[async_trait::async_trait]
 pub trait NodePlugin: Send + Sync {
     fn spec(&self) -> NodeSpec;
 
-    /// `config` llega con los `{{ }}` resueltos, los valores por defecto puestos y sin los
-    /// campos que no se aplican (ver `resolve_config`).
-    async fn execute(&self, ctx: &ExecutionContext, config: &Value) -> Result<Value, String>;
+    async fn execute(&self, call: Call<'_>) -> Result<Output, Failure>;
+
+    /// Configuración a partir de un texto pegado, si `spec().import` lo ofrece.
+    fn import(&self, _text: &str) -> Result<Value, String> {
+        Err("Este nodo no se puede importar".into())
+    }
 }
 
 /// Los nodos disponibles, en el orden en que se ofrecen.
@@ -20,7 +70,9 @@ pub struct PluginRegistry {
 
 impl PluginRegistry {
     pub fn register(&mut self, plugin: impl NodePlugin + 'static) {
-        self.nodes.push((plugin.spec(), Box::new(plugin)));
+        let mut spec = plugin.spec();
+        spec.settings = settings_for(&spec);
+        self.nodes.push((spec, Box::new(plugin)));
     }
 
     pub fn get(&self, node_type: &str) -> Option<(&NodeSpec, &dyn NodePlugin)> {

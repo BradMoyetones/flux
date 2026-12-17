@@ -17,6 +17,17 @@ pub async fn cmd_stop_workflow(app: AppHandle, workflow_id: String) -> Result<()
     Ok(())
 }
 
+/// Ejecuta un nodo suelto. Termina cuando termina el nodo.
+#[command]
+pub async fn cmd_test_node(app: AppHandle, workflow: Workflow, node_id: String) -> Result<(), AppError> {
+    runs::test_node(&app, workflow, &node_id).await
+}
+
+#[command]
+pub async fn cmd_stop_test(app: AppHandle, node_id: String) -> Result<(), AppError> {
+    runs::stop_test(&app, &node_id)
+}
+
 #[derive(serde::Serialize)]
 pub struct ActiveWorkflowsResponse {
     pub executing: Vec<String>,
