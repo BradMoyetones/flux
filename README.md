@@ -67,13 +67,16 @@ graph LR
 | Carpeta de `src-tauri/src/` | Contenido |
 | --- | --- |
 | `commands/` | Comandos que puede llamar la interfaz |
-| `core/` | Ejecución de flujos, variables, eventos y bandeja del sistema |
+| `engine/` | El motor: ejecuta un flujo, resuelve los `{{ }}` y define cómo se describe un nodo. No conoce Tauri |
+| `core/` | Ejecuciones en curso, consola y bandeja del sistema |
 | `plugins/` | Un nodo por carpeta; cada uno implementa `NodePlugin` |
-| `services/` | Programador, cuentas de WhatsApp, notificaciones e inicio automático |
-| `storage/` | Configuración, archivos `.flux` e historial en SQLite |
-| `models/` | Estructuras de datos de los flujos |
+| `services/` | Programador, cuentas de WhatsApp, variables, notificaciones e inicio automático |
+| `storage/` | Configuración, secretos en el llavero del sistema, archivos `.flux` e historial en SQLite |
+| `models/` | Formato `.flux`, con su versión y sus migraciones |
 
-Para añadir un nodo, implementa `NodePlugin` en `plugins/`, regístralo en `build_registry()` y añade su formulario en `src/modules/flows/plugins/`.
+Para añadir un nodo, implementa `NodePlugin` en `plugins/`, describe sus campos en `spec()` y regístralo en `build_registry()`. La interfaz dibuja la tarjeta y el formulario a partir de esa descripción. Solo un campo con un control propio, como el selector de grupos de WhatsApp, necesita un componente en `src/modules/flows/plugins/`.
+
+Las contraseñas no deben escribirse en un nodo, porque quedan en el archivo `.flux`: crea una variable secreta en **Ajustes → Variables** y usa `{{vars.nombre}}`. Su valor se guarda en el llavero del sistema.
 
 ## WhatsApp
 

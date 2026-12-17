@@ -10,7 +10,11 @@ export const config = {
   patchConfig: (patch: ConfigPatch) => invoke<AppConfig>('cmd_patch_config', { patch }),
   /** Zonas horarias IANA disponibles. */
   listTimezones: () => invoke<string[]>('cmd_list_timezones'),
-  getGlobalVariables: () => invoke<GlobalVariable[]>('cmd_get_global_variables'),
-  setGlobalVariables: (variables: GlobalVariable[]) => invoke<void>('cmd_set_global_variables', { variables }),
+  /** Las variables, sin el valor de las secretas. */
+  listVariables: () => invoke<GlobalVariable[]>('cmd_list_variables'),
+  /** Crea una variable o, con `previous`, cambia la que tenía ese nombre. Devuelve la lista resultante. */
+  saveVariable: (variable: GlobalVariable, previous?: string) =>
+    invoke<GlobalVariable[]>('cmd_save_variable', { variable, previous: previous ?? null }),
+  deleteVariable: (key: string) => invoke<GlobalVariable[]>('cmd_delete_variable', { key }),
   factoryReset: (restart: boolean = false) => invoke<void>('cmd_factory_reset', { restart }),
 };

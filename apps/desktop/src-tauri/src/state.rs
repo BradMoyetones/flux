@@ -8,6 +8,7 @@ use crate::engine::registry::PluginRegistry;
 use crate::services::whatsapp_manager::WhatsAppManager;
 use crate::storage::config::ConfigService;
 use crate::storage::db::Db;
+use crate::storage::secrets::Secrets;
 
 /// Zona horaria por defecto cuando el usuario no ha elegido ninguna.
 pub const DEFAULT_TIMEZONE: &str = "America/Bogota";
@@ -42,6 +43,7 @@ impl Default for NotificationConfig {
 #[serde(rename_all = "camelCase")]
 pub struct GlobalVariable {
     pub key: String,
+    /// Vacío si es secreta: su valor está en el llavero del sistema (ver `Secrets`).
     pub value: String,
     pub secret: bool,
 }
@@ -83,9 +85,9 @@ impl Default for AppConfig {
     }
 }
 
-/// Cambios parciales que el frontend puede aplicar a la config. Los workspaces NO están
-/// aquí a propósito: tienen sus propios comandos y el frontend nunca debe poder
-/// sobrescribirlos en bloque.
+/// Cambios parciales que el frontend puede aplicar a la config. Los workspaces y las
+/// variables NO están aquí a propósito: tienen sus propios comandos y el frontend nunca
+/// debe poder sobrescribirlos en bloque.
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ConfigPatch {
@@ -97,7 +99,6 @@ pub struct ConfigPatch {
     pub autostart: Option<bool>,
     pub timezone: Option<String>,
     pub notifications: Option<NotificationConfig>,
-    pub variables: Option<Vec<GlobalVariable>>,
 }
 
 /// Una ejecución en curso (manual o programada).
@@ -117,6 +118,7 @@ pub struct StartupState {
 pub struct AppState {
     pub wa_manager: Arc<WhatsAppManager>,
     pub config: Arc<ConfigService>,
+    pub secrets: Secrets,
     /// SQLite: índice de workflows e historial de ejecuciones.
     pub db: Arc<Db>,
     pub scheduler: Arc<crate::services::scheduler::SchedulerService>,

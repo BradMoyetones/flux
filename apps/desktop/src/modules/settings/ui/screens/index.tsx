@@ -9,7 +9,7 @@ import {
 import { GeneralSection } from "./sections/general-section"
 import { AppearanceSection } from "./sections/appearance-section"
 import { WhatsAppSection } from "./sections/whatsapp-section"
-import { AutomationSection } from "./sections/automation-section"
+import { VariablesSection } from "./sections/variables-section"
 import { NotificationsSection } from "./sections/notifications-section"
 import { AboutSection } from "./sections/about-section"
 import { cn } from "cn"
@@ -131,8 +131,8 @@ export default function SettingsView() {
                         {active === "whatsapp" && (
                             <WhatsAppSection />
                         )}
-                        {active === "automation" && (
-                            <AutomationSection />
+                        {active === "variables" && (
+                            <VariablesSection />
                         )}
                         {active === "notifications" && (
                             <NotificationsSection />

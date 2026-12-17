@@ -148,6 +148,7 @@ pub fn run() {
             let app_state = Arc::new(crate::state::AppState {
                 wa_manager: Arc::clone(&wa_manager),
                 config: Arc::new(storage::config::ConfigService::new(config)),
+                secrets: storage::secrets::Secrets::in_keychain(&app.config().identifier),
                 db,
                 scheduler: Arc::new(scheduler),
                 registry: Arc::new(crate::plugins::build_registry(app.handle(), &wa_manager)),

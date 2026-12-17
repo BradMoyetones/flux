@@ -149,8 +149,10 @@ export interface NotificationConfig {
   onlyWhenUnfocused: boolean;
 }
 
+/** Se usa en los nodos como `{{vars.key}}`. */
 export interface GlobalVariable {
   key: string;
+  /** Siempre vacío al leer una secreta. Al guardarla, vacío significa "sin cambios". */
   value: string;
   secret: boolean;
 }
@@ -171,8 +173,8 @@ export interface AppConfig {
 }
 
 /**
- * Cambios parciales de configuración. Workspaces e índice no se pueden modificar
- * desde aquí a propósito (tienen sus propios comandos en `api.workflows`).
+ * Cambios parciales de configuración. Workspaces, índice y variables no se
+ * pueden modificar desde aquí a propósito (tienen sus propios comandos).
  */
 export type ConfigPatch = Partial<
   Pick<
@@ -185,7 +187,6 @@ export type ConfigPatch = Partial<
     | 'autostart'
     | 'timezone'
     | 'notifications'
-    | 'variables'
   >
 >;
 

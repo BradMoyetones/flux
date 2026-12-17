@@ -3,7 +3,7 @@ use tauri::{AppHandle, Manager, State};
 
 use crate::errors::AppError;
 use crate::state::{AppConfig, AppState, ConfigPatch, GlobalVariable};
-use crate::services::autostart;
+use crate::services::{autostart, variables};
 
 #[tauri::command]
 pub async fn cmd_get_config(state: State<'_, Arc<AppState>>) -> Result<AppConfig, AppError> {
@@ -37,7 +37,6 @@ pub async fn cmd_patch_config(
         if let Some(v) = patch.autostart { c.autostart = v; }
         if let Some(v) = patch.timezone { c.timezone = v; }
         if let Some(v) = patch.notifications { c.notifications = v; }
-        if let Some(v) = patch.variables { c.variables = v; }
     })?;
 
     Ok(state.config.snapshot())
@@ -49,18 +48,33 @@ pub fn cmd_list_timezones() -> Vec<String> {
     chrono_tz::TZ_VARIANTS.iter().map(|tz| tz.name().to_string()).collect()
 }
 
+/// Las variables, sin el valor de las secretas: la interfaz nunca lo recibe.
 #[tauri::command]
-pub async fn cmd_get_global_variables(state: State<'_, Arc<AppState>>) -> Result<Vec<GlobalVariable>, AppError> {
+pub async fn cmd_list_variables(state: State<'_, Arc<AppState>>) -> Result<Vec<GlobalVariable>, AppError> {
     Ok(state.config.read(|c| c.variables.clone()))
 }
 
+/// Crea una variable o, con `previous`, cambia la que tenía ese nombre.
 #[tauri::command]
-pub async fn cmd_set_global_variables(
+pub async fn cmd_save_variable(
     app: AppHandle,
     state: State<'_, Arc<AppState>>,
-    variables: Vec<GlobalVariable>,
-) -> Result<(), AppError> {
-    state.config.update(&app, |c| c.variables = variables)
+    previous: Option<String>,
+    variable: GlobalVariable,
+) -> Result<Vec<GlobalVariable>, AppError> {
+    let state = Arc::clone(&state);
+    // El llavero puede quedarse esperando a que el usuario dé permiso.
+    tauri::async_runtime::spawn_blocking(move || variables::save(&app, &state, previous.as_deref(), variable)).await?
+}
+
+#[tauri::command]
+pub async fn cmd_delete_variable(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    key: String,
+) -> Result<Vec<GlobalVariable>, AppError> {
+    let state = Arc::clone(&state);
+    tauri::async_runtime::spawn_blocking(move || variables::delete(&app, &state, &key)).await?
 }
 
 use tauri_plugin_store::StoreExt;
@@ -74,6 +88,11 @@ pub async fn cmd_factory_reset(app: AppHandle, restart: bool) -> Result<(), AppE
 
     // 2. Quitar el inicio automático del SO (una app reseteada no debe seguir arrancando sola)
     let _ = autostart::apply(&app, false);
+
+    // 2b. Quitar los secretos del llavero
+    if let Err(e) = state.secrets.wipe() {
+        tracing::error!("No se pudieron borrar los secretos del llavero: {e}");
+    }
 
     // 3. Vaciar el historial / índice (SQLite)
     let _ = state.db.wipe();

@@ -11,7 +11,7 @@ use crate::engine::run::{execute, RunEvent, Sink};
 use crate::errors::AppError;
 use crate::models::runtime::{NodeExecutionEvent, NodeStatus, WorkflowExecutionEvent};
 use crate::models::workflow::Workflow;
-use crate::services::notifications;
+use crate::services::{notifications, variables};
 use crate::state::{ActiveRun, AppState};
 use crate::storage::file_scanner::touch_workflow_metadata;
 
@@ -29,15 +29,6 @@ pub fn is_running(app: &AppHandle, workflow_id: &str) -> bool {
                 .contains_key(workflow_id)
         })
         .unwrap_or(false)
-}
-
-fn variables(state: Arc<AppState>) -> Variables {
-    Arc::new(move |key| {
-        state
-            .config
-            .read(|c| c.variables.iter().find(|v| v.key == key).cloned())
-            .ok_or_else(|| format!("La variable '{key}' no existe"))
-    })
 }
 
 /// Lleva lo que cuenta el motor al historial, a la interfaz y a las notificaciones.
@@ -111,8 +102,10 @@ pub fn start_run(app: &AppHandle, workflow: Workflow, trigger: &str) -> Result<(
     let sink = report(app, Arc::clone(&app_state), &workflow, run_id.clone(), trigger.to_string());
     let handle = tauri::async_runtime::spawn(async move {
         let registry = Arc::clone(&app_state.registry);
+        let source = Arc::clone(&app_state);
+        let variables: Variables = Arc::new(move |key| variables::lookup(&source, key));
         // El motor ya informa del resultado por `sink`.
-        let _ = execute(&workflow, registry, variables(Arc::clone(&app_state)), sink).await;
+        let _ = execute(&workflow, registry, variables, sink).await;
         count_execution(&app_task, &workflow).await;
 
         let mut active = app_state.active_executions.lock().unwrap_or_else(|e| e.into_inner());

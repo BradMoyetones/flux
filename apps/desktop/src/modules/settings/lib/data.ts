@@ -1,11 +1,11 @@
-import { Bell, FolderTree, Info, LucideIcon, MessageCircle, Monitor, Palette, Sliders, User } from "lucide-react"
+import { Bell, FolderTree, Info, LucideIcon, MessageCircle, Monitor, Palette, User, Variable } from "lucide-react"
 
 export type SectionId =
     | "general"
     | "appearance"
     | "workspaces"
     | "whatsapp"
-    | "automation"
+    | "variables"
     | "notifications"
     | "system"
     | "about"
@@ -21,7 +21,7 @@ export const NAV: {
         { id: "appearance", label: "Apariencia", icon: Palette, group: "Cuenta", keywords: ["tema", "claro", "oscuro", "color", "acento", "densidad", "fuente"] },
         { id: "workspaces", label: "Workspaces", icon: FolderTree, group: "Automatización", keywords: ["flujo", "workflow", "cron", "nodos", "eliminar", "programado"] },
         { id: "whatsapp", label: "WhatsApp", icon: MessageCircle, group: "Automatización", keywords: ["whatsapp", "cuenta", "sesion", "qr", "telefono", "vincular"] },
-        { id: "automation", label: "Automatización", icon: Sliders, group: "Automatización", keywords: ["http", "timeout", "reintentos", "ssl", "cookies", "variables", "global"] },
+        { id: "variables", label: "Variables", icon: Variable, group: "Automatización", keywords: ["secreto", "contraseña", "clave", "token", "credencial", "llavero", "global"] },
         { id: "notifications", label: "Notificaciones", icon: Bell, group: "Preferencias", keywords: ["notificacion", "alerta", "sonido", "escritorio"] },
         { id: "system", label: "Sistema", icon: Monitor, group: "Preferencias", keywords: ["sistema", "segundo plano", "notificacion", "alerta", "sonido", "escritorio"] },
         { id: "about", label: "Acerca de", icon: Info, group: "Preferencias", keywords: ["version", "build", "actualizar", "tauri"] },
@@ -33,7 +33,7 @@ export const SECTION_TITLES: Record<SectionId, { title: string; subtitle: string
     appearance: { title: "Apariencia", subtitle: "Tema, color de acento y densidad de la interfaz." },
     workspaces: { title: "Workspaces", subtitle: "Configura cada workspace y sus flujos." },
     whatsapp: { title: "WhatsApp", subtitle: "Vincula los teléfonos que usan tus flujos." },
-    automation: { title: "Automatización", subtitle: "Valores por defecto de nodos y variables globales." },
+    variables: { title: "Variables", subtitle: "Valores y contraseñas que comparten tus flujos." },
     notifications: { title: "Notificaciones", subtitle: "Controla qué eventos te avisan." },
     system: { title: "Sistema", subtitle: "Configuración del sistema." },
     about: { title: "Acerca de", subtitle: "Información de versión y recursos." },
