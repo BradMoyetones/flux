@@ -28,4 +28,6 @@ dist-ssr
 
 # Tauri Sidecars
 *binaries/
-*sidecar/go.sum
+
+# Local AI assistant tooling
+.agents
