@@ -19,6 +19,8 @@ export interface Node {
   type: string;
   label: string;
   config: any;
+  /** Reintentos y qué hacer si falla. Se describen en `NodeSpec.settings`. */
+  settings?: Record<string, unknown>;
   position?: XYPosition;
 }
 
@@ -53,13 +55,23 @@ export interface NodeFieldChoice {
 
 export type NodeFieldKind =
   | { kind: 'text'; multiline: boolean }
+  | { kind: 'secret' }
   | { kind: 'json' }
   | { kind: 'number'; min: number }
   | { kind: 'toggle' }
   | { kind: 'select'; options: NodeFieldChoice[]; retired: NodeFieldChoice[] }
-  | { kind: 'keyValue' }
+  | { kind: 'keyValue'; files: boolean }
   | { kind: 'custom'; component: string }
   | { kind: 'hidden' };
+
+/** Una fila de un campo `keyValue`. */
+export interface KeyValueRow {
+  key: string;
+  value: string;
+  enabled: boolean;
+  /** `value` es la ruta de un archivo. */
+  file?: boolean;
+}
 
 export type NodeField = NodeFieldKind & {
   key: string;
@@ -84,16 +96,27 @@ export interface NodeSpec {
   category: { label: string; icon: string };
   summary: string[];
   fields: NodeField[];
+  /** Vacío si el nodo tiene una sola salida. */
+  outputs: { id: string; label: string }[];
+  /** El nodo se puede rellenar pegando un texto (`api.nodes.import`). */
+  import: { label: string; placeholder: string } | null;
+  /** Ajustes comunes a todos los nodos. */
+  settings: NodeField[];
 }
 
 export type NodeStatus = 'pending' | 'running' | 'success' | 'error' | 'cancelled' | 'skipped';
 
-export interface NodeExecutionEvent {
+/** Qué recibió y qué devolvió un nodo, sin secretos y recortado. */
+export interface NodeRunData {
+  input: unknown;
+  output: unknown;
+  error: string | null;
+}
+
+export interface NodeExecutionEvent extends NodeRunData {
   workflow_id: string;
   node_id: string;
   status: NodeStatus;
-  result?: any;
-  error?: string;
 }
 
 export interface WorkflowExecutionEvent {
@@ -215,12 +238,13 @@ export interface RunRecord {
   error: string | null;
 }
 
-export interface NodeRunRecord {
+export interface NodeRunRecord extends NodeRunData {
   nodeId: string;
+  /** Vacío en ejecuciones anteriores a guardarlo. */
+  label: string;
   status: NodeStatus;
   startedAt: string | null;
   finishedAt: string | null;
-  error: string | null;
 }
 
 export interface RunDetail extends RunRecord {

@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { create } from 'zustand';
-import { Database, GitBranch, Globe, MessageSquare, Puzzle, Wrench, type LucideIcon } from 'lucide-react';
+import { Braces, Database, GitBranch, Globe, MessageSquare, Puzzle, Split, TextSearch, Timer, type LucideIcon } from 'lucide-react';
 import { api, type NodeField, type NodeSpec } from '@flux/api';
 
 /**
@@ -25,7 +25,7 @@ export function useNodeSpec(type: string | undefined): NodeSpec | undefined {
     return useNodeSpecs().find((spec) => spec.type === type);
 }
 
-const ICONS: Record<string, LucideIcon> = { Database, GitBranch, Globe, MessageSquare, Puzzle, Wrench };
+const ICONS: Record<string, LucideIcon> = { Braces, Database, GitBranch, Globe, MessageSquare, Split, TextSearch, Timer };
 
 export function nodeIcon(name: string | undefined): LucideIcon {
     return ICONS[name ?? ''] ?? Puzzle;
@@ -33,15 +33,15 @@ export function nodeIcon(name: string | undefined): LucideIcon {
 
 type Config = Record<string, unknown>;
 
-/** Valor guardado o, si falta, el inicial. Igual que `NodeSpec::value` en Rust. */
-export function fieldValue(spec: NodeSpec, key: string, config: Config): unknown {
-    return config[key] ?? spec.fields.find((f) => f.key === key)?.default;
+/** Valor guardado o, si falta, el inicial. Igual que `value` en `engine/spec.rs`. */
+export function fieldValue(fields: NodeField[], key: string, config: Config): unknown {
+    return config[key] ?? fields.find((f) => f.key === key)?.default;
 }
 
-/** Campos que existen con esta configuración. Igual que `NodeSpec::active_fields` en Rust. */
-export function activeFields(spec: NodeSpec, config: Config): NodeField[] {
-    return spec.fields.filter((field) =>
-        field.when.every((c) => c.values.includes(fieldValue(spec, c.key, config)) !== c.negate));
+/** Campos que existen con esta configuración. Igual que `active_fields` en `engine/spec.rs`. */
+export function activeFields(fields: NodeField[], config: Config): NodeField[] {
+    return fields.filter((field) =>
+        field.when.every((c) => c.values.includes(fieldValue(fields, c.key, config)) !== c.negate));
 }
 
 export function defaultConfig(spec: NodeSpec): Config {

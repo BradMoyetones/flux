@@ -61,7 +61,9 @@ Un flujo es un archivo `.flux` (JSON) con nodos y conexiones. Cada nodo recibe l
 ```mermaid
 graph LR
     A[Manual o programado] --> B[HTTP]
-    B -->|"{{http_1.data}}"| C[WhatsApp]
+    B -->|"{{http_1.data.body}}"| C[Extraer]
+    C -->|"{{extract_1.data.value}}"| D[Si / si no]
+    D -->|Sí| E[WhatsApp]
 ```
 
 | Carpeta de `src-tauri/src/` | Contenido |
@@ -69,12 +71,14 @@ graph LR
 | `commands/` | Comandos que puede llamar la interfaz |
 | `engine/` | El motor: ejecuta un flujo, resuelve los `{{ }}` y define cómo se describe un nodo. No conoce Tauri |
 | `core/` | Ejecuciones en curso, consola y bandeja del sistema |
-| `plugins/` | Un nodo por carpeta; cada uno implementa `NodePlugin` |
+| `plugins/` | Un nodo por archivo o carpeta; cada uno implementa `NodePlugin` |
 | `services/` | Programador, cuentas de WhatsApp, variables, notificaciones e inicio automático |
 | `storage/` | Configuración, secretos en el llavero del sistema, archivos `.flux` e historial en SQLite |
 | `models/` | Formato `.flux`, con su versión y sus migraciones |
 
-Para añadir un nodo, implementa `NodePlugin` en `plugins/`, describe sus campos en `spec()` y regístralo en `build_registry()`. La interfaz dibuja la tarjeta y el formulario a partir de esa descripción. Solo un campo con un control propio, como el selector de grupos de WhatsApp, necesita un componente en `src/modules/flows/plugins/`.
+Para añadir un nodo, implementa `NodePlugin` en `plugins/`, describe sus campos en `spec()` y regístralo en `build_registry()`. La interfaz dibuja la tarjeta y el formulario a partir de esa descripción. Solo un campo con un control propio, como el selector de grupos de WhatsApp, necesita un componente en `src/modules/flows/plugins/`. Los reintentos y «continuar si falla» los pone el motor en todos los nodos.
+
+**Probar** ejecuta un solo nodo con los resultados y las cookies que dejaron los anteriores. **Ejecuciones** guarda qué recibió y qué devolvió cada nodo, durante 30 días y hasta 200 ejecuciones por flujo. Los secretos salen tapados, pero una contraseña escrita directamente en un nodo queda a la vista, igual que en el archivo.
 
 Las contraseñas no deben escribirse en un nodo, porque quedan en el archivo `.flux`: crea una variable secreta en **Ajustes → Variables** y usa `{{vars.nombre}}`. Su valor se guarda en el llavero del sistema.
 

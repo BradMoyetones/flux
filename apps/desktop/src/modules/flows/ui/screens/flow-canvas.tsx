@@ -14,7 +14,7 @@ import { useFlowStore, useFlowStoreApi, useFlowDirty, setupFlowListeners, type A
 import { uniqueNodeName } from '../../core/node-names';
 import { FlowNode } from '../../plugins/flow-node';
 import { defaultConfig, useNodeSpecs } from '../../plugins/specs';
-import { MessageSquare, Play, Save, Settings, TerminalSquare } from 'lucide-react';
+import { History, MessageSquare, Play, Save, Settings, TerminalSquare } from 'lucide-react';
 import { ZoomSlider } from '@flux/ui/react-flow/zoom-slider';
 import { SidebarProvider, SidebarTrigger } from '@flux/ui/sidebar';
 import { FlowSidebar } from '../components/sidebar';
@@ -27,7 +27,6 @@ import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from '@flux/ui/r
 import { ExecutionInspector } from '../components/execution-inspector';
 import { TerminalConsole } from '../../../terminal/ui/components/terminal-console';
 import { useTerminalStore } from '../../../terminal/core/use-terminal-store';
-import { Bug } from 'lucide-react';
 import { Badge } from '@flux/ui/badge';
 import { Spinner } from '@flux/ui/spinner';
 import { toast } from 'sonner';
@@ -252,10 +251,10 @@ export default function FlowCanvas() {
                                                 <Button
                                                     onClick={() => setInspectorOpen(!inspectorOpen)}
                                                     variant={inspectorOpen ? "secondary" : "outline"}
-                                                    title="Debug Inspector"
+                                                    title="Qué recibió y devolvió cada nodo"
                                                 >
-                                                    <Bug />
-                                                    Debug
+                                                    <History />
+                                                    Ejecuciones
                                                 </Button>
 
                                                 <Button
@@ -317,6 +316,7 @@ export default function FlowCanvas() {
                                     <ResizableHandle withHandle />
                                     <ResizablePanel defaultSize={20} minSize={300} maxSize={800}>
                                         <NodeConfigPanel
+                                            key={selectedNode.id}
                                             node={selectedNode}
                                             onClose={() => setSelectedNodeId(null)}
                                         />

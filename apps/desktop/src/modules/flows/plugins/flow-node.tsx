@@ -4,13 +4,14 @@ import type { NodeStatus } from '@flux/api';
 import { Badge } from '@flux/ui/badge';
 import { BaseHandle } from '@flux/ui/react-flow/base-handle';
 import { BaseNode, BaseNodeContent, BaseNodeHeader, BaseNodeHeaderTitle } from '@flux/ui/react-flow/base-node';
+import { LabeledHandle } from '@flux/ui/react-flow/labeled-handle';
 import { NodeStatusIndicator } from '@flux/ui/react-flow/node-status-indicator';
 import type { AppNode } from '../core/use-flow-store';
 import { activeFields, fieldChoices, fieldValue, nodeIcon, useNodeSpec } from './specs';
 
 const INDICATOR = { running: 'loading', success: 'success', error: 'error' } as const;
 
-const STATUS_LABELS: Record<NodeStatus, string> = {
+export const STATUS_LABELS: Record<NodeStatus, string> = {
     pending: 'En espera',
     running: 'En marcha',
     success: 'Completado',
@@ -23,7 +24,7 @@ const STATUS_LABELS: Record<NodeStatus, string> = {
 export const FlowNode = memo(({ type, data, selected }: NodeProps<AppNode>) => {
     const spec = useNodeSpec(type);
     const Icon = nodeIcon(spec?.icon);
-    const shown = spec ? activeFields(spec, data.config).filter((f) => spec.summary.includes(f.key)) : [];
+    const shown = spec ? activeFields(spec.fields, data.config).filter((f) => spec.summary.includes(f.key)) : [];
 
     return (
         <NodeStatusIndicator status={INDICATOR[data.status as keyof typeof INDICATOR] ?? 'initial'} variant="border">
@@ -38,7 +39,7 @@ export const FlowNode = memo(({ type, data, selected }: NodeProps<AppNode>) => {
                 <BaseNodeContent>
                     <div className="flex flex-col gap-2 text-xs text-muted-foreground">
                         {shown.map((field) => {
-                            const value = String(fieldValue(spec!, field.key, data.config) ?? '');
+                            const value = String(fieldValue(spec!.fields, field.key, data.config) ?? '');
                             if (field.kind === 'select') {
                                 return (
                                     <div key={field.key} className="flex items-center justify-between">
@@ -69,7 +70,15 @@ export const FlowNode = memo(({ type, data, selected }: NodeProps<AppNode>) => {
                 </BaseNodeContent>
 
                 <BaseHandle type="target" position={Position.Left} />
-                <BaseHandle type="source" position={Position.Right} />
+                {spec?.outputs.length ? (
+                    <div className="flex flex-col gap-1 border-t py-2 text-xs">
+                        {spec.outputs.map((output) => (
+                            <LabeledHandle key={output.id} id={output.id} type="source" position={Position.Right} title={output.label} />
+                        ))}
+                    </div>
+                ) : (
+                    <BaseHandle type="source" position={Position.Right} />
+                )}
             </BaseNode>
         </NodeStatusIndicator>
     );

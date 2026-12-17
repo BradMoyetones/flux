@@ -18,6 +18,7 @@ import { toast } from 'sonner';
 import {
   api,
   type NodeExecutionEvent,
+  type NodeRunData,
   type WorkflowExecutionEvent,
   type NodeStatus,
   type Workflow,
@@ -36,9 +37,13 @@ export type AppNodeData = {
   name: string;
   label: string;
   config: Record<string, any>;
+  settings?: Record<string, unknown>;
   status?: NodeStatus;
-  result?: any;
-  error?: string;
+  input?: unknown;
+  output?: unknown;
+  error?: string | null;
+  /** Se está probando este nodo suelto. */
+  testing?: boolean;
 };
 
 export type AppNode = Node<AppNodeData>;
@@ -72,10 +77,12 @@ export interface FlowState {
   setDescription: (desc: string) => void;
 
   /** Cambia la etiqueta o la configuración de un nodo. */
-  updateNode: (nodeId: string, data: Partial<Pick<AppNodeData, 'label' | 'config'>>) => void;
+  updateNode: (nodeId: string, data: Partial<Pick<AppNodeData, 'label' | 'config' | 'settings'>>) => void;
   /** Cambia el nombre de un nodo y las expresiones que lo usan. Devuelve por qué no se pudo, si no vale. */
   renameNode: (nodeId: string, name: string) => string | undefined;
-  updateNodeStatus: (nodeId: string, status: NodeStatus, result?: any, error?: string) => void;
+  updateNodeStatus: (event: Pick<NodeExecutionEvent, 'node_id' | 'status'> & Partial<NodeRunData>) => void;
+  /** Ejecuta solo este nodo, con los datos que dejaron los anteriores. */
+  testNode: (nodeId: string) => Promise<void>;
   executeWorkflow: () => Promise<void>;
   stopWorkflow: () => Promise<void>;
   hydrateExecutionState: () => Promise<void>;
@@ -94,7 +101,7 @@ interface FlowDoc {
   name: string;
   description: string;
   trigger: Trigger;
-  nodes: { id: string; type: string; name: string; label: string; config: Record<string, any>; position: { x: number; y: number } }[];
+  nodes: { id: string; type: string; name: string; label: string; config: Record<string, any>; settings: Record<string, unknown>; position: { x: number; y: number } }[];
   edges: { id: string; source: string; target: string; sourceHandle: string | null; targetHandle: string | null }[];
 }
 
@@ -109,6 +116,7 @@ function stateToDoc(s: Pick<FlowState, 'workflowName' | 'description' | 'trigger
       name: n.data.name || n.id,
       label: n.data.label,
       config: n.data.config,
+      settings: n.data.settings ?? {},
       position: { x: Math.round(n.position.x), y: Math.round(n.position.y) },
     })),
     edges: s.edges.map((e) => ({
@@ -130,7 +138,7 @@ function docToState(doc: FlowDoc): Pick<FlowState, 'workflowName' | 'description
       id: n.id,
       type: n.type,
       position: n.position,
-      data: { name: n.name, label: n.label, config: n.config },
+      data: { name: n.name, label: n.label, config: n.config, settings: n.settings },
     })),
     edges: doc.edges.map((e) => ({
       id: e.id,
@@ -153,6 +161,7 @@ function workflowToDoc(workflow: Workflow): FlowDoc {
       name: (n as any).name || `node_${index + 1}`,
       label: n.label || 'Node',
       config: n.config || {},
+      settings: n.settings ?? {},
       position: n.position || { x: 200, y: index * 150 },
     })),
     edges: workflow.edges.map((e) => ({
@@ -184,6 +193,7 @@ function buildWorkflow(s: FlowState, path: string | undefined): Workflow {
       type: n.type || 'default',
       label: n.data.label,
       config: n.data.config,
+      settings: n.data.settings ?? {},
       position: n.position,
     })),
     edges: s.edges.map((e) => ({
@@ -194,6 +204,14 @@ function buildWorkflow(s: FlowState, path: string | undefined): Workflow {
       targetHandle: e.targetHandle,
     })),
   };
+}
+
+/** Los nodos tal como están antes de ejecutarse. */
+function withoutResults(nodes: AppNode[]): AppNode[] {
+  return nodes.map((n) => ({
+    ...n,
+    data: { ...n.data, status: 'pending', input: undefined, output: undefined, error: undefined },
+  }));
 }
 
 // Borradores: los cambios sin guardar sobreviven a un reinicio de la app. Solo se
@@ -337,18 +355,27 @@ function createFlowStore(enableDrafts: boolean): { store: FlowStoreApi; dispose:
       });
     },
 
-    updateNodeStatus: (nodeId, status, result, error) => {
+    updateNodeStatus: ({ node_id, status, input, output, error }) => {
       set({
-        nodes: get().nodes.map((node) => {
-          if (node.id === nodeId) {
-            return {
-              ...node,
-              data: { ...node.data, status, result, error },
-            };
-          }
-          return node;
-        }),
+        nodes: get().nodes.map((node) => (node.id === node_id
+          // Lo que recibió llega al empezar, y lo que devolvió, al terminar.
+          ? { ...node, data: { ...node.data, status, input: input ?? node.data.input, output, error } }
+          : node)),
       });
+    },
+
+    testNode: async (nodeId) => {
+      const mark = (data: Partial<AppNodeData>) =>
+        set({ nodes: get().nodes.map((n) => (n.id === nodeId ? { ...n, data: { ...n.data, ...data } } : n)) });
+      mark({ testing: true, status: 'running', input: undefined, output: undefined, error: undefined });
+      try {
+        await api.execution.testNode(buildWorkflow(get(), get().workflowPath), nodeId);
+      } catch (err) {
+        mark({ status: undefined });
+        toast.error('No se pudo probar el nodo', { description: errorMessage(err) });
+      } finally {
+        mark({ testing: false });
+      }
     },
 
     executeWorkflow: async () => {
@@ -358,9 +385,7 @@ function createFlowStore(enableDrafts: boolean): { store: FlowStoreApi; dispose:
       set({ isExecuting: true });
 
       // Reset status of all nodes
-      set({
-        nodes: state.nodes.map(n => ({ ...n, data: { ...n.data, status: 'pending', result: undefined, error: undefined } }))
-      });
+      set({ nodes: withoutResults(state.nodes) });
 
       const workflowPayload = buildWorkflow(state, state.workflowPath);
 
@@ -538,7 +563,7 @@ export const setupFlowListeners = async () => {
     const payload = event.payload;
     const statusStr = typeof payload.status === 'string' ? (payload.status as string).toLowerCase() as NodeStatus : 'pending';
     forEachStoreOf(payload.workflow_id, (store) =>
-      store.getState().updateNodeStatus(payload.node_id, statusStr, payload.result, payload.error));
+      store.getState().updateNodeStatus({ ...payload, status: statusStr }));
   });
 
   await api.events.listen<WorkflowExecutionEvent>('workflow://status', (event) => {
@@ -556,9 +581,7 @@ export const setupFlowListeners = async () => {
 
   await api.events.listen<{ workflow_id: string }>('workflow://started-tick', (event) => {
     forEachStoreOf(event.payload.workflow_id, (store) => {
-      store.setState({
-        nodes: store.getState().nodes.map(n => ({ ...n, data: { ...n.data, status: 'pending', result: undefined, error: undefined } }))
-      });
+      store.setState({ nodes: withoutResults(store.getState().nodes) });
     });
   });
 

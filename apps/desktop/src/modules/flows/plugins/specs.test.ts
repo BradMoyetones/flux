@@ -12,6 +12,7 @@ const action = {
 
 const spec = {
     type: 't', label: '', description: '', icon: '', color: '', category: { label: '', icon: '' }, summary: [],
+    outputs: [], import: null, settings: [],
     fields: [
         action,
         { ...base, key: 'group', kind: 'toggle', default: false },
@@ -22,7 +23,7 @@ const spec = {
     ],
 } satisfies NodeSpec;
 
-const keys = (config: Record<string, unknown>) => activeFields(spec, config).map((f) => f.key);
+const keys = (config: Record<string, unknown>) => activeFields(spec.fields, config).map((f) => f.key);
 
 describe('descripción de un nodo', () => {
     it('muestra un campo solo si se cumplen todas sus condiciones, contando los valores por defecto', () => {

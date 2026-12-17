@@ -17,10 +17,12 @@ const apiMock = vi.hoisted(() => ({
     renameWorkflow: vi.fn(),
 }));
 
+const executionMock = vi.hoisted(() => ({ testNode: vi.fn() }));
+
 vi.mock('@flux/api', () => ({
     api: {
         workflows: apiMock,
-        execution: {},
+        execution: executionMock,
         scheduler: {},
         events: { listen: vi.fn() },
     },
@@ -140,6 +142,33 @@ describe('store de flujo por tab', () => {
         expect(store.getState().renameNode('n1', 'consulta')).toBeUndefined();
         expect(store.getState().nodes[0].data.name).toBe('consulta');
         expect(store.getState().nodes[1].data.config.message).toBe('{{consulta.data.body}}');
+    });
+
+    it('los ajustes de un nodo se guardan con el flujo', async () => {
+        const { store, flow, tabId } = await setup();
+        await store.getState().loadWorkflow(FILE);
+        store.getState().updateNode('n1', { settings: { retries: 2 } });
+        expect(flow.isFlowTabDirty(tabId)).toBe(true);
+        await store.getState().saveWorkflow(FILE);
+        expect(apiMock.saveWorkflow.mock.lastCall![1].nodes[0].settings).toEqual({ retries: 2 });
+    });
+
+    it('probar un nodo muestra lo que recibió y devolvió, y no deja cambios sin guardar', async () => {
+        const { store, flow, tabId } = await setup();
+        await store.getState().loadWorkflow(FILE);
+        const data = () => store.getState().nodes[0].data;
+        executionMock.testNode.mockImplementation(async (_, node_id) => {
+            expect(data().testing).toBe(true);
+            store.getState().updateNodeStatus({ node_id, status: 'running', input: { url: 'x' }, output: null, error: null });
+            store.getState().updateNodeStatus({ node_id, status: 'success', input: null, output: { total: 4 }, error: null });
+        });
+        await store.getState().testNode('n1');
+        expect(data()).toMatchObject({ testing: false, status: 'success', input: { url: 'x' }, output: { total: 4 } });
+        expect(flow.isFlowTabDirty(tabId)).toBe(false);
+
+        executionMock.testNode.mockRejectedValue(new Error('sin permiso'));
+        await store.getState().testNode('n1');
+        expect(data().status).toBeUndefined();
     });
 
     it('un error de carga queda en el store (archivo borrado/fuera de workspace)', async () => {

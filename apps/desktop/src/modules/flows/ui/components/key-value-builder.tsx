@@ -1,110 +1,76 @@
-import { useState, useCallback } from "react";
-import { Input } from '@flux/ui/input';
+import { Paperclip, Plus, Trash2 } from 'lucide-react';
+import { api, type KeyValueRow } from '@flux/api';
 import { Button } from '@flux/ui/button';
-import { Plus, Trash2 } from "lucide-react";
+import { Input } from '@flux/ui/input';
+import { Switch } from '@flux/ui/switch';
 
-interface KVPair {
-    id: string;
-    key: string;
-    value: string;
-}
+/** Lista ordenada de nombre y valor. Una fila apagada se conserva, pero no se usa. */
+export function KeyValueBuilder({ label, rows, files, onChange }: {
+    label: string;
+    rows: KeyValueRow[];
+    /** El valor puede ser un archivo. */
+    files: boolean;
+    onChange: (rows: KeyValueRow[]) => void;
+}) {
+    const change = (index: number, patch: Partial<KeyValueRow>) =>
+        onChange(rows.map((row, i) => (i === index ? { ...row, ...patch } : row)));
 
-interface KeyValueBuilderProps {
-    /** Pares clave-valor actuales como Record<string, string> */
-    value: Record<string, string>;
-    /** Callback cuando cambian los pares */
-    onChange: (value: Record<string, string>) => void;
-    /** Placeholder para la columna Key */
-    keyPlaceholder?: string;
-    /** Placeholder para la columna Value */
-    valuePlaceholder?: string;
-    /** Si true, deshabilita la edición */
-    disabled?: boolean;
-}
-
-function recordToRows(record: Record<string, string>): KVPair[] {
-    const entries = Object.entries(record);
-    if (entries.length === 0) return [];
-    return entries.map(([key, value]) => ({
-        id: crypto.randomUUID(),
-        key,
-        value,
-    }));
-}
-
-function rowsToRecord(rows: KVPair[]): Record<string, string> {
-    const record: Record<string, string> = {};
-    for (const row of rows) {
-        if (row.key.trim()) {
-            record[row.key.trim()] = row.value;
-        }
-    }
-    return record;
-}
-
-export function KeyValueBuilder({
-    value,
-    onChange,
-    keyPlaceholder = "Key",
-    valuePlaceholder = "Value",
-    disabled = false,
-}: KeyValueBuilderProps) {
-    const [rows, setRows] = useState<KVPair[]>(() => recordToRows(value));
-
-    const emitChange = useCallback((updatedRows: KVPair[]) => {
-        setRows(updatedRows);
-        onChange(rowsToRecord(updatedRows));
-    }, [onChange]);
-
-    const addRow = () => {
-        emitChange([...rows, { id: crypto.randomUUID(), key: "", value: "" }]);
-    };
-
-    const removeRow = (id: string) => {
-        emitChange(rows.filter(r => r.id !== id));
-    };
-
-    const updateRow = (id: string, field: "key" | "value", val: string) => {
-        emitChange(rows.map(r => r.id === id ? { ...r, [field]: val } : r));
+    const toggleFile = async (index: number) => {
+        if (rows[index].file) return change(index, { file: false, value: '' });
+        const path = await api.dialog.open({ multiple: false });
+        if (path) change(index, { file: true, value: path });
     };
 
     return (
-        <div className="flex flex-col gap-1.5">
-            {rows.map((row) => (
-                <div key={row.id} className="flex gap-1.5 items-center">
-                    <Input
-                        value={row.key}
-                        onChange={(e) => updateRow(row.id, "key", e.target.value)}
-                        placeholder={keyPlaceholder}
-                        className="h-7 text-xs flex-1 font-mono"
-                        disabled={disabled}
-                    />
-                    <Input
-                        value={row.value}
-                        onChange={(e) => updateRow(row.id, "value", e.target.value)}
-                        placeholder={valuePlaceholder}
-                        className="h-7 text-xs flex-[2] font-mono"
-                        disabled={disabled}
-                    />
-                    <Button
-                        variant="destructive"
-                        size="icon-sm"
-                        aria-label={`Quitar ${row.key || 'fila'}`}
-                        onClick={() => removeRow(row.id)}
-                        disabled={disabled}
-                    >
-                        <Trash2 />
-                    </Button>
-                </div>
-            ))}
-            <Button
-                variant="outline"
-                size="sm"
-                className="h-7 text-xs w-full mt-0.5"
-                onClick={addRow}
-                disabled={disabled}
-            >
-                <Plus className="w-3 h-3 mr-1" />
+        <div role="group" aria-label={label} className="flex flex-col gap-1.5">
+            {rows.map((row, i) => {
+                const name = row.key || `fila ${i + 1}`;
+                return (
+                    <div key={i} className="flex items-center gap-1.5">
+                        <Switch
+                            size="sm"
+                            aria-label={`Usar ${name}`}
+                            checked={row.enabled !== false}
+                            onCheckedChange={(enabled) => change(i, { enabled })}
+                        />
+                        <Input
+                            value={row.key}
+                            onChange={(e) => change(i, { key: e.target.value })}
+                            placeholder="Nombre"
+                            aria-label={`Nombre de la fila ${i + 1}`}
+                            className="h-7 flex-1 font-mono text-xs"
+                        />
+                        <Input
+                            value={String(row.value ?? '')}
+                            onChange={(e) => change(i, { value: e.target.value })}
+                            placeholder={row.file ? 'Ruta del archivo' : 'Valor'}
+                            aria-label={`Valor de ${name}`}
+                            className="h-7 flex-1 font-mono text-xs"
+                        />
+                        {files && (
+                            <Button
+                                variant={row.file ? 'secondary' : 'ghost'}
+                                size="icon-sm"
+                                aria-label={`Enviar un archivo en ${name}`}
+                                aria-pressed={!!row.file}
+                                onClick={() => toggleFile(i)}
+                            >
+                                <Paperclip />
+                            </Button>
+                        )}
+                        <Button
+                            variant="destructive"
+                            size="icon-sm"
+                            aria-label={`Quitar ${name}`}
+                            onClick={() => onChange(rows.filter((_, other) => other !== i))}
+                        >
+                            <Trash2 />
+                        </Button>
+                    </div>
+                );
+            })}
+            <Button variant="outline" size="sm" onClick={() => onChange([...rows, { key: '', value: '', enabled: true }])}>
+                <Plus />
                 Añadir
             </Button>
         </div>

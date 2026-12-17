@@ -1,5 +1,5 @@
 import { Fragment, useId } from 'react';
-import type { NodeField, NodeSpec } from '@flux/api';
+import type { KeyValueRow, NodeField } from '@flux/api';
 import { Input } from '@flux/ui/input';
 import { Label } from '@flux/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@flux/ui/select';
@@ -8,6 +8,7 @@ import { Switch } from '@flux/ui/switch';
 import { Textarea } from '@flux/ui/textarea';
 import { KeyValueBuilder } from '../ui/components/key-value-builder';
 import { activeFields, fieldChoices, fieldValue } from './specs';
+import { SecretField } from './secret-field';
 import { WhatsAppAccountField, WhatsAppContactField, WhatsAppGroupField } from './whatsapp-fields';
 
 type Config = Record<string, unknown>;
@@ -27,15 +28,15 @@ const CUSTOM_FIELDS: Record<string, React.ComponentType<CustomFieldProps>> = {
     'whatsapp-contact': WhatsAppContactField,
 };
 
-/** El formulario de cualquier nodo, a partir de su descripción. */
-export function ConfigForm({ spec, config, onChange }: {
-    spec: NodeSpec;
+/** Un formulario a partir de la descripción de sus campos. */
+export function ConfigForm({ fields, config, onChange }: {
+    fields: NodeField[];
     config: Config;
     onChange: (config: Config) => void;
 }) {
     return (
         <div className="flex flex-col gap-3">
-            {activeFields(spec, config).map((field) => field.kind !== 'hidden' && (
+            {activeFields(fields, config).map((field) => field.kind !== 'hidden' && (
                 // Dos campos con la misma clave y distinto tipo son controles distintos.
                 <Fragment key={`${field.key}:${field.kind}`}>
                     {field.section && (
@@ -46,7 +47,7 @@ export function ConfigForm({ spec, config, onChange }: {
                     )}
                     <FieldRow
                         field={field}
-                        value={fieldValue(spec, field.key, config)}
+                        value={fieldValue(fields, field.key, config)}
                         config={config}
                         onChange={(patch) => onChange({ ...config, ...patch })}
                     />
@@ -114,12 +115,14 @@ function FieldControl({ id, field, value, config, onChange }: FieldProps & { id:
         case 'keyValue':
             return (
                 <KeyValueBuilder
-                    value={(value ?? {}) as Record<string, string>}
+                    label={field.label}
+                    rows={Array.isArray(value) ? (value as KeyValueRow[]) : []}
+                    files={field.files}
                     onChange={set}
-                    keyPlaceholder="Nombre"
-                    valuePlaceholder="Valor"
                 />
             );
+        case 'secret':
+            return <SecretField id={id} value={text} onChange={set} />;
         case 'number':
             return (
                 <Input
