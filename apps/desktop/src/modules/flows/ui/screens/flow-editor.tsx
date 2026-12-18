@@ -6,6 +6,7 @@ import { Button } from '@flux/ui/button';
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@flux/ui/empty';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup, usePanelRef } from '@flux/ui/resizable';
 import { useTab } from '@/shared/state/tab-context';
+import { ChatPanel } from '@/modules/ai/ui/chat/chat-panel';
 import { tabActions } from '@/shared/state/tabs';
 import { isMac } from '@/shared/utils/platform';
 import { useFlowStore, useFlowStoreApi } from '../../core/use-flow-store';
@@ -86,8 +87,8 @@ function Editor() {
             : null
     );
     const { ref, width } = useElementSize();
-    // En la ventana mínima no caben los dos laterales: manda el de la derecha, que se abrió por último.
-    const left = layout.left && !(width > 0 && width < NARROW && right);
+    // En la ventana mínima no caben los dos laterales: mandan los de la derecha, que se abrieron por último.
+    const left = layout.left && !(width > 0 && width < NARROW && (right || layout.chat));
     const bottom = layout.bottom ?? hasNodes;
     const bottomPanel = usePanelRef();
 
@@ -96,7 +97,7 @@ function Editor() {
         if (layout.bottom === undefined) arrange({ bottom: hasNodes });
     }, [layout.bottom, hasNodes, arrange]);
 
-    useShortcuts(left);
+    useShortcuts(left, layout.chat);
 
     return (
         <div ref={ref} className="flex h-full flex-col">
@@ -127,6 +128,14 @@ function Editor() {
                                 </ResizablePanel>
                             </>
                         )}
+                        {layout.chat && (
+                            <>
+                                <ResizableHandle />
+                                <ResizablePanel id="chat" defaultSize={360} minSize={300} maxSize={560}>
+                                    <ChatPanel />
+                                </ResizablePanel>
+                            </>
+                        )}
                     </ResizablePanelGroup>
                 </ResizablePanel>
                 {bottom && (
@@ -154,8 +163,8 @@ function Editor() {
 }
 
 /** Los atajos del editor. Los de toda la app están en App. */
-function useShortcuts(left: boolean) {
-    const { save, execute, duplicate, toggleLeft, toggleBottom } = useEditor();
+function useShortcuts(left: boolean, chat: boolean) {
+    const { save, execute, duplicate, toggleLeft, toggleBottom, toggleChat, askAi } = useEditor();
     const flow = useFlowStoreApi();
     useEffect(() => {
         const shortcuts: Record<string, () => void> = {
@@ -164,6 +173,8 @@ function useShortcuts(left: boolean) {
             b: () => toggleLeft(left),
             j: toggleBottom,
             d: () => duplicate(),
+            // Abierto, lo cierra; si no, lo abre con el nodo elegido como contexto.
+            i: () => (chat ? toggleChat() : askAi(flow.getState().nodes.find((node) => node.selected)?.id)),
         };
         const onKeyDown = (e: KeyboardEvent) => {
             if (!(isMac() ? e.metaKey : e.ctrlKey) || e.altKey) return;
@@ -184,7 +195,7 @@ function useShortcuts(left: boolean) {
         };
         window.addEventListener('keydown', onKeyDown);
         return () => window.removeEventListener('keydown', onKeyDown);
-    }, [left, save, execute, duplicate, toggleLeft, toggleBottom, flow]);
+    }, [left, chat, save, execute, duplicate, toggleLeft, toggleBottom, toggleChat, askAi, flow]);
 }
 
 /** Se está escribiendo: un campo, un texto editable o el visor de resultados (CodeMirror). */

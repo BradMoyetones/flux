@@ -1,8 +1,10 @@
 import { useState, type ComponentType } from 'react';
+import { getDefaultStore } from 'jotai';
 import { Search } from 'lucide-react';
 import { cn } from 'cn';
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@flux/ui/input-group';
 import { tabScopedAtom } from '@/shared/state/tab-scoped';
+import { tabActions } from '@/shared/state/tabs';
 import { plain } from '@/shared/utils/plain';
 import { SECTIONS, type SectionId } from '../../lib/data';
 import { AboutSection } from './sections/about-section';
@@ -24,6 +26,12 @@ const CONTENT: Record<SectionId, ComponentType> = {
 };
 
 const sectionScope = tabScopedAtom<SectionId>('general');
+
+/** Abre Ajustes (o vuelve a su pestaña) en esa sección. */
+export function openSettings(section: SectionId) {
+    const tabId = tabActions.open('/settings');
+    if (tabId) getDefaultStore().set(sectionScope.family(tabId), section);
+}
 
 export default function SettingsView() {
     const [active, setActive] = sectionScope.useTabAtom();

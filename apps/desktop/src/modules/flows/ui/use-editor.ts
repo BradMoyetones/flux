@@ -3,6 +3,7 @@ import { useAtomValue, useSetAtom } from 'jotai';
 import type { Viewport } from '@xyflow/react';
 import { toast } from 'sonner';
 import type { NodeSpec } from '@flux/api';
+import { focusChat, mention } from '@/modules/ai/stores/chat-actions';
 import { useHomeStore } from '@/modules/home/stores/home-store';
 import { flowTabPath } from '@/shared/router/route-meta';
 import { useTabId } from '@/shared/state/tab-context';
@@ -20,6 +21,8 @@ interface EditorLayout {
     /** Sin decidir hasta saber si el flujo tiene nodos. */
     bottom?: boolean;
     right: { kind: 'node'; id: string; tab: NodeTab } | { kind: 'flow' } | null;
+    /** La columna del asistente de IA. */
+    chat: boolean;
     /** La ejecución elegida en el historial; `null`: la de ahora o la última. */
     run: string | null;
     /** El nodo elegido en esa ejecución; sin él, el que falló o el último que corrió. */
@@ -27,7 +30,7 @@ interface EditorLayout {
     viewport?: Viewport;
 }
 
-const layoutScope = tabScopedAtom<EditorLayout>({ left: true, right: null, run: null });
+const layoutScope = tabScopedAtom<EditorLayout>({ left: true, right: null, chat: false, run: null });
 
 export const useEditorLayout = () => useAtomValue(layoutScope.family(useTabId()));
 
@@ -44,6 +47,17 @@ export function useEditor() {
         return {
             arrange,
             openNode,
+            toggleChat: () => {
+                setLayout((layout) => ({ ...layout, chat: !layout.chat }));
+                focusChat(tabId);
+            },
+            /** Abre el asistente con ese nodo como contexto, listo para escribir. No envía nada. */
+            askAi: (id?: string) => {
+                arrange({ chat: true });
+                const node = id && flow.getState().nodes.find((n) => n.id === id);
+                if (node) mention(tabId, node);
+                else focusChat(tabId);
+            },
             toggleBottom: () => setLayout((layout) => ({ ...layout, bottom: !layout.bottom })),
             /** `visible`: si se ve ahora. En una ventana estrecha puede estar abierto y no caber. */
             toggleLeft: (visible: boolean) =>
