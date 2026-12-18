@@ -209,6 +209,8 @@ export interface AppConfig {
   notifications: NotificationConfig;
   variables: GlobalVariable[];
   workspaces: string[];
+  /** La versión con la que se abrió Flux por última vez: si cambia, se enseñan sus notas. */
+  lastVersion: string;
 }
 
 /**
@@ -226,6 +228,7 @@ export type ConfigPatch = Partial<
     | 'autostart'
     | 'timezone'
     | 'notifications'
+    | 'lastVersion'
   >
 >;
 

@@ -5,8 +5,7 @@ import { toast } from 'sonner';
 import { Button } from '@flux/ui/button';
 import { Logo } from '@/components/logo';
 import { APP_CONFIG } from '@/config/app';
-import { useReleaseNotesStore } from '@/shared/contexts/release-notes-store';
-import { tabActions } from '@/shared/state/tabs';
+import { openInstalledNotes } from '@/modules/release-notes/lib/installed';
 import { useUpdater } from '@/ui/hooks/use-updater';
 import { SectionCard } from '../../components/controls';
 
@@ -15,12 +14,6 @@ const LINKS = [
     { label: 'Repositorio', icon: Code2, href: APP_CONFIG.getRepoUrl() },
     { label: 'Avisar de un fallo', icon: Bug, href: APP_CONFIG.getReportBugUrl() },
 ];
-
-/** Las de esta versión, aunque antes se hayan visto las de una actualización. */
-function openInstalledNotes() {
-    useReleaseNotesStore.getState().setPendingNotes(null);
-    tabActions.open('/release-notes');
-}
 
 export function AboutSection() {
     const { appVersion, checkForUpdates, promptUpdate } = useUpdater();

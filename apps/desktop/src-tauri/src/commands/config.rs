@@ -37,6 +37,7 @@ pub async fn cmd_patch_config(
         if let Some(v) = patch.autostart { c.autostart = v; }
         if let Some(v) = patch.timezone { c.timezone = v; }
         if let Some(v) = patch.notifications { c.notifications = v; }
+        if let Some(v) = patch.last_version { c.last_version = v; }
     })?;
 
     Ok(state.config.snapshot())

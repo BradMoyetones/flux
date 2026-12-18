@@ -11,6 +11,7 @@ import { useUpdater } from './ui/hooks/use-updater';
 import { TooltipProvider } from '@flux/ui/tooltip';
 import { ColorThemeProvider } from './shared/contexts/color-theme-provider';
 import { useUserStore } from './shared/stores/user-store';
+import { showNotesAfterUpdate } from './modules/release-notes/lib/installed';
 
 import './ui/styles/index.css';
 import { ErrorBoundary } from './components/layout/ErrorBoundary';
@@ -57,6 +58,8 @@ async function initApp() {
     } catch (error) {
         console.error('Error al inicializar el store:', error);
     }
+
+    showNotesAfterUpdate(useUserStore.getState().isFirstTime).catch(console.error);
 
     ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
         <React.StrictMode>
