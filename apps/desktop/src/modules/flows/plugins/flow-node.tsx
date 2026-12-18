@@ -47,7 +47,8 @@ export const FlowNode = memo(({ id, type, data, selected }: NodeProps<AppNode>) 
 
     return (
         <ActionsContextMenu actions={actions}>
-            <div className={cn('relative', data.ai === 'new' && 'ai-in')}>
+            {/* Solo opacidad: React Flow mide los handles al montar y un transform los dejaría corridos. */}
+            <div className={cn('relative', data.ai === 'new' && 'ai-fade')}>
                 {data.ai && (
                     <span className="absolute -top-2.5 right-2 z-10 flex h-4.5 items-center gap-0.5 rounded-full bg-primary px-1.5 text-[10px] font-medium text-primary-foreground shadow-sm">
                         <Sparkles className="size-2.5" />

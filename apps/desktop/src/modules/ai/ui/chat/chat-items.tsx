@@ -96,7 +96,17 @@ function Markdown({ text }: { text: string }) {
 
 function Thinking({ item }: { item: Extract<ChatItem, { kind: 'thinking' }> }) {
     const [open, setOpen] = useState(false);
-    if (item.ms === undefined) return <p className="shimmer w-fit text-xs text-muted-foreground">Pensando…</p>;
+    if (item.ms === undefined) {
+        // Mientras piensa se ve el final de lo que va pensando, no solo que está ocupado.
+        return (
+            <div className="text-xs text-muted-foreground">
+                <p className="shimmer w-fit">Pensando…</p>
+                {item.text && (
+                    <p className="mt-1 line-clamp-3 border-l-2 pl-2.5 leading-relaxed text-pretty">{item.text.slice(-220)}</p>
+                )}
+            </div>
+        );
+    }
     const seconds = Math.max(1, Math.round(item.ms / 1000));
     return (
         <div className="text-xs text-muted-foreground">

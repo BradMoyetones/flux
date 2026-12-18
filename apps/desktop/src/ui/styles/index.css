@@ -73,6 +73,14 @@
 .ai-in {
     animation: ai-in 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
+@keyframes ai-fade {
+    from {
+        opacity: 0;
+    }
+}
+.ai-fade {
+    animation: ai-fade 0.35s ease-out both;
+}
 @keyframes ai-glow {
     0%,
     100% {
@@ -106,6 +114,7 @@
 
 @media (prefers-reduced-motion: reduce) {
     .ai-in,
+    .ai-fade,
     .ai-glow,
     .shimmer {
         animation: none !important;
