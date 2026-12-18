@@ -7,13 +7,37 @@ pub mod proxy;
 
 use std::sync::Arc;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
 
 use crate::errors::AppError;
 use crate::storage::secrets::Secrets;
 use provider::Provider;
 use proxy::{BodyEvent, Head, Proxy};
+
+/// Cuánto piensa el modelo. Los mismos nombres que usan Claude Code y las API: Rust solo
+/// comprueba que sea uno de ellos (llega a la línea de órdenes de `claude`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Effort {
+    Low,
+    Medium,
+    High,
+    Xhigh,
+    Max,
+}
+
+impl Effort {
+    pub fn as_arg(self) -> &'static str {
+        match self {
+            Effort::Low => "low",
+            Effort::Medium => "medium",
+            Effort::High => "high",
+            Effort::Xhigh => "xhigh",
+            Effort::Max => "max",
+        }
+    }
+}
 
 /// Los que piden key. Los modelos locales no la necesitan.
 const WITH_KEY: [Provider; 3] = [Provider::Anthropic, Provider::Openrouter, Provider::Gemini];

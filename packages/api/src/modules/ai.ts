@@ -1,5 +1,5 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
-import type { AiProvider, ClaudeCodeStatus } from '../types';
+import type { AiEffort, AiProvider, ClaudeCodeStatus } from '../types';
 
 type BodyEvent = { type: 'chunk'; text: string } | { type: 'end' } | { type: 'error'; message: string };
 
@@ -18,6 +18,7 @@ export interface ClaudeCodeRun {
   prompt: string;
   system: string;
   model?: string;
+  effort?: AiEffort;
   /** La sesión de Claude Code a continuar. */
   resume?: string;
   tools: { name: string; description: string; inputSchema: Record<string, unknown> }[];

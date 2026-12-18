@@ -25,6 +25,9 @@ export async function loadModels(config: AiConfig) {
     }
 }
 
+/** Los ya pedidos, fuera de React. */
+export const modelsOf = (config: AiConfig): ModelOption[] => useStore.getState()[keyOf(config)]?.models ?? [];
+
 /** `enabled`: solo se piden cuando ya se puede hablar con el proveedor. */
 export function useModels(config: AiConfig, enabled: boolean): ModelList {
     const key = keyOf(config);

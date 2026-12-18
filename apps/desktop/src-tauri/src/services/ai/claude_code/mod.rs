@@ -19,6 +19,7 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::{mpsc, oneshot};
 
+use super::Effort;
 use crate::errors::AppError;
 pub use mcp::ToolDef;
 use mcp::ToolReply;
@@ -46,6 +47,8 @@ pub struct RunRequest {
     pub system: String,
     /// `None` o `default`: el que tenga elegido Claude Code.
     pub model: Option<String>,
+    /// `None`: el que tenga configurado Claude Code.
+    pub effort: Option<Effort>,
     /// La sesión de Claude Code a continuar.
     pub resume: Option<String>,
     pub tools: Vec<ToolDef>,
@@ -134,6 +137,9 @@ impl ClaudeCode {
         args.extend(["--mcp-config".into(), servers.to_string()]);
         if let Some(model) = request.model.filter(|m| !m.is_empty() && m != "default") {
             args.extend(["--model".into(), model]);
+        }
+        if let Some(effort) = request.effort {
+            args.extend(["--effort".into(), effort.as_arg().into()]);
         }
         if let Some(session) = request.resume {
             args.extend(["--resume".into(), session]);

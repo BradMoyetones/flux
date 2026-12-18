@@ -52,6 +52,7 @@ const DEFAULT_AI: AiConfig = {
     localUrl: 'http://localhost:11434/v1',
     confirmRuns: true,
     confirmEdits: false,
+    effort: {},
 };
 
 interface UserState extends ConfigFields {

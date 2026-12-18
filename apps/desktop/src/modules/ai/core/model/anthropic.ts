@@ -10,7 +10,13 @@ import { providerError } from './errors';
 import type { ModelOption, ModelSession, Reply, ReplyHandlers, SessionInput, SessionOptions } from './types';
 
 /** Los que aceptan otro modelo de reserva cuando el suyo se niega a seguir. */
-const WITH_FALLBACKS = new Set(['claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-5', 'claude-fable-5-2', 'claude-fable-5-1']);
+const WITH_FALLBACKS = new Set([
+    'claude-opus-5-5',
+    'claude-opus-5',
+    'claude-sonnet-5-5',
+    'claude-fable-5-2',
+    'claude-fable-5-1',
+]);
 
 /** Seguidos, por respuesta: una conexión cortada o un JSON roto se piden otra vez. */
 const RETRIES = 2;
@@ -20,7 +26,7 @@ function client() {
     return new Anthropic({ apiKey: 'flux', fetch: api.ai.fetchFor('anthropic'), dangerouslyAllowBrowser: true });
 }
 
-export function anthropicSession({ model, system, tools }: SessionOptions): ModelSession {
+export function anthropicSession({ model, system, tools, effort }: SessionOptions): ModelSession {
     const anthropic = client();
     const messages: BetaMessageParam[] = [];
     const params = (): BetaMessageStreamParams => ({
@@ -37,7 +43,7 @@ export function anthropicSession({ model, system, tools }: SessionOptions): Mode
         cache_control: { type: 'ephemeral' },
         messages,
         thinking: { type: 'adaptive', display: 'summarized' },
-        output_config: { effort: 'medium' },
+        output_config: { effort: effort?.() ?? 'medium' },
         ...(WITH_FALLBACKS.has(model) && { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' }),
     });
 
@@ -65,7 +71,8 @@ export function anthropicSession({ model, system, tools }: SessionOptions): Mode
                     messages.push({ role: 'assistant', content: message.content });
                     return toReply(message);
                 } catch (error) {
-                    if (signal.aborted || error instanceof Anthropic.APIError || attempt >= RETRIES) throw friendly(error);
+                    if (signal.aborted || error instanceof Anthropic.APIError || attempt >= RETRIES)
+                        throw friendly(error);
                     handlers.restart();
                 }
             }
