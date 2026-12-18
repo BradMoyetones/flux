@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { platform, type } from '@tauri-apps/plugin-os';
 
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -20,6 +20,8 @@ export const window = {
 export const system = {
   platform: () => platform(),
   type: () => type(),
+  /** La dirección desde la que se ve una página, sin scripts y con su propio CSP. */
+  preview: async (html: string) => convertFileSrc(String(await invoke<number>('cmd_preview_html', { html })), 'flux-preview'),
   /** Abre un enlace en el navegador del sistema. */
   openUrl: (url: string) => invoke<void>('plugin:opener|open_url', { url }),
   /** Muestra un archivo en el explorador del sistema. */

@@ -61,6 +61,8 @@ pub fn run() {
         .plugin(tauri_plugin_os::init())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_notification::init())
+        .manage(crate::core::preview::Previews::default())
+        .register_uri_scheme_protocol(crate::core::preview::SCHEME, crate::core::preview::handle)
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.show();
