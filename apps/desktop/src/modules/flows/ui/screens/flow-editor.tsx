@@ -4,7 +4,7 @@ import { ReactFlowProvider } from '@xyflow/react';
 import { AlertTriangle } from 'lucide-react';
 import { Button } from '@flux/ui/button';
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@flux/ui/empty';
-import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@flux/ui/resizable';
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup, usePanelRef } from '@flux/ui/resizable';
 import { useTab } from '@/shared/state/tab-context';
 import { tabActions } from '@/shared/state/tabs';
 import { isMac } from '@/shared/utils/platform';
@@ -89,6 +89,7 @@ function Editor() {
     // En la ventana mínima no caben los dos laterales: manda el de la derecha, que se abrió por último.
     const left = layout.left && !(width > 0 && width < NARROW && right);
     const bottom = layout.bottom ?? hasNodes;
+    const bottomPanel = usePanelRef();
 
     // Se decide al abrir: añadir el primer nodo no abre el panel.
     useEffect(() => {
@@ -101,7 +102,7 @@ function Editor() {
         <div ref={ref} className="flex h-full flex-col">
             <FlowBar left={left} />
             <ResizablePanelGroup orientation="vertical" className="min-h-0 flex-1">
-                <ResizablePanel id="top" minSize={200}>
+                <ResizablePanel id="top" minSize={120}>
                     <ResizablePanelGroup orientation="horizontal">
                         {left && (
                             <>
@@ -131,8 +132,14 @@ function Editor() {
                 {bottom && (
                     <>
                         <ResizableHandle />
-                        <ResizablePanel id="bottom" defaultSize={200} minSize={120} maxSize="60%">
-                            <BottomPanel />
+                        <ResizablePanel
+                            id="bottom"
+                            panelRef={bottomPanel}
+                            defaultSize={200}
+                            minSize={120}
+                            maxSize="85%"
+                        >
+                            <BottomPanel panel={bottomPanel} />
                         </ResizablePanel>
                     </>
                 )}

@@ -22,6 +22,8 @@ interface EditorLayout {
     right: { kind: 'node'; id: string; tab: NodeTab } | { kind: 'flow' } | null;
     /** La ejecución elegida en el historial; `null`: la de ahora o la última. */
     run: string | null;
+    /** El nodo elegido en esa ejecución; sin él, el que falló o el último que corrió. */
+    node?: string;
     viewport?: Viewport;
 }
 

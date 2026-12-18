@@ -14,7 +14,7 @@ export function Tip({
     children: ReactNode;
 }) {
     return (
-        <Tooltip delayDuration={400}>
+        <Tooltip>
             <TooltipTrigger asChild>{children}</TooltipTrigger>
             <TooltipContent side={side} sideOffset={4}>
                 {text}

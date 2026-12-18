@@ -1,10 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { ChevronDown, ChevronUp, Clock, Hand, PanelBottom, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronUp, Clock, Hand, Maximize2, Minimize2, PanelBottom, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from 'cn';
 import { api, type NodeRunData, type NodeStatus, type RunDetail, type RunRecord } from '@flux/api';
 import { Button } from '@flux/ui/button';
 import { Empty, EmptyDescription } from '@flux/ui/empty';
+import type { usePanelRef } from '@flux/ui/resizable';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@flux/ui/tabs';
 import { confirmAction } from '@/components/confirm-dialog';
 import { StatusIcon } from '@/components/status';
@@ -20,7 +21,15 @@ import { NodeRunView } from './node-run-view';
 import { LINE_TAB, LINE_TABS } from './panel';
 
 /** La barra del panel de abajo. Cerrado, dice cómo fue la última ejecución. */
-export function BottomStrip({ open, children }: { open: boolean; children?: ReactNode }) {
+export function BottomStrip({
+    open,
+    children,
+    onDoubleClick,
+}: {
+    open: boolean;
+    children?: ReactNode;
+    onDoubleClick?: () => void;
+}) {
     useMinute();
     const { toggleBottom } = useEditor();
     const last = useFlowStore((s) => s.runs[0]) as RunRecord | undefined;
@@ -28,7 +37,11 @@ export function BottomStrip({ open, children }: { open: boolean; children?: Reac
     const label = open ? 'Ocultar el panel' : 'Mostrar el panel';
 
     return (
-        <div className="flex h-8 shrink-0 items-center gap-2 px-2">
+        <div
+            className="flex h-8 shrink-0 items-center gap-2 px-2"
+            // Como en los paneles de los editores de código: doble clic en la barra para ampliar.
+            onDoubleClick={(event) => event.target === event.currentTarget && onDoubleClick?.()}
+        >
             {open ? (
                 <TabsList variant="line" className={LINE_TABS}>
                     <TabsTrigger value="runs" className={LINE_TAB}>
@@ -63,9 +76,26 @@ export function BottomStrip({ open, children }: { open: boolean; children?: Reac
     );
 }
 
-export function BottomPanel() {
+/** Lo que crece el panel al ampliarlo. */
+const MAX = '85%';
+
+export function BottomPanel({ panel }: { panel: ReturnType<typeof usePanelRef> }) {
     const { arrange } = useEditor();
     const [tab, setTab] = useState('runs');
+    // El alto de antes de ampliar, para volver a él.
+    const [restore, setRestore] = useState<number | null>(null);
+    const toggleMax = () => {
+        const handle = panel.current;
+        if (!handle) return;
+        if (restore === null) {
+            setRestore(handle.getSize().inPixels);
+            handle.resize(MAX);
+        } else {
+            handle.resize(restore);
+            setRestore(null);
+        }
+    };
+    const maxLabel = restore === null ? 'Ampliar el panel' : 'Volver al tamaño de antes';
     const workflowId = useFlowStore((s) => s.workflowId);
     const loadRuns = useFlowStore((s) => s.loadRuns);
     const empty = useFlowStore((s) => s.runs.length === 0);
@@ -88,13 +118,18 @@ export function BottomPanel() {
 
     return (
         <Tabs value={tab} onValueChange={setTab} className="h-full gap-0 bg-background">
-            <BottomStrip open>
+            <BottomStrip open onDoubleClick={toggleMax}>
                 {tab === 'runs' && (
                     <Button variant="destructive" size="xs" disabled={empty} onClick={clear}>
                         <Trash2 />
                         Borrar historial
                     </Button>
                 )}
+                <Tip text={maxLabel} side="top">
+                    <Button variant="ghost" size="icon-xs" aria-label={maxLabel} onClick={toggleMax}>
+                        {restore === null ? <Maximize2 /> : <Minimize2 />}
+                    </Button>
+                </Tip>
             </BottomStrip>
             <TabsContent value="runs" className="min-h-0 border-t">
                 <Runs />
@@ -128,12 +163,11 @@ const row = (active: boolean) =>
 /** Las ejecuciones, los nodos de la elegida y qué recibió y devolvió cada uno. */
 function Runs() {
     const { arrange } = useEditor();
-    const chosen = useEditorLayout().run;
+    const { run: chosen, node: picked } = useEditorLayout();
     const runs = useFlowStore((s) => s.runs);
     const nodes = useFlowStore((s) => s.nodes);
     const isExecuting = useFlowStore((s) => s.isExecuting);
     const tested = useFlowStore((s) => s.tested);
-    const [picked, setPicked] = useState<string | null>(null);
 
     const live = isExecuting || tested;
     // Sin elegir ninguna se sigue la de ahora o, si no hay, la última.
@@ -210,7 +244,7 @@ function Runs() {
                         type="button"
                         aria-current={entry.id === e.id}
                         className={row(entry.id === e.id)}
-                        onClick={() => setPicked(e.id)}
+                        onClick={() => arrange({ node: e.id })}
                     >
                         <StatusIcon status={e.status} />
                         <span className="flex-1 truncate">{e.label}</span>
@@ -220,7 +254,7 @@ function Runs() {
                     </button>
                 ))}
             </div>
-            <div className="overflow-y-auto p-2">
+            <div className="flex min-h-0 flex-col">
                 {runId && run?.error && !entries.some((e) => e.error) && (
                     <p className="p-2 text-xs text-destructive">{run.error}</p>
                 )}
@@ -228,7 +262,7 @@ function Runs() {
                     (NOT_RUN[entry.status] ? (
                         <p className="p-2 text-xs text-muted-foreground">{NOT_RUN[entry.status]}</p>
                     ) : (
-                        <NodeRunView wide input={entry.input} output={entry.output} error={entry.error} />
+                        <NodeRunView input={entry.input} output={entry.output} error={entry.error} />
                     ))}
             </div>
         </div>
