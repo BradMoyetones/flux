@@ -6,6 +6,7 @@ import { tabScopedAtom } from '@/shared/state/tab-scoped';
 import { plain } from '@/shared/utils/plain';
 import { SECTIONS, type SectionId } from '../../lib/data';
 import { AboutSection } from './sections/about-section';
+import { AiSection } from './sections/ai-section';
 import { GeneralSection } from './sections/general-section';
 import { NotificationsSection } from './sections/notifications-section';
 import { SystemSection } from './sections/system-section';
@@ -16,6 +17,7 @@ const CONTENT: Record<SectionId, ComponentType> = {
     general: GeneralSection,
     whatsapp: WhatsAppSection,
     variables: VariablesSection,
+    ai: AiSection,
     notifications: NotificationsSection,
     system: SystemSection,
     about: AboutSection,

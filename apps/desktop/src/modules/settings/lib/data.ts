@@ -1,6 +1,6 @@
-import { Bell, Info, MessageSquare, Monitor, User, Variable, type LucideIcon } from 'lucide-react';
+import { Bell, Info, MessageSquare, Monitor, Sparkles, User, Variable, type LucideIcon } from 'lucide-react';
 
-export type SectionId = 'general' | 'whatsapp' | 'variables' | 'notifications' | 'system' | 'about';
+export type SectionId = 'general' | 'whatsapp' | 'variables' | 'ai' | 'notifications' | 'system' | 'about';
 
 /** Secciones de Ajustes. `keywords` son otras palabras con las que se puede buscar. */
 export const SECTIONS: { id: SectionId; label: string; icon: LucideIcon; keywords: string }[] = [
@@ -16,6 +16,12 @@ export const SECTIONS: { id: SectionId; label: string; icon: LucideIcon; keyword
         label: 'Variables',
         icon: Variable,
         keywords: 'secreto contraseña clave token credencial llavero',
+    },
+    {
+        id: 'ai',
+        label: 'IA',
+        icon: Sparkles,
+        keywords: 'asistente inteligencia artificial modelo key api anthropic claude openrouter gemini ollama lm studio',
     },
     { id: 'notifications', label: 'Notificaciones', icon: Bell, keywords: 'alerta aviso sonido silencio escritorio' },
     {

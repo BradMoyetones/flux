@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { api, CONFIG_CHANGED_EVENT, type AppConfig, type ConfigPatch, type NotificationConfig } from '@flux/api';
+import { api, CONFIG_CHANGED_EVENT, type AiConfig, type AppConfig, type ConfigPatch, type NotificationConfig } from '@flux/api';
 
 /**
  * Espejo en el frontend de la configuración del backend.
@@ -13,7 +13,15 @@ import { api, CONFIG_CHANGED_EVENT, type AppConfig, type ConfigPatch, type Notif
 
 type ConfigFields = Pick<
     AppConfig,
-    'isFirstTime' | 'userName' | 'theme' | 'avatarPath' | 'runInBackground' | 'autostart' | 'timezone' | 'notifications'
+    | 'isFirstTime'
+    | 'userName'
+    | 'theme'
+    | 'avatarPath'
+    | 'runInBackground'
+    | 'autostart'
+    | 'timezone'
+    | 'notifications'
+    | 'ai'
 >;
 
 const pickFields = (c: AppConfig): ConfigFields => ({
@@ -25,6 +33,7 @@ const pickFields = (c: AppConfig): ConfigFields => ({
     autostart: c.autostart,
     timezone: c.timezone,
     notifications: c.notifications,
+    ai: c.ai,
 });
 
 const DEFAULT_NOTIFICATIONS: NotificationConfig = {
@@ -35,6 +44,14 @@ const DEFAULT_NOTIFICATIONS: NotificationConfig = {
     sound: true,
     quietHours: false,
     onlyWhenUnfocused: true,
+};
+
+const DEFAULT_AI: AiConfig = {
+    provider: 'anthropic',
+    models: {},
+    localUrl: 'http://localhost:11434/v1',
+    confirmRuns: true,
+    confirmEdits: false,
 };
 
 interface UserState extends ConfigFields {
@@ -51,6 +68,7 @@ interface UserState extends ConfigFields {
     setAutostart: (val: boolean) => Promise<void>;
     setTimezone: (val: string) => Promise<void>;
     updateNotificationConfig: (partial: Partial<NotificationConfig>) => Promise<void>;
+    updateAiConfig: (partial: Partial<AiConfig>) => Promise<void>;
     uploadAvatar: () => Promise<void>;
     initStore: () => Promise<void>;
 }
@@ -81,6 +99,7 @@ export const useUserStore = create<UserState>((set, get) => {
         autostart: true,
         timezone: 'America/Bogota',
         notifications: { ...DEFAULT_NOTIFICATIONS },
+        ai: DEFAULT_AI,
 
         finishOnboarding: false,
         setFinishOnboarding: (val) => set({ finishOnboarding: val }),
@@ -94,6 +113,7 @@ export const useUserStore = create<UserState>((set, get) => {
         setTimezone: (val) => patch({ timezone: val }),
         updateNotificationConfig: (partial) =>
             patch({ notifications: { ...get().notifications, ...partial } }),
+        updateAiConfig: (partial) => patch({ ai: { ...get().ai, ...partial } }),
 
         uploadAvatar: async () => {
             try {
