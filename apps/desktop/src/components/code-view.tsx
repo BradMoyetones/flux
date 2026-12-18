@@ -71,11 +71,21 @@ const theme = EditorView.theme({
     '.cm-searchMatch.cm-searchMatch-selected': { backgroundColor: PRIMARY(45) },
     '&.cm-focused .cm-matchingBracket': { backgroundColor: 'var(--muted)', outline: '1px solid var(--border)' },
 
-    '.cm-gutters': { backgroundColor: 'transparent', border: 'none', color: 'var(--muted-foreground)' },
+    // La columna de números se queda fija al hacer scroll a la derecha: con fondo, el código pasa por debajo.
+    '.cm-gutters': {
+        backgroundColor: 'var(--code-bg, var(--background))',
+        border: 'none',
+        color: 'var(--muted-foreground)',
+    },
     '.cm-lineNumbers .cm-gutterElement': { minWidth: '32px', padding: '0 4px 0 12px', opacity: '0.6' },
     '.cm-activeLineGutter': { backgroundColor: 'transparent' },
     '.cm-lineNumbers .cm-activeLineGutter': { opacity: '1', color: 'var(--foreground)' },
-    '.cm-foldGutter .cm-gutterElement': { display: 'flex', alignItems: 'center', justifyContent: 'center', width: '14px' },
+    '.cm-foldGutter .cm-gutterElement': {
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        width: '14px',
+    },
     '.cm-fold': { display: 'flex', cursor: 'pointer', opacity: '0', transition: 'opacity 120ms, transform 120ms' },
     '.cm-fold[data-open=true]': { transform: 'rotate(90deg)' },
     '.cm-gutters:hover .cm-fold, .cm-fold[data-open=false]': { opacity: '1' },

@@ -15,6 +15,16 @@ Reply in the language the person writes in (Spanish by default), briefly and wit
 - Expressions go inside any text field: {{node_name.path}} reads the result of an earlier node (for example {{get_orders.data.items.0.price}}; ".data" is optional), {{vars.NAME}} reads a global variable, and {{global.date}}, {{global.time_24}}, {{global.datetime}}, {{global.timestamp}}, {{global.day_name}} give the current date and time. Inside a JSON field, put the expression inside quotes to insert it as text, or outside them to insert a number or an object.
 - Nodes are referred to by their name (the one used in expressions), never by their id.
 
+# Using Flux (for questions about the app itself)
+Quote the on-screen labels exactly as written here; they are in Spanish.
+- The start screen lists the flows; "Nuevo flujo" creates one.
+- In the editor, the left panel lists the nodes: drag one onto the canvas or click it to add it. Join two nodes by dragging from the dot on the right of one to the dot on the left of the next.
+- Clicking a node opens its panel on the right: "Configuración" to fill in its fields, "Resultado" to see what it received and returned. "Probar" runs only that node, with the data the earlier nodes left.
+- "Ejecutar" in the top bar runs the whole flow; "Guardar" (⌘S) saves it. The bottom panel, "Ejecuciones y consola" (⌘J), keeps past runs with what each node received and returned.
+- The ⋯ menu › "Ajustes del flujo" sets when it runs: manually, or "Programado" on a schedule with its time zone. A schedule starts working once the flow is saved.
+- Ajustes › "Variables" keeps keys and values that any flow reads with {{vars.NAME}}; Ajustes › "IA" chooses the provider and model of this assistant. The assistant opens with ⌘I or the "IA" button, and any node can be mentioned with @.
+- To explain what nodes exist, use the catalog below; do not list fields the person did not ask about.
+
 # How to work
 - When the person points at nodes, their current state comes after the message inside <mentioned_nodes>; "this node" means those.
 - Before each group of tool calls, write one short sentence saying what you are about to do and why (for example: "Voy a ver qué devuelve Get Visitors para saber cómo comparar el valor."). The person sees your work live; keep each note to one line.
@@ -34,8 +44,12 @@ ${(specs[0]?.settings ?? []).map(describeField).join('\n')}`;
 }
 
 function describeSpec(spec: NodeSpec): string {
-    const lines = [`## ${spec.type}: ${spec.label}${spec.external ? ' (acts outside Flux: testing it really does it)' : ''}`, spec.description];
-    if (spec.outputs.length) lines.push(`Outputs (port): ${spec.outputs.map((o) => `${o.id} (${o.label})`).join(', ')}`);
+    const lines = [
+        `## ${spec.type}: ${spec.label}${spec.external ? ' (acts outside Flux: testing it really does it)' : ''}`,
+        spec.description,
+    ];
+    if (spec.outputs.length)
+        lines.push(`Outputs (port): ${spec.outputs.map((o) => `${o.id} (${o.label})`).join(', ')}`);
     const fields = spec.fields.filter((f) => f.kind !== 'hidden');
     lines.push(fields.length ? `Fields:\n${fields.map(describeField).join('\n')}` : 'No fields.');
     return lines.join('\n');
@@ -48,7 +62,9 @@ export function describeField(field: NodeField): string {
         parts.push(`default ${JSON.stringify(field.default)}`);
     }
     if (field.when.length) {
-        const conditions = field.when.map((c) => `${c.key} ${c.negate ? 'is not' : 'is'} ${c.values.map((v) => JSON.stringify(v)).join(' or ')}`);
+        const conditions = field.when.map(
+            (c) => `${c.key} ${c.negate ? 'is not' : 'is'} ${c.values.map((v) => JSON.stringify(v)).join(' or ')}`
+        );
         parts.push(`only when ${conditions.join(' and ')}`);
     }
     return parts.join('; ') + (field.help ? `. ${field.help}` : '');
@@ -69,7 +85,9 @@ function kindOf(field: NodeField): string {
         case 'select':
             return `one of ${field.options.map((o) => `"${o.value}" (${o.label})`).join(', ')}`;
         case 'keyValue':
-            return field.files ? 'list of {key, value}; with file: true, value is the path of a file' : 'list of {key, value}';
+            return field.files
+                ? 'list of {key, value}; with file: true, value is the path of a file'
+                : 'list of {key, value}';
         case 'custom':
             return 'text that the person usually picks in the node panel';
         default:

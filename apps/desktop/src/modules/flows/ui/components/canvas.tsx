@@ -18,7 +18,7 @@ export function Canvas() {
     const specs = useNodeSpecs();
     const { right, viewport } = useEditorLayout();
     const { add, arrange, openNode } = useEditor();
-    const { screenToFlowPosition, flowToScreenPosition, fitView, setCenter, getZoom } = useReactFlow();
+    const { screenToFlowPosition, flowToScreenPosition, fitView, setCenter, getZoom, setViewport } = useReactFlow();
     const ready = useNodesInitialized();
     const box = useRef<HTMLDivElement>(null);
 
@@ -77,7 +77,15 @@ export function Canvas() {
                 onNodesChange={onNodesChange}
                 onEdgesChange={onEdgesChange}
                 onConnect={onConnect}
-                onMoveEnd={(_, next) => arrange({ viewport: next })}
+                onMoveEnd={(_, next) => {
+                    // Entre dos píxeles el texto se ve borroso: al soltar, el lienzo cae en uno entero.
+                    const snapped = { ...next, x: Math.round(next.x), y: Math.round(next.y) };
+                    if (snapped.x !== next.x || snapped.y !== next.y) setViewport(snapped);
+                    arrange({ viewport: snapped });
+                }}
+                // Lo mismo con los nodos: se mueven de píxel en píxel.
+                snapToGrid
+                snapGrid={SNAP}
                 onDragOver={(event) => {
                     event.preventDefault();
                     event.dataTransfer.dropEffect = 'move';
@@ -112,6 +120,7 @@ export function Canvas() {
 }
 
 const SMOOTH = { duration: 200 };
+const SNAP: [number, number] = [1, 1];
 
 function Zoom() {
     const { zoom } = useViewport();

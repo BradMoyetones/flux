@@ -5,6 +5,7 @@ import { Button } from '@flux/ui/button';
 import { Spinner } from '@flux/ui/spinner';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@flux/ui/tabs';
 import { InlineEdit } from '@/components/inline-edit';
+import { ScrollRow } from '@/components/scroll-row';
 import { StatusIcon, statusText } from '@/components/status';
 import { Tip } from '@/components/tip';
 import { plain } from '@/shared/utils/plain';
@@ -79,25 +80,27 @@ export function NodePanel({ id, tab }: { id: string; tab: NodeTab }) {
                     )
                 )}
             </PanelHeader>
-            <div className="flex h-9 shrink-0 items-center justify-between border-b px-2">
-                <TabsList variant="line" className={LINE_TABS}>
-                    <TabsTrigger value="config" className={LINE_TAB}>
-                        Configuración
-                    </TabsTrigger>
-                    <TabsTrigger value="result" className={LINE_TAB}>
-                        Resultado
-                    </TabsTrigger>
-                </TabsList>
-                <Tip text={`Otros nodos leen este resultado con {{${data.name}.data}}`}>
-                    <span>
-                        <InlineEdit
-                            value={data.name}
-                            label="Cambiar el identificador"
-                            onChange={rename}
-                            className="max-w-32 font-mono text-xs text-muted-foreground"
-                        />
-                    </span>
-                </Tip>
+            <div className="flex h-9 shrink-0 border-b">
+                <ScrollRow className="justify-between gap-2 px-2">
+                    <TabsList variant="line" className={LINE_TABS}>
+                        <TabsTrigger value="config" className={LINE_TAB}>
+                            Configuración
+                        </TabsTrigger>
+                        <TabsTrigger value="result" className={LINE_TAB}>
+                            Resultado
+                        </TabsTrigger>
+                    </TabsList>
+                    <Tip text={`Otros nodos leen este resultado con {{${data.name}.data}}`}>
+                        <span>
+                            <InlineEdit
+                                value={data.name}
+                                label="Cambiar el identificador"
+                                onChange={rename}
+                                className="max-w-32 font-mono text-xs text-muted-foreground"
+                            />
+                        </span>
+                    </Tip>
+                </ScrollRow>
             </div>
 
             <TabsContent value="config" className="min-h-0">
@@ -131,7 +134,10 @@ export function NodePanel({ id, tab }: { id: string; tab: NodeTab }) {
 
             <TabsContent value="result" className="flex min-h-0 flex-col">
                 {data.status ? (
-                    <p role="status" className="flex shrink-0 items-center gap-1.5 px-3 pt-3 pb-1 text-xs text-muted-foreground">
+                    <p
+                        role="status"
+                        className="flex shrink-0 items-center gap-1.5 px-3 pt-3 pb-1 text-xs text-muted-foreground"
+                    >
                         <StatusIcon status={data.status} />
                         {statusText(data.status)}
                         {data.status === 'success' && data.ms !== undefined && ` en ${duration(data.ms)}`}

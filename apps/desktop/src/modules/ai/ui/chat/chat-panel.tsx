@@ -19,6 +19,7 @@ import { ChatInput } from './chat-input';
 import { ChatEntry } from './chat-items';
 
 const STARTERS = [
+    '¿Cómo funciona Flux? Qué nodos hay y cómo se crea un flujo',
     'Explícame qué hace este flujo',
     'Revisa por qué falla y arréglalo',
     'Cada mañana a las 9, pide los datos de ayer a una API y mándame un resumen',
@@ -84,8 +85,8 @@ export function ChatPanel() {
                         </EmptyMedia>
                         <EmptyTitle>Conecta un modelo</EmptyTitle>
                         <EmptyDescription>
-                            Añade la key de {providerInfo(config.provider).label} en Ajustes › IA. Se guarda en el llavero del
-                            sistema y solo se envía al proveedor.
+                            Añade la key de {providerInfo(config.provider).label} en Ajustes › IA. Se guarda en el
+                            llavero del sistema y solo se envía al proveedor.
                         </EmptyDescription>
                     </EmptyHeader>
                     <EmptyContent>
@@ -105,8 +106,8 @@ export function ChatPanel() {
                                     </span>
                                     <p className="font-medium">¿Qué quieres automatizar?</p>
                                     <p className="text-xs text-pretty text-muted-foreground">
-                                        Describe la tarea y la armo aquí, con los nodos de Flux. Lo que haga se deshace con{' '}
-                                        {shortcut('Z')}.
+                                        Describe la tarea y la armo aquí, con los nodos de Flux. Lo que haga se deshace
+                                        con {shortcut('Z')}.
                                     </p>
                                 </div>
                                 {STARTERS.map((starter) => (

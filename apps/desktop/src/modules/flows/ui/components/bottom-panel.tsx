@@ -8,6 +8,7 @@ import { Empty, EmptyDescription } from '@flux/ui/empty';
 import type { usePanelRef } from '@flux/ui/resizable';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@flux/ui/tabs';
 import { confirmAction } from '@/components/confirm-dialog';
+import { ScrollRow } from '@/components/scroll-row';
 import { StatusIcon } from '@/components/status';
 import { Tip } from '@/components/tip';
 import { useMinute } from '@/shared/hooks/use-minute';
@@ -38,40 +39,42 @@ export function BottomStrip({
 
     return (
         <div
-            className="flex h-8 shrink-0 items-center gap-2 px-2"
+            className="flex h-8 shrink-0"
             // Como en los paneles de los editores de código: doble clic en la barra para ampliar.
-            onDoubleClick={(event) => event.target === event.currentTarget && onDoubleClick?.()}
+            onDoubleClick={(event) => !(event.target as Element).closest('button') && onDoubleClick?.()}
         >
-            {open ? (
-                <TabsList variant="line" className={LINE_TABS}>
-                    <TabsTrigger value="runs" className={LINE_TAB}>
-                        Ejecuciones
-                    </TabsTrigger>
-                    <TabsTrigger value="console" className={LINE_TAB}>
-                        Consola
-                    </TabsTrigger>
-                </TabsList>
-            ) : (
-                <>
-                    <Button variant="ghost" size="xs" onClick={toggleBottom}>
-                        <PanelBottom />
-                        Ejecuciones y consola
+            <ScrollRow className="gap-2 px-2">
+                {open ? (
+                    <TabsList variant="line" className={LINE_TABS}>
+                        <TabsTrigger value="runs" className={LINE_TAB}>
+                            Ejecuciones
+                        </TabsTrigger>
+                        <TabsTrigger value="console" className={LINE_TAB}>
+                            Consola
+                        </TabsTrigger>
+                    </TabsList>
+                ) : (
+                    <>
+                        <Button variant="ghost" size="xs" onClick={toggleBottom}>
+                            <PanelBottom />
+                            Ejecuciones y consola
+                        </Button>
+                        {(isExecuting || last) && (
+                            <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                                <StatusIcon status={isExecuting ? 'running' : last!.status} />
+                                {isExecuting ? 'En marcha' : `Última ${ago(last!.startedAt)}`}
+                            </span>
+                        )}
+                    </>
+                )}
+                <div className="flex-1" />
+                {children}
+                <Tip text={label} keys={shortcut('J')} side="top">
+                    <Button variant="ghost" size="icon-xs" aria-label={label} onClick={toggleBottom}>
+                        {open ? <ChevronDown /> : <ChevronUp />}
                     </Button>
-                    {(isExecuting || last) && (
-                        <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                            <StatusIcon status={isExecuting ? 'running' : last!.status} />
-                            {isExecuting ? 'En marcha' : `Última ${ago(last!.startedAt)}`}
-                        </span>
-                    )}
-                </>
-            )}
-            <div className="flex-1" />
-            {children}
-            <Tip text={label} keys={shortcut('J')} side="top">
-                <Button variant="ghost" size="icon-xs" aria-label={label} onClick={toggleBottom}>
-                    {open ? <ChevronDown /> : <ChevronUp />}
-                </Button>
-            </Tip>
+                </Tip>
+            </ScrollRow>
         </div>
     );
 }

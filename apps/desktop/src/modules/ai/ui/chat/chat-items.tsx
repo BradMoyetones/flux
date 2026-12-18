@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { memo, useState, type ReactNode } from 'react';
 import { Streamdown, type Components } from 'streamdown';
 import {
     AlertCircle,
@@ -25,8 +25,8 @@ import { shortcut } from '@/shared/utils/platform';
 import type { ChatItem, ToolItem, ToolState } from '../../core/transcript';
 import { answer, toggleCheckpoint } from '../../stores/chat-actions';
 
-/** Un elemento de la conversación. */
-export function ChatEntry({ item }: { item: ChatItem }) {
+/** Un elemento de la conversación. Con `memo`, mientras llega texto solo se repinta el que cambia. */
+export const ChatEntry = memo(function ChatEntry({ item }: { item: ChatItem }) {
     switch (item.kind) {
         case 'user':
             return <UserMessage item={item} />;
@@ -40,13 +40,22 @@ export function ChatEntry({ item }: { item: ChatItem }) {
             return <Checkpoint item={item} />;
         case 'notice':
             return (
-                <p className={cn('flex items-start gap-1.5 text-xs', item.tone === 'error' ? 'text-destructive' : 'text-muted-foreground')}>
-                    {item.tone === 'error' ? <AlertCircle className="mt-px size-3.5 shrink-0" /> : <Info className="mt-px size-3.5 shrink-0" />}
+                <p
+                    className={cn(
+                        'flex items-start gap-1.5 text-xs',
+                        item.tone === 'error' ? 'text-destructive' : 'text-muted-foreground'
+                    )}
+                >
+                    {item.tone === 'error' ? (
+                        <AlertCircle className="mt-px size-3.5 shrink-0" />
+                    ) : (
+                        <Info className="mt-px size-3.5 shrink-0" />
+                    )}
                     <span className="text-pretty">{item.text}</span>
                 </p>
             );
     }
-}
+});
 
 function UserMessage({ item }: { item: Extract<ChatItem, { kind: 'user' }> }) {
     return (
@@ -68,8 +77,12 @@ function UserMessage({ item }: { item: Extract<ChatItem, { kind: 'user' }> }) {
 
 const MARKDOWN: Components = {
     p: ({ children }) => <p className="mb-2 text-pretty last:mb-0">{children}</p>,
-    ul: ({ children }) => <ul className="mb-2 list-disc space-y-1 pl-5 marker:text-muted-foreground last:mb-0">{children}</ul>,
-    ol: ({ children }) => <ol className="mb-2 list-decimal space-y-1 pl-5 marker:text-muted-foreground last:mb-0">{children}</ol>,
+    ul: ({ children }) => (
+        <ul className="mb-2 list-disc space-y-1 pl-5 marker:text-muted-foreground last:mb-0">{children}</ul>
+    ),
+    ol: ({ children }) => (
+        <ol className="mb-2 list-decimal space-y-1 pl-5 marker:text-muted-foreground last:mb-0">{children}</ol>
+    ),
     strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
     a: ({ children, href }) => (
         <a href={href} target="_blank" rel="noopener noreferrer" className="font-medium underline underline-offset-3">
@@ -102,7 +115,9 @@ function Thinking({ item }: { item: Extract<ChatItem, { kind: 'thinking' }> }) {
             <div className="text-xs text-muted-foreground">
                 <p className="shimmer w-fit">Pensando…</p>
                 {item.text && (
-                    <p className="mt-1 line-clamp-3 border-l-2 pl-2.5 leading-relaxed text-pretty">{item.text.slice(-220)}</p>
+                    <p className="mt-1 line-clamp-3 border-l-2 pl-2.5 leading-relaxed text-pretty">
+                        {item.text.slice(-220)}
+                    </p>
                 )}
             </div>
         );
@@ -110,12 +125,18 @@ function Thinking({ item }: { item: Extract<ChatItem, { kind: 'thinking' }> }) {
     const seconds = Math.max(1, Math.round(item.ms / 1000));
     return (
         <div className="text-xs text-muted-foreground">
-            <button type="button" onClick={() => setOpen(!open)} className="flex items-center gap-1 hover:text-foreground">
+            <button
+                type="button"
+                onClick={() => setOpen(!open)}
+                className="flex items-center gap-1 hover:text-foreground"
+            >
                 <Sparkles className="size-3" />
                 Pensó {seconds} s
                 <ChevronDown className={cn('size-3 transition-transform', !open && '-rotate-90')} />
             </button>
-            {open && item.text && <p className="mt-1 border-l-2 pl-2.5 leading-relaxed whitespace-pre-wrap">{item.text}</p>}
+            {open && item.text && (
+                <p className="mt-1 border-l-2 pl-2.5 leading-relaxed whitespace-pre-wrap">{item.text}</p>
+            )}
         </div>
     );
 }
@@ -154,19 +175,30 @@ function ToolCard({ item }: { item: ToolItem }) {
                 item.state === 'error' && 'border-destructive/30'
             )}
         >
-            <button type="button" onClick={() => setOpen(!open)} className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left">
+            <button
+                type="button"
+                onClick={() => setOpen(!open)}
+                className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left"
+            >
                 {TOOL_ICON[item.state]}
                 <span className={cn('min-w-0 flex-1 truncate', busy && 'shimmer')}>{item.title}</span>
                 <code className="shrink-0 font-mono text-[11px] text-muted-foreground">{item.name}</code>
-                <ChevronRight className={cn('size-3 shrink-0 text-muted-foreground transition-transform', open && 'rotate-90')} />
+                <ChevronRight
+                    className={cn('size-3 shrink-0 text-muted-foreground transition-transform', open && 'rotate-90')}
+                />
             </button>
             {item.diff && (
                 <div className="mx-2.5 mb-2 overflow-hidden rounded-md border">
                     {item.diff.map((d) => (
-                        <div key={d.key} className="grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)] border-b text-[12px] last:border-0">
+                        <div
+                            key={d.key}
+                            className="grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)] border-b text-[12px] last:border-0"
+                        >
                             <span className="truncate bg-muted/50 px-2 py-1 text-muted-foreground">{d.field}</span>
                             <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 px-2 py-1 break-all">
-                                <span className="text-destructive line-through decoration-destructive/50">{d.before}</span>
+                                <span className="text-destructive line-through decoration-destructive/50">
+                                    {d.before}
+                                </span>
                                 <span className="text-muted-foreground">→</span>
                                 <span className="font-medium text-success">{d.after}</span>
                             </span>
@@ -174,7 +206,9 @@ function ToolCard({ item }: { item: ToolItem }) {
                     ))}
                 </div>
             )}
-            {item.state === 'error' && item.result && <p className="line-clamp-3 px-2.5 pb-2 pl-8 text-destructive">{item.result}</p>}
+            {item.state === 'error' && item.result && (
+                <p className="line-clamp-3 px-2.5 pb-2 pl-8 text-destructive">{item.result}</p>
+            )}
             {ask && (
                 <div className="px-2.5 pb-2.5 pl-8">
                     <p className="font-medium text-foreground">{ask.title}</p>
@@ -197,13 +231,23 @@ function ToolCard({ item }: { item: ToolItem }) {
                     {item.input !== undefined && (
                         <>
                             <p className="text-[11px] text-muted-foreground">Entrada</p>
-                            <CodeView value={JSON.stringify(item.input, null, 2)} lang="json" className="max-h-40 rounded-md border" />
+                            <CodeView
+                                value={JSON.stringify(item.input, null, 2)}
+                                lang="json"
+                                wrap
+                                className={cn('max-h-40 [&_.cm-editor]:max-h-[calc(10rem-2px)]', SMALL_CODE)}
+                            />
                         </>
                     )}
                     {item.result && (
                         <>
                             <p className="text-[11px] text-muted-foreground">Resultado</p>
-                            <CodeView value={pretty(item.result)} lang="json" wrap className="max-h-48 rounded-md border" />
+                            <CodeView
+                                value={pretty(item.result)}
+                                lang="json"
+                                wrap
+                                className={cn('max-h-48 [&_.cm-editor]:max-h-[calc(12rem-2px)]', SMALL_CODE)}
+                            />
                         </>
                     )}
                 </div>
@@ -211,6 +255,9 @@ function ToolCard({ item }: { item: ToolItem }) {
         </div>
     );
 }
+
+// El editor no crece más que su caja: así tiene su propio scroll, sutil, dentro del chat.
+const SMALL_CODE = 'h-auto rounded-md border [--code-bg:var(--card)] [&_.cm-scroller]:no-scrollbar';
 
 function pretty(text: string): string {
     try {
