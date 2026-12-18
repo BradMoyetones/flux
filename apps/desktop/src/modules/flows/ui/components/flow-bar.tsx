@@ -1,4 +1,4 @@
-import { Clock, Hand, PanelLeft, Play, Redo2, RotateCcw, Save, Settings2, Square, Undo2 } from 'lucide-react';
+import { Clock, Hand, PanelLeft, Play, Redo2, RotateCcw, Save, Settings2, Sparkles, Square, Undo2 } from 'lucide-react';
 import { Button } from '@flux/ui/button';
 import { ActionsMenu } from '@/components/actions';
 import { InlineEdit } from '@/components/inline-edit';
@@ -10,7 +10,7 @@ import { useTabId } from '@/shared/state/tab-context';
 import { shiftShortcut, shortcut } from '@/shared/utils/platform';
 import { soon } from '@/shared/utils/time';
 import { useFlowDirty, useFlowStore, type FlowState } from '../../core/use-flow-store';
-import { useEditor } from '../use-editor';
+import { useEditor, useEditorLayout } from '../use-editor';
 
 function whenItRuns({ trigger, savedTrigger, schedule }: FlowState): string {
     if (trigger.type !== 'cron') return 'Manual';
@@ -20,7 +20,8 @@ function whenItRuns({ trigger, savedTrigger, schedule }: FlowState): string {
 
 export function FlowBar({ left }: { left: boolean }) {
     useMinute();
-    const { save, execute, arrange, toggleLeft } = useEditor();
+    const { save, execute, arrange, toggleLeft, toggleChat } = useEditor();
+    const chat = useEditorLayout().chat;
     const dirty = useFlowDirty(useTabId());
     const path = useFlowStore((s) => s.workflowPath)!;
     const name = useFlowStore((s) => s.workflowName);
@@ -107,6 +108,12 @@ export function FlowBar({ left }: { left: boolean }) {
                     </Button>
                 </Tip>
             )}
+            <Tip text={chat ? 'Ocultar el asistente' : 'Pedirle algo a la IA'} keys={shortcut('I')}>
+                <Button variant="ghost" size="sm" aria-pressed={chat} onClick={toggleChat} className={chat ? 'bg-accent' : undefined}>
+                    <Sparkles className="text-primary" />
+                    IA
+                </Button>
+            </Tip>
             <ActionsMenu
                 label="Más acciones del flujo"
                 actions={[

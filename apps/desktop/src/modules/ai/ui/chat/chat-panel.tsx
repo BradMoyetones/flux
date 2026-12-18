@@ -1,0 +1,142 @@
+import { useEffect, useRef } from 'react';
+import { KeyRound, Plus, Sparkles, X } from 'lucide-react';
+import { Button } from '@flux/ui/button';
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@flux/ui/empty';
+import { Tip } from '@/components/tip';
+import { useFlowStoreApi } from '@/modules/flows/core/use-flow-store';
+import { useNodeSpecs } from '@/modules/flows/plugins/specs';
+import { useEditor } from '@/modules/flows/ui/use-editor';
+import { openSettings } from '@/modules/settings/ui/screens';
+import { useUserStore } from '@/shared/stores/user-store';
+import { useTabId } from '@/shared/state/tab-context';
+import { shortcut } from '@/shared/utils/platform';
+import { providerInfo } from '../../core/providers';
+import { clear, send, setDraft, focusChat } from '../../stores/chat-actions';
+import { useChat } from '../../stores/chat-store';
+import { isReady, useKeysStore } from '../../stores/keys-store';
+import { ChatInput } from './chat-input';
+import { ChatEntry } from './chat-items';
+
+const STARTERS = [
+    'Explícame qué hace este flujo',
+    'Revisa por qué falla y arréglalo',
+    'Cada mañana a las 9, pide los datos de ayer a una API y mándame un resumen',
+];
+
+/** La columna del asistente: la conversación de esta pestaña con el flujo abierto. */
+export function ChatPanel() {
+    const tabId = useTabId();
+    const flow = useFlowStoreApi();
+    const specs = useNodeSpecs();
+    const { openNode, toggleChat } = useEditor();
+    const config = useUserStore((s) => s.ai);
+    const keys = useKeysStore((s) => s.keys);
+    const keysLoaded = useKeysStore((s) => s.loaded);
+    const items = useChat((s) => s.items);
+    const running = useChat((s) => s.running);
+    const scroller = useRef<HTMLDivElement>(null);
+
+    useEffect(() => {
+        if (!keysLoaded) useKeysStore.getState().load();
+    }, [keysLoaded]);
+
+    // Sigue al final mientras llega la respuesta.
+    useEffect(() => {
+        const el = scroller.current;
+        if (el) el.scrollTo({ top: el.scrollHeight });
+    }, [items]);
+
+    const ready = isReady(config.provider, keys);
+    const onSend = () => send(tabId, { flow, specs, reveal: openNode });
+
+    return (
+        <div className="flex h-full flex-col bg-background">
+            <div className="flex h-9 shrink-0 items-center gap-1 border-b pr-1 pl-3">
+                <Sparkles className="size-4 text-primary" />
+                <span className="font-medium">Asistente</span>
+                <div className="flex-1" />
+                <Tip text="Nueva conversación">
+                    <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label="Nueva conversación"
+                        disabled={running || !items.length}
+                        onClick={() => clear(tabId, flow)}
+                    >
+                        <Plus />
+                    </Button>
+                </Tip>
+                <Tip text="Cerrar" keys={shortcut('I')}>
+                    <Button variant="ghost" size="icon-sm" aria-label="Cerrar el asistente" onClick={toggleChat}>
+                        <X />
+                    </Button>
+                </Tip>
+            </div>
+
+            {!keysLoaded ? (
+                <div className="flex-1" />
+            ) : !ready ? (
+                <Empty className="flex-1">
+                    <EmptyHeader>
+                        <EmptyMedia variant="icon">
+                            <KeyRound />
+                        </EmptyMedia>
+                        <EmptyTitle>Conecta un modelo</EmptyTitle>
+                        <EmptyDescription>
+                            Añade la key de {providerInfo(config.provider).label} en Ajustes › IA. Se guarda en el llavero del
+                            sistema y solo se envía al proveedor.
+                        </EmptyDescription>
+                    </EmptyHeader>
+                    <EmptyContent>
+                        <Button size="sm" onClick={() => openSettings('ai')}>
+                            Abrir Ajustes › IA
+                        </Button>
+                    </EmptyContent>
+                </Empty>
+            ) : (
+                <>
+                    <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
+                        {items.length === 0 ? (
+                            <div className="flex h-full flex-col gap-2 p-3">
+                                <div className="flex flex-1 flex-col items-center justify-center gap-2 px-4 text-center">
+                                    <span className="grid size-10 place-items-center rounded-full bg-primary/10 text-primary">
+                                        <Sparkles className="size-5" />
+                                    </span>
+                                    <p className="font-medium">¿Qué quieres automatizar?</p>
+                                    <p className="text-xs text-pretty text-muted-foreground">
+                                        Describe la tarea y la armo aquí, con los nodos de Flux. Lo que haga se deshace con{' '}
+                                        {shortcut('Z')}.
+                                    </p>
+                                </div>
+                                {STARTERS.map((starter) => (
+                                    <button
+                                        key={starter}
+                                        type="button"
+                                        onClick={() => {
+                                            setDraft(tabId, starter);
+                                            focusChat(tabId);
+                                        }}
+                                        className="rounded-lg border bg-card px-3 py-2 text-left text-xs hover:border-primary/40 hover:bg-primary/5"
+                                    >
+                                        {starter}
+                                    </button>
+                                ))}
+                            </div>
+                        ) : (
+                            <div className="flex flex-col gap-2.5 p-3 text-[13px]" aria-live="polite">
+                                {items.map((item) => (
+                                    <div key={item.id} className="ai-in flex flex-col">
+                                        <ChatEntry item={item} />
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+                    <div className="shrink-0 p-2 pt-0">
+                        <ChatInput config={config} onSend={onSend} />
+                    </div>
+                </>
+            )}
+        </div>
+    );
+}

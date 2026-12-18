@@ -1,6 +1,6 @@
 import { memo } from 'react';
 import { Position, type NodeProps } from '@xyflow/react';
-import { Copy, Pencil, Play, Trash2 } from 'lucide-react';
+import { Copy, Pencil, Play, Sparkles, Trash2 } from 'lucide-react';
 import { cn } from 'cn';
 import { Badge } from '@flux/ui/badge';
 import { BaseHandle } from '@flux/ui/react-flow/base-handle';
@@ -8,6 +8,7 @@ import { BaseNode } from '@flux/ui/react-flow/base-node';
 import { LabeledHandle } from '@flux/ui/react-flow/labeled-handle';
 import { ActionsContextMenu, type Action } from '@/components/actions';
 import { StatusIcon } from '@/components/status';
+import { useChat } from '@/modules/ai/stores/chat-store';
 import { shortcut } from '@/shared/utils/platform';
 import { duration } from '@/shared/utils/time';
 import { useFlowStoreApi, type AppNode } from '../core/use-flow-store';
@@ -21,7 +22,9 @@ const HANDLE = { top: 28 };
 export const FlowNode = memo(({ id, type, data, selected }: NodeProps<AppNode>) => {
     const spec = useNodeSpec(type);
     const flow = useFlowStoreApi();
-    const { test, openNode, duplicate } = useEditor();
+    const { test, openNode, duplicate, askAi } = useEditor();
+    // Lo que tocó la IA brilla mientras sigue trabajando.
+    const glowing = useChat((s) => s.running) && !!data.ai;
     const Icon = nodeIcon(spec?.icon);
 
     let choice: string | undefined;
@@ -36,6 +39,7 @@ export const FlowNode = memo(({ id, type, data, selected }: NodeProps<AppNode>) 
     const actions: Action[] = [
         { label: 'Probar', icon: Play, disabled: !spec || data.status === 'running', run: () => test(id) },
         { label: 'Configurar', icon: Pencil, run: () => openNode(id) },
+        { label: 'Preguntar a la IA', icon: Sparkles, keys: shortcut('I'), run: () => askAi(id) },
         { label: 'Duplicar', icon: Copy, keys: shortcut('D'), run: () => duplicate(id) },
         '-',
         { label: 'Eliminar', icon: Trash2, keys: '⌫', destructive: true, run: () => flow.getState().removeNode(id) },
@@ -43,14 +47,21 @@ export const FlowNode = memo(({ id, type, data, selected }: NodeProps<AppNode>) 
 
     return (
         <ActionsContextMenu actions={actions}>
-            <div>
+            <div className={cn('relative', data.ai === 'new' && 'ai-in')}>
+                {data.ai && (
+                    <span className="absolute -top-2.5 right-2 z-10 flex h-4.5 items-center gap-0.5 rounded-full bg-primary px-1.5 text-[10px] font-medium text-primary-foreground shadow-sm">
+                        <Sparkles className="size-2.5" />
+                        {data.ai === 'new' ? 'Nuevo' : 'Cambiado'}
+                    </span>
+                )}
                 <BaseNode
                     className={cn(
                         'w-56 rounded-lg text-[13px] shadow-sm outline-none',
                         data.status === 'error' && 'border-destructive',
                         data.status === 'running' && 'border-primary',
                         data.status === 'skipped' && 'opacity-60',
-                        selected && 'ring-2 ring-primary/40'
+                        selected && 'ring-2 ring-primary/40',
+                        glowing && 'ai-glow'
                     )}
                 >
                     <div className="flex h-8 items-center gap-2 px-2.5">

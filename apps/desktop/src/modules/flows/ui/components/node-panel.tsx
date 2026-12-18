@@ -1,4 +1,4 @@
-import { Play } from 'lucide-react';
+import { Play, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@flux/api';
 import { Button } from '@flux/ui/button';
@@ -8,6 +8,7 @@ import { InlineEdit } from '@/components/inline-edit';
 import { StatusIcon, statusText } from '@/components/status';
 import { Tip } from '@/components/tip';
 import { plain } from '@/shared/utils/plain';
+import { shortcut } from '@/shared/utils/platform';
 import { duration } from '@/shared/utils/time';
 import { useFlowStore } from '../../core/use-flow-store';
 import { ConfigForm } from '../../plugins/config-form';
@@ -22,7 +23,7 @@ export function NodePanel({ id, tab }: { id: string; tab: NodeTab }) {
     const node = useFlowStore((s) => s.nodes.find((n) => n.id === id));
     const updateNode = useFlowStore((s) => s.updateNode);
     const renameNode = useFlowStore((s) => s.renameNode);
-    const { openNode, test, arrange } = useEditor();
+    const { openNode, test, arrange, askAi } = useEditor();
     const spec = useNodeSpec(node?.type);
     if (!node) return null;
 
@@ -48,6 +49,11 @@ export function NodePanel({ id, tab }: { id: string; tab: NodeTab }) {
                     className="font-medium"
                 />
                 <div className="flex-1" />
+                <Tip text="Preguntar a la IA sobre este nodo" keys={shortcut('I')}>
+                    <Button variant="ghost" size="icon-sm" aria-label="Preguntar a la IA" onClick={() => askAi(id)}>
+                        <Sparkles className="text-primary" />
+                    </Button>
+                </Tip>
                 {data.testing ? (
                     <Button
                         variant="destructive"
@@ -140,6 +146,7 @@ export function NodePanel({ id, tab }: { id: string; tab: NodeTab }) {
                     output={data.output}
                     error={data.error}
                     onExpand={() => arrange({ bottom: true, run: null, node: id })}
+                    onExplain={() => askAi(id)}
                 />
             </TabsContent>
         </Tabs>

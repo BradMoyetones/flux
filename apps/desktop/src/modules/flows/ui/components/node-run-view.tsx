@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Braces, Copy, Maximize2, WrapText } from 'lucide-react';
+import { Braces, Copy, Maximize2, Sparkles, WrapText } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from 'cn';
 import { api, type NodeRunData } from '@flux/api';
@@ -40,9 +40,12 @@ export function NodeRunView({
     output,
     error,
     onExpand,
+    onExplain,
 }: Partial<NodeRunData> & {
     /** Si se da, un botón para verlo en grande. */
     onExpand?: () => void;
+    /** Si se da, un botón para preguntar a la IA por el error. */
+    onExplain?: () => void;
 }) {
     const response = asResponse(output);
     const views = viewsOf(input, output, response);
@@ -71,9 +74,15 @@ export function NodeRunView({
     return (
         <div className="@container flex h-full min-h-0 flex-col">
             {error && (
-                <p role="alert" className="m-2 rounded-md bg-destructive/10 p-2 text-xs wrap-break-word text-destructive">
+                <div role="alert" className="m-2 rounded-md bg-destructive/10 p-2 text-xs wrap-break-word text-destructive">
                     {error}
-                </p>
+                    {onExplain && (
+                        <Button size="xs" variant="outline" className="mt-2 flex" onClick={onExplain}>
+                            <Sparkles />
+                            Explicar el error
+                        </Button>
+                    )}
+                </div>
             )}
             {view && (
                 <Tabs value={view.id} onValueChange={setPicked} className="min-h-0 flex-1 gap-0">

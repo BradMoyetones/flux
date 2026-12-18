@@ -59,7 +59,61 @@
     border-radius: 10px;
 }
 
+/* Asistente de IA: lo que entra en el chat o en el lienzo, lo que tocó mientras trabaja y lo que está en curso. */
+@keyframes ai-in {
+    from {
+        opacity: 0;
+        transform: translateY(6px) scale(0.97);
+    }
+    to {
+        opacity: 1;
+        transform: none;
+    }
+}
+.ai-in {
+    animation: ai-in 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes ai-glow {
+    0%,
+    100% {
+        box-shadow:
+            0 0 0 2px color-mix(in oklch, var(--primary) 55%, transparent),
+            0 0 18px -2px color-mix(in oklch, var(--primary) 45%, transparent);
+    }
+    50% {
+        box-shadow:
+            0 0 0 2px color-mix(in oklch, var(--primary) 25%, transparent),
+            0 0 6px -2px color-mix(in oklch, var(--primary) 20%, transparent);
+    }
+}
+.ai-glow {
+    animation: ai-glow 1.6s ease-in-out infinite;
+}
+@keyframes shimmer {
+    from {
+        background-position: 100% 0;
+    }
+    to {
+        background-position: -100% 0;
+    }
+}
+.shimmer {
+    background: linear-gradient(90deg, var(--muted-foreground) 40%, var(--foreground) 50%, var(--muted-foreground) 60%) 0 0 / 200% 100%;
+    background-clip: text;
+    color: transparent;
+    animation: shimmer 1.6s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
+    .ai-in,
+    .ai-glow,
+    .shimmer {
+        animation: none !important;
+    }
+    .shimmer {
+        color: var(--muted-foreground);
+    }
+
     *,
     ::before,
     ::after {
