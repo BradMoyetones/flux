@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Check, ChevronRight, ChevronsUpDown, Settings2 } from 'lucide-react';
 import { cn } from 'cn';
-import type { AiConfig, AiProvider } from '@flux/api';
+import type { AiConfig, AiEffort, AiProvider } from '@flux/api';
 import { Button } from '@flux/ui/button';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@flux/ui/command';
 import {
@@ -15,13 +15,22 @@ import {
     DropdownMenuTrigger,
 } from '@flux/ui/dropdown-menu';
 import { Popover, PopoverContent, PopoverTrigger } from '@flux/ui/popover';
-import { modelSections, providerInfo, visibleSections } from '../../core/providers';
+import {
+    chosenEffort,
+    EFFORT_LABELS,
+    effortLevels,
+    modelSections,
+    providerInfo,
+    visibleSections,
+} from '../../core/providers';
 import { useModels } from '../../stores/models-store';
+import { EffortMenu } from './effort-picker';
 import { ProviderLogo } from './provider-logo';
 
 /**
  * Elegir modelo: los recomendados arriba. Con muchos (OpenRouter tiene cientos) se busca, y solo se
- * pintan los primeros que coinciden. Con `onProvider`, también se cambia de proveedor sin ir a Ajustes.
+ * pintan los primeros que coinciden. Con `onProvider`, también se cambia de proveedor sin ir a Ajustes,
+ * y con `onEffort`, cuánto piensa el modelo (si lo admite).
  */
 export function ModelPicker({
     config,
@@ -33,6 +42,7 @@ export function ModelPicker({
     providers,
     onProvider,
     onSettings,
+    onEffort,
 }: {
     config: AiConfig;
     /** Ya se puede hablar con el proveedor: sin eso no hay lista que pedir. */
@@ -46,6 +56,7 @@ export function ModelPicker({
     onProvider?: (provider: AiProvider) => void;
     /** Un acceso a Ajustes › IA, junto a los proveedores. */
     onSettings?: () => void;
+    onEffort?: (effort: AiEffort | undefined) => void;
 }) {
     const [open, setOpen] = useState(false);
     const [query, setQuery] = useState('');
@@ -54,6 +65,8 @@ export function ModelPicker({
     const all = sections.flatMap((section) => section.models);
     const current = all.find((m) => m.id === value);
     const label = current?.label ?? value ?? (loading ? 'Cargando modelos…' : 'Elige un modelo');
+    const levels = onEffort ? effortLevels(config.provider, current) : [];
+    const effort = levels.length ? chosenEffort(config, current) : undefined;
     // Solo se calcula y se pinta con el selector abierto.
     const visible = open ? visibleSections(sections, query) : null;
 
@@ -82,23 +95,31 @@ export function ModelPicker({
                 >
                     <ProviderLogo provider={config.provider} className="size-3.5" />
                     <span className="truncate">{label}</span>
+                    {effort && <span className="shrink-0 opacity-70">· {EFFORT_LABELS[effort]}</span>}
                     <ChevronsUpDown className="ml-auto opacity-50" />
                 </Button>
             </PopoverTrigger>
             <PopoverContent align="start" className="w-(--radix-popover-trigger-width) min-w-80 p-0">
-                {onProvider && (
-                    <ProviderMenu
-                        current={config.provider}
-                        providers={providers ?? [config.provider]}
-                        onProvider={onProvider}
-                        onSettings={
-                            onSettings &&
-                            (() => {
-                                setOpen(false);
-                                onSettings();
-                            })
-                        }
-                    />
+                {(onProvider || levels.length > 0) && (
+                    <div className="border-b p-1">
+                        {onProvider && (
+                            <ProviderMenu
+                                current={config.provider}
+                                providers={providers ?? [config.provider]}
+                                onProvider={onProvider}
+                                onSettings={
+                                    onSettings &&
+                                    (() => {
+                                        setOpen(false);
+                                        onSettings();
+                                    })
+                                }
+                            />
+                        )}
+                        {onEffort && levels.length > 0 && (
+                            <EffortMenu provider={config.provider} levels={levels} value={effort} onChange={onEffort} />
+                        )}
+                    </div>
                 )}
                 <Command shouldFilter={false}>
                     {all.length > 8 && (
@@ -150,37 +171,35 @@ function ProviderMenu({
     onSettings?: () => void;
 }) {
     return (
-        <div className="border-b p-1">
-            <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="sm" className="w-full justify-start font-normal">
-                        <ProviderLogo provider={current} className="size-3.5" />
-                        <span className="text-muted-foreground">Proveedor</span>
-                        <span className="truncate">{providerInfo(current).label}</span>
-                        <ChevronRight className="ml-auto opacity-50" />
-                    </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent side="right" align="start" className="min-w-52">
-                    <DropdownMenuLabel>Proveedor</DropdownMenuLabel>
-                    <DropdownMenuRadioGroup value={current} onValueChange={(next) => onProvider(next as AiProvider)}>
-                        {providers.map((provider) => (
-                            <DropdownMenuRadioItem key={provider} value={provider}>
-                                <ProviderLogo provider={provider} className="size-3.5" />
-                                {providerInfo(provider).label}
-                            </DropdownMenuRadioItem>
-                        ))}
-                    </DropdownMenuRadioGroup>
-                    {onSettings && (
-                        <>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem onSelect={onSettings}>
-                                <Settings2 />
-                                Keys y proveedores…
-                            </DropdownMenuItem>
-                        </>
-                    )}
-                </DropdownMenuContent>
-            </DropdownMenu>
-        </div>
+        <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="sm" className="w-full justify-start font-normal">
+                    <ProviderLogo provider={current} className="size-3.5" />
+                    <span className="text-muted-foreground">Proveedor</span>
+                    <span className="truncate">{providerInfo(current).label}</span>
+                    <ChevronRight className="ml-auto opacity-50" />
+                </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent side="right" align="start" className="min-w-52">
+                <DropdownMenuLabel>Proveedor</DropdownMenuLabel>
+                <DropdownMenuRadioGroup value={current} onValueChange={(next) => onProvider(next as AiProvider)}>
+                    {providers.map((provider) => (
+                        <DropdownMenuRadioItem key={provider} value={provider}>
+                            <ProviderLogo provider={provider} className="size-3.5" />
+                            {providerInfo(provider).label}
+                        </DropdownMenuRadioItem>
+                    ))}
+                </DropdownMenuRadioGroup>
+                {onSettings && (
+                    <>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem onSelect={onSettings}>
+                            <Settings2 />
+                            Keys y proveedores…
+                        </DropdownMenuItem>
+                    </>
+                )}
+            </DropdownMenuContent>
+        </DropdownMenu>
     );
 }

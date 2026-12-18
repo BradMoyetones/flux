@@ -10,12 +10,11 @@ import { useFlowStore } from '@/modules/flows/core/use-flow-store';
 import { openSettings } from '@/modules/settings/ui/screens';
 import { useUserStore } from '@/shared/stores/user-store';
 import { useTabId } from '@/shared/state/tab-context';
-import { chosenModel, effortLevels, PROVIDERS } from '../../core/providers';
+import { chosenModel, PROVIDERS } from '../../core/providers';
 import { mention, setDraft, stop, unmention } from '../../stores/chat-actions';
 import { useChat } from '../../stores/chat-store';
 import { isReady, useKeysStore } from '../../stores/keys-store';
 import { useModels } from '../../stores/models-store';
-import { EffortPicker } from '../components/effort-picker';
 import { ModelPicker } from '../components/model-picker';
 
 /** Lo que se escribe al asistente: texto, nodos como contexto y el modelo que contesta. */
@@ -28,11 +27,6 @@ export function ChatInput({ config, onSend }: { config: AiConfig; onSend: () => 
     const updateAi = useUserStore((s) => s.updateAiConfig);
     const keys = useKeysStore();
     const model = chosenModel(config);
-    const { models } = useModels(config, true);
-    const levels = effortLevels(
-        config.provider,
-        models.find((m) => m.id === model)
-    );
 
     useEffect(() => {
         if (focus) field.current?.focus();
@@ -72,17 +66,10 @@ export function ChatInput({ config, onSend }: { config: AiConfig; onSend: () => 
                     ).map((p) => p.id)}
                     onProvider={(provider) => updateAi({ provider })}
                     onSettings={() => openSettings('ai')}
+                    onEffort={(effort) => updateAi({ effort: { ...config.effort, [config.provider]: effort } })}
                     variant="ghost"
-                    className="h-6 max-w-52 px-1.5 text-xs font-normal text-muted-foreground"
+                    className="h-6 max-w-60 px-1.5 text-xs font-normal text-muted-foreground"
                 />
-                {levels.length > 0 && (
-                    <EffortPicker
-                        config={config}
-                        levels={levels}
-                        onChange={(effort) => updateAi({ effort: { ...config.effort, [config.provider]: effort } })}
-                        className="h-6 px-1.5 text-xs text-muted-foreground"
-                    />
-                )}
                 <div className="flex-1" />
                 <ContextUsage config={config} model={model} />
                 {running ? (
