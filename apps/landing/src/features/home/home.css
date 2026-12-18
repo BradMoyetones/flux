@@ -1,18 +1,5 @@
-/* Motion of the home page, all in CSS (from the Crater Core landing). Scroll-driven pieces sit behind @supports and
+/* Motion of the home page, all in CSS (as in the Crater Core landing). Scroll-driven pieces sit behind @supports and
    reduced motion: where they do not apply, everything is shown still and complete. */
-
-/* The edge light that follows the pointer (shell/glow.tsx) */
-.glow::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  border-radius: inherit;
-  padding: 1px;
-  background: radial-gradient(260px circle at var(--mx, -999px) var(--my, -999px), color-mix(in oklab, var(--foreground) 55%, transparent), transparent 70%);
-  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
-  pointer-events: none;
-}
 
 @supports (animation-timeline: view()) {
   @media (prefers-reduced-motion: no-preference) {
@@ -22,5 +9,396 @@
       animation-range: entry 0% cover 22%;
     }
     @keyframes rise { from { opacity: 0; translate: 0 36px; } }
+  }
+}
+
+/* ── Hero: a day on your desktop (hero/day-dial.tsx; the timing comes from hero/dial.ts through dialTiming) ─────────
+   The dial lies in perspective; the workflows stand on it facing the camera. The hand and each workflow are CSS
+   animations with the same period, so a workflow fires exactly when the hand reaches its hour. */
+@property --tilt { syntax: "<angle>"; inherits: true; initial-value: 63deg; }
+@property --hh { syntax: "<integer>"; inherits: true; initial-value: 9; }
+@property --qq { syntax: "<integer>"; inherits: true; initial-value: 0; }
+
+.dial-room {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  color: var(--foreground);
+  perspective: 1600px;
+  perspective-origin: 50% 20%;
+  mask-image: linear-gradient(#000 90%, transparent);
+  animation: dial-room-in 1.8s cubic-bezier(0.215, 0.61, 0.355, 1) 0.1s both;
+}
+.dial {
+  --size: clamp(760px, 98vw, 1560px);
+  position: absolute;
+  top: 58%;
+  left: 50%;
+  width: var(--size);
+  height: var(--size);
+  margin: calc(var(--size) / -2) 0 0 calc(var(--size) / -2);
+  transform: rotateX(var(--tilt));
+}
+.dial-pins { transform-style: preserve-3d; }
+
+@media (max-width: 1023px) {
+  .dial { --size: max(720px, 190vw); top: 66%; }
+}
+.dial-face { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.dial-ring { stroke-dasharray: 1 1; animation: dial-draw 1.8s cubic-bezier(0.215, 0.61, 0.355, 1) calc(0.15s + 0.12s * var(--i)) both; }
+.dial-ticks { animation: dial-fade 1.2s ease-out 0.6s both; }
+
+/* The sweep: a wedge that fades behind the hand, only on the outer band (the middle stays clear for the headline) */
+.dial-sweep {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(from 0deg, transparent 0 285deg, color-mix(in srgb, var(--brand) 34%, transparent) 360deg);
+  mask: radial-gradient(closest-side, transparent 59.6%, #000 60%, #000 99.6%, transparent 100%);
+  rotate: var(--start);
+  animation: dial-turn var(--period) linear var(--intro) infinite both, dial-fade 1s ease-out calc(var(--intro) - 0.4s) backwards;
+}
+.dial-sweep::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: calc(50% - 1.5px);
+  width: 3px;
+  height: 20%;
+  border-radius: 3px;
+  background: linear-gradient(var(--brand), color-mix(in srgb, var(--brand) 15%, transparent));
+  box-shadow: 0 0 18px 2px color-mix(in srgb, var(--brand) 45%, transparent);
+}
+
+/* A workflow: a dot on the dial, its ripple, and the card standing on a stem */
+.dial-spot { position: absolute; top: var(--y); left: var(--x); transform-style: preserve-3d; }
+.dial-base::before {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  background: color-mix(in oklab, var(--foreground) 45%, transparent);
+}
+.dial-ripple {
+  position: absolute;
+  inset: -70px;
+  border: 2px solid var(--brand);
+  border-radius: 50%;
+  opacity: 0;
+  animation: dial-ripple var(--period) cubic-bezier(0.215, 0.61, 0.355, 1) var(--fire) infinite;
+}
+.dial-pin {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  padding-bottom: 38px;
+  transform-origin: 50% 100%;
+  transform: translateX(-50%) rotateX(calc(-1 * var(--tilt)));
+  animation: dial-pin-in 0.9s cubic-bezier(0.215, 0.61, 0.355, 1) calc(var(--intro) - 0.5s) both;
+}
+.dial-pin::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  height: 38px;
+  background: linear-gradient(color-mix(in oklab, var(--foreground) 40%, transparent), transparent);
+}
+.dial-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  position: relative;
+  width: 184px;
+  padding: 7px 10px 7px 7px;
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--card-foreground);
+  box-shadow: 0 0 0 1px var(--border), 0 10px 30px -12px rgb(0 0 0 / 0.22);
+  animation: dial-pop var(--period) linear var(--fire) infinite;
+}
+/* Running: a ring that only fades (a blurred shadow on a 3D layer gets clipped at the layer's edge) */
+.dial-card::after {
+  content: "";
+  position: absolute;
+  inset: -1.5px;
+  border: 1.5px solid var(--brand);
+  border-radius: 13.5px;
+  opacity: 0;
+  animation: dial-run var(--period) linear var(--fire) infinite;
+}
+.dial-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: var(--muted);
+  animation: dial-icon var(--period) linear var(--fire) infinite;
+}
+.dial-status {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-inline-start: auto;
+  border-radius: 50%;
+  background: color-mix(in oklab, var(--foreground) 18%, transparent);
+  animation: dial-status var(--period) linear var(--fire) infinite;
+}
+
+/* Phones: a smaller dial and four workflows closer to the centre. Behind the headline there is no room for cards, so
+   they come in once it has left (below); where that cannot happen, the hand and the ripples still show each run */
+@media (max-width: 639px) {
+  .dial { --size: 150vw; top: 62%; }
+  .dial-spot { top: var(--py); left: var(--px); }
+  .dial-spot:not([data-phone]) { display: none; }
+  .dial-pins { display: none; }
+  .dial-card { width: 150px; gap: 6px; padding: 5px 8px 5px 5px; }
+  .dial-icon { width: 22px; height: 22px; border-radius: 7px; }
+  .dial-pin { padding-bottom: 26px; }
+  .dial-pin::after { height: 26px; }
+  .dial-ripple { inset: -44px; }
+}
+/* The time on the dial, in the caption: hours and quarters as integer counters that step with the hand */
+.dial-clock {
+  counter-reset: hh mod(var(--hh), 24) mm calc(var(--qq) * 15);
+  animation: dial-hh var(--period) steps(24) var(--intro) infinite both, dial-qq calc(var(--period) / 24) steps(4) var(--intro) infinite both;
+}
+.dial-clock::after { content: counter(hh, decimal-leading-zero) ":" counter(mm, decimal-leading-zero); }
+
+[data-paused] :is(.dial-sweep, .dial-ripple, .dial-card, .dial-card::after, .dial-icon, .dial-status, .dial-clock) { animation-play-state: paused; }
+
+@keyframes dial-room-in { from { opacity: 0; translate: 0 80px; } }
+@keyframes dial-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes dial-fade { from { opacity: 0; } }
+@keyframes dial-pin-in { from { opacity: 0; translate: 0 14px; } }
+@keyframes dial-turn { from { rotate: var(--start); } to { rotate: calc(var(--start) + 360deg); } }
+@keyframes dial-ripple {
+  0% { opacity: 0.9; scale: 0.15; }
+  9%, 100% { opacity: 0; scale: 1; }
+}
+@keyframes dial-pop {
+  0% { scale: 1.08; }
+  5% { scale: 1; }
+}
+@keyframes dial-run { 0%, 5% { opacity: 1; } 9%, 100% { opacity: 0; } }
+@keyframes dial-icon {
+  0%, 5% { background: var(--brand); color: var(--brand-foreground); }
+  8% { background: var(--muted); color: inherit; }
+}
+@keyframes dial-status {
+  0%, 5% { background: var(--brand); }
+  7%, 62% { background: #16a34a; }
+  72% { background: color-mix(in oklab, var(--foreground) 18%, transparent); }
+}
+@keyframes dial-hh { from { --hh: var(--h0); } to { --hh: calc(var(--h0) + 24); } }
+@keyframes dial-qq { from { --qq: 0; } to { --qq: 4; } }
+
+/* Still: the hand on 09:00 and that workflow done */
+@media (prefers-reduced-motion: reduce) {
+  .dial-sweep { animation: none; rotate: 135deg; }
+  .dial-clock { animation: none; }
+  .dial-spot[data-h="9"] .dial-status { animation: none; background: #16a34a; }
+}
+
+/* On scroll the stage stays and the dial leans towards the horizon while the headline leaves */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) and (min-height: 600px) {
+    .hero-day { height: 210svh; view-timeline: --hero block; }
+    .hero-stage { position: sticky; top: 0; }
+    .dial { animation: dial-lean linear both; animation-timeline: --hero; animation-range: contain 0% contain 100%; }
+    .hero-text { animation: hero-leave linear both; animation-timeline: --hero; animation-range: contain 0% contain 50%; }
+    @keyframes dial-lean { to { --tilt: 73deg; translate: 0 -3%; scale: 1.06; } }
+    /* Phones: the dial stands up towards the camera instead, and its workflows arrive as the headline leaves */
+    @media (max-width: 639px) {
+      .dial { animation-name: dial-rise; }
+      .dial-pins { display: block; }
+      .dial-pin {
+        animation: dial-pin-in 0.9s both, dial-cards-in linear both;
+        animation-timeline: auto, --hero;
+        animation-range: normal, contain 14% contain 42%;
+      }
+      @keyframes dial-rise { to { --tilt: 42deg; translate: 0 -14%; } }
+      @keyframes dial-cards-in { from { opacity: 0; translate: 0 16px; } }
+    }
+    @keyframes hero-leave { to { opacity: 0; translate: 0 -28svh; } }
+  }
+}
+
+/* ── FIG. 02: the anatomy of a run (run.tsx) ─────────────────────────────────────────────────────────────────────────
+   Without scroll-driven animations, or with reduced motion: the steps are a list and the window shows the finished run
+   (that is why a node's own style is "done" and its keyframes start from idle). */
+.run { padding-block: 96px; }
+.run-grid { display: grid; gap: 40px; }
+.run-steps { display: grid; gap: 32px; }
+.run-body { display: grid; }
+.run-graph {
+  min-height: 470px;
+  background-image: radial-gradient(color-mix(in oklab, var(--foreground) 14%, transparent) 1px, transparent 1.5px);
+  background-size: 18px 18px;
+}
+@media (min-width: 1024px) {
+  .run-grid { grid-template-columns: 5fr 7fr; align-items: center; gap: 64px; }
+  .run-body { grid-template-columns: 320px 1fr; }
+}
+.run-panel { min-width: 0; }
+.run-panel:not(:last-child) { display: none; }
+
+.run-node {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 48px;
+  padding: 0 11px 0 8px;
+  border-radius: 13px;
+  background: var(--card);
+  box-shadow: 0 0 0 1px var(--border), 0 6px 20px -10px rgb(0 0 0 / 0.18);
+}
+.run-node-sm { height: auto; padding: 4px; border-radius: 10px; }
+.run-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--muted);
+}
+.run-status { flex: none; width: 7px; height: 7px; margin-inline-start: auto; border-radius: 50%; background: #16a34a; }
+.run-wait { opacity: 0.45; }
+.run-wait .run-status { background: color-mix(in oklab, var(--foreground) 18%, transparent); }
+.run-mark { border-radius: 4px; background: color-mix(in srgb, var(--brand) 18%, transparent); box-shadow: -3px 0 0 var(--brand); }
+.run-dot {
+  position: absolute;
+  top: -5px;
+  left: -5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--brand);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--brand) 22%, transparent), 0 0 18px var(--brand);
+  opacity: 0;
+}
+
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) and (min-height: 600px) {
+    .run { height: 560svh; padding: 0; view-timeline: --run block; }
+    .run-stage { position: sticky; top: 0; display: grid; height: 100svh; align-items: center; overflow: clip; padding-block: 88px 24px; }
+    .run-steps { gap: 0; }
+    .run-panels { display: grid; }
+    .run-step, .run-panel { grid-area: 1 / 1; }
+    .run-panel:not(:last-child) { display: block; }
+    @media (min-width: 1024px) { .run-progress { display: block; } }
+    @media (max-width: 1023px) { .run-title { display: none; } .run-stage { padding-block: 80px 16px; } }
+
+    /* Steps and panels take turns. Each animation is named: Lightning CSS turns an unnamed `animation` into `none` */
+    .run-step, .run-panel {
+      animation: item-in linear both, item-out linear forwards;
+      animation-timeline: --run, --run;
+      animation-range: contain var(--in-a) contain var(--in-b), contain var(--out-a) contain var(--out-b);
+    }
+    :is(.run-step, .run-panel)[data-i="0"] { animation: item-out linear forwards; animation-timeline: --run; animation-range: contain var(--out-a) contain var(--out-b); }
+    :is(.run-step, .run-panel)[data-i="4"] { animation: item-in linear both; animation-timeline: --run; animation-range: contain var(--in-a) contain var(--in-b); }
+    .run-at { animation: item-in linear both; animation-timeline: --run; animation-range: contain var(--a) contain var(--b); }
+    .run-progress span { animation: run-progress linear both; animation-timeline: --run; animation-range: contain 0% contain 100%; }
+
+    /* The run: each node lights up while the packet is in it, then stays done */
+    .run-node:not(.run-wait) { animation: run-node linear both; }
+    .run-node:not(.run-wait) .run-icon { animation: run-icon linear both; }
+    .run-node:not(.run-wait) .run-status { animation: run-status linear both; }
+    /* After the shorthands: `animation` resets the timeline and the range */
+    .run-node:not(.run-wait), .run-node:not(.run-wait) :is(.run-icon, .run-status) { animation-timeline: --run; animation-range: contain var(--a) contain var(--b); }
+    .run-wait { animation: run-skip linear both; animation-timeline: --run; animation-range: contain 56% contain 60%; }
+    .run-wire { stroke-dasharray: 1 1; animation: run-wire linear both; animation-timeline: --run; animation-range: contain var(--a) contain var(--b); }
+    .run-dot { animation: run-dot linear both; animation-timeline: --run; animation-range: contain 0% contain 100%; }
+    .run-mark { animation: run-mark linear both; animation-timeline: --run; animation-range: contain 43% contain 46%; }
+  }
+}
+@keyframes item-in { from { opacity: 0; translate: 0 18px; } }
+@keyframes item-out { to { opacity: 0; translate: 0 -18px; } }
+@keyframes run-progress { from { scale: 0 1; } }
+@keyframes run-node {
+  10%, 90% { box-shadow: 0 0 0 1.5px var(--brand), 0 10px 30px -8px color-mix(in srgb, var(--brand) 50%, transparent); }
+}
+@keyframes run-icon { 10%, 90% { background: var(--brand); color: var(--brand-foreground); } }
+@keyframes run-status {
+  0%, 9% { background: color-mix(in oklab, var(--foreground) 18%, transparent); }
+  10%, 90% { background: var(--brand); }
+}
+@keyframes run-skip { from { opacity: 1; } }
+@keyframes run-wire { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes run-mark { from { background: transparent; box-shadow: none; } }
+@keyframes run-dot {
+  0%, 14% { opacity: 0; translate: 150px 36px; }
+  16% { opacity: 1; }
+  21%, 39% { translate: 150px 120px; }
+  42%, 49% { translate: 150px 204px; }
+  52%, 59% { translate: 150px 288px; }
+  61% { translate: 150px 336px; }
+  63% { translate: 72px 336px; }
+  65% { translate: 72px 384px; }
+  77% { opacity: 1; }
+  80%, 100% { opacity: 0; translate: 72px 384px; }
+}
+
+/* ── FIG. 03: why it runs on your computer (sections.tsx, Principles) ────────────────────────────────────────────────
+   Two-tone paragraph and the machine side by side; narrow, the figure on top. Without scroll-driven animations it is
+   shown two-tone and finished. */
+.mani { padding-block: 112px; }
+.mani-grid { display: grid; gap: 32px; align-items: center; }
+.mani-fig { order: -1; width: 100%; max-width: 440px; margin-inline: auto; }
+@media (min-width: 960px) {
+  .mani-grid { grid-template-columns: 1fr 1fr; gap: 72px; }
+  .mani-fig { order: 0; max-width: none; }
+}
+.ink span { color: var(--foreground-soft); }
+.ink span[data-lead] { color: var(--foreground); }
+.fig-cloud { opacity: 0.45; }
+
+/* ── FIG. 04: the release log (sections.tsx, Releases) ─────────────────────────────────────────────────────────────── */
+.rel-latest { border-color: var(--brand); box-shadow: 0 0 0 4px color-mix(in srgb, var(--brand) 18%, transparent); }
+
+/* ── FIG. 05: the closing, over the dial standing up ───────────────────────────────────────────────────────────────── */
+.close-dial {
+  width: min(840px, 140vw);
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  mask-image: radial-gradient(closest-side, #000 62%, transparent);
+}
+.close-next { animation: close-blink 1.6s ease-in-out infinite; }
+@keyframes close-blink { 50% { opacity: 0.25; } }
+
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .fig .draw { stroke-dasharray: 1 1; }
+    .rel-fill { animation: rel-fill linear both; animation-timeline: --rail; animation-range: cover 20% cover 70%; }
+    .rel-rail { view-timeline: --rail block; }
+    .rel-dot:not(.rel-latest) { animation: rel-dot linear both; animation-timeline: view(); animation-range: cover 40% cover 48%; }
+    .close-face .dial-ring { animation: dial-draw linear both; animation-timeline: view(); animation-range: entry 0% cover 45%; }
+    @keyframes rel-fill { from { scale: 1 0; } }
+    @keyframes rel-dot { to { border-color: var(--brand); } }
+  }
+
+  /* The manifesto stays put while the ink and the drawing advance together (not on very short screens) */
+  @media (prefers-reduced-motion: no-preference) and (min-height: 600px) {
+    .mani { height: 260svh; padding: 0; view-timeline: --mani block; }
+    .mani-stage { position: sticky; top: 0; display: grid; height: 100svh; align-items: center; overflow: clip; padding-block: 88px 32px; }
+    .mani .ink span {
+      animation: ink linear both;
+      animation-timeline: --mani;
+      animation-range: contain calc(2% + 70% * var(--i) / var(--n)) contain calc(10% + 70% * var(--i) / var(--n));
+    }
+    .fig .draw { animation: dial-draw linear both; animation-timeline: --mani; animation-range: contain calc(0% + 5% * var(--i)) contain calc(22% + 5% * var(--i)); }
+    .fig-in { animation: item-in linear both; animation-timeline: --mani; animation-range: contain calc(24% + 8% * var(--k)) contain calc(32% + 8% * var(--k)); }
+    .fig-cloud { animation: fig-cloud linear both; animation-timeline: --mani; animation-range: contain 44% contain 54%; }
+    .fig-wire { transform-box: fill-box; transform-origin: left; animation: fig-wire linear both; animation-timeline: --mani; animation-range: contain 54% contain 66%; }
+    .fig-cross { transform-box: fill-box; transform-origin: center; animation: fig-cross linear both; animation-timeline: --mani; animation-range: contain 66% contain 72%; }
+    .fig-tag { animation: item-in linear both; animation-timeline: --mani; animation-range: contain calc(74% + 5% * var(--k)) contain calc(82% + 5% * var(--k)); }
+    @keyframes ink { from { color: color-mix(in oklab, var(--foreground) 50%, var(--background)); } } /* 50 %: large text keeps its contrast from the start */
+    @keyframes fig-cloud { from { opacity: 0; } }
+    @keyframes fig-wire { from { scale: 0 1; } }
+    @keyframes fig-cross { from { opacity: 0; scale: 0.4; } }
   }
 }
