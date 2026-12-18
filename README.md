@@ -95,6 +95,16 @@ A single Go process, based on [whatsmeow](https://github.com/tulir/whatsmeow), s
 > [!WARNING]
 > whatsmeow is not an official client. WhatsApp may suspend accounts that send many messages or write to strangers.
 
+## AI assistant
+
+The assistant builds and fixes workflows from the chat column in the editor. It works with Anthropic, OpenRouter, Google Gemini, a local server (Ollama or LM Studio) or Claude Code with the person's own plan.
+
+- **Keys** are stored in the system keychain and never reach the interface: requests go out through a Rust proxy (`services/ai/proxy.rs`) that adds the key of each provider.
+- **Tools** are the same for every provider and live in `src/modules/ai/core/tools/`. They change the flow through its store, so a whole reply is one undo step.
+- **Claude Code** runs as `claude -p` with its own tools turned off. Flux's tools reach it through an MCP server on `127.0.0.1` that only Flux's bridge process can use (`services/ai/claude_code/`).
+- **Conversations** are saved per workflow in SQLite (`ai_chats`), with what the model needs to continue them.
+- Everything the model reads (system prompt, tool descriptions and results) is in English; the interface is in Spanish.
+
 ## License
 
 Flux is distributed under [GPL-3.0](LICENSE).

@@ -1,91 +1,74 @@
 ---
-title: Flux 3.0
-description: A new interface, steadier WhatsApp, nodes that make decisions and a history that explains every step.
-version: v3.0.0
-date: "2026-12-17"
+title: Flux 3.1
+description: An assistant that builds and fixes workflows with you, undo in the editor and clearer node results.
+version: v3.1.0
+date: "2026-12-18"
 highlights:
-  - title: A real desktop interface
-    text: A more compact window, with tabs, shortcuts and menus where you need them.
-    to: new-interface
-  - title: WhatsApp connects again
-    text: Several accounts at once, and the exact reason when one disconnects.
-    to: whatsapp
-  - title: Workflows that decide
-    text: Extract a value, compare it, wait, or carry on when something fails.
-    to: new-nodes
-  - title: Passwords kept safe
-    text: Store them as secret variables in your system keychain.
-    to: secret-variables
+  - title: An assistant in the editor
+    text: Describe a task and it builds the workflow with Flux's own nodes.
+    to: ai-assistant
+  - title: Your model, your plan
+    text: Anthropic, OpenRouter, Gemini, a model on your computer or your Claude Code plan.
+    to: choose-a-model
+  - title: Undo anything
+    text: Undo, redo and discard changes to a workflow.
+    to: undo-and-redo
+  - title: Clearer results
+    text: Responses with syntax colors, and HTML shown as a page.
+    to: node-results
 ---
 
-## Before you update
+## AI assistant
 
-Your workflows open as before and do the same thing. Saving one converts it to the new format, which earlier versions
-don't fully understand. If you share workflows, update Flux on every computer.
+Open **Asistente** (Assistant) in the editor with the button in the bar or `⌘I` (`Ctrl+I` on Windows and Linux) and
+describe what you want to automate. It adds and connects nodes, fills in their settings, tests them and explains why one
+fails. Everything it does in a reply is undone at once, from the chat or with `⌘Z`.
 
-## New interface
+- Mention a node with `@`, or select it and press `⌘I`, to ask about it. A failed node has a button that brings its
+  error to the chat.
+- The nodes it adds are laid out next to the ones they come from, with each branch of an **Si / si no** (If / else) on
+  its own row.
+- Conversations are saved with the workflow. Reopen the workflow and the last one is there, and the model remembers it;
+  older ones are under **Conversaciones** (Conversations). The model gives each one a short title.
+- In **Ajustes → IA** (Settings → AI) you choose whether it asks before changing the canvas or before testing nodes that
+  act outside Flux.
 
-The list shows when each workflow runs next and how its last run ended. In the editor, nodes are on the left, their
-settings on the right, and runs and the console at the bottom.
+## Choose a model
 
-A scheduled workflow has an **Activo** (Active) switch that pauses it without losing its schedule. A workflow you have
-just scheduled becomes active when you save it.
+Pick the provider and the model from the chat:
 
-## WhatsApp
+- **Anthropic**, **OpenRouter** or **Google Gemini** with your own API key. Recommended and free models come first.
+- **En tu equipo** (On your computer): Ollama or LM Studio. The conversation never leaves your computer.
+- **Claude Code**: uses the plan you are signed in to with `claude`, with no key in Flux. It can only use Flux's own
+  tools.
 
-Flux connects to WhatsApp again, and a single process now serves all your accounts. Each account shows whether it is
-connected, reconnecting or logged out, and why. Before sending, Flux waits for the connection to come back and checks
-that the number has WhatsApp.
+Keys are stored in the system keychain and only sent to their provider. On models that support it, **Esfuerzo**
+(Effort) in the model picker sets how much the model thinks: less is faster and uses fewer tokens.
 
-## New nodes
+## Undo and redo
 
-- **Extraer** (Extract) takes a value out of a page or a response.
-- **Si / si no** (If / else) picks a path based on a condition.
-- **Asignar datos** (Assign data) prepares values for the next nodes.
-- **Esperar** (Wait) pauses the workflow.
+The editor has undo and redo (`⌘Z` and `⇧⌘Z`, or `Ctrl+Z` and `Ctrl+Y`) for every change to a workflow, and **Descartar** (Discard) goes back to
+the saved version.
 
-Any node can retry, or let the workflow continue if it fails. **Probar** (Test) runs a single node with the data left by
-the previous ones.
+## Node results
 
-The HTTP node keeps the session between requests, sends files, and can be created by pasting a `cURL` command:
-
-```bash
-curl https://example.com/api/visits -H "Accept: application/json"
-```
-
-## Secret variables
-
-In **Ajustes → Variables** (Settings) you can create variables and mark them as secret. Their value is stored in the
-system keychain and masked in the history and the console. Use them in any field:
-
-```json
-{ "user": "ana", "password": "{{vars.portal_password}}" }
-```
+A node's result opens in a viewer with syntax colors, and each response has its own tab. An HTML response can be seen as
+a page, without running its scripts. The bottom panel can grow taller, and links open in your browser.
 
 ## Changes
 
 ### New
 
-- History with what each node received and returned.
-- Duplicate nodes, and right-click menus on workflows, nodes and tabs.
-- Tabs you can reorder, and keyboard shortcuts.
-- New logo.
+- After an update, Flux shows what changed once. You can open it again from **Ajustes → Acerca de → Novedades**
+  (Settings → About → What's new).
+- On Windows 11 the window uses the Mica Alt backdrop.
+- A redesigned installer window on macOS.
 
 ### Improved
 
-- Settings are down to six sections.
-- The workflow list remembers its view and order.
-- Renaming a node updates the expressions that use it.
-- A damaged file opens with whatever can be read, and a copy is kept before replacing it.
-- Flux is now licensed under GPL-3.0.
+- Tabs and bars that don't fit scroll sideways, with arrows at the edge.
+- Long lists, like time zones and models, open at once.
 
 ### Fixed
 
-- Creating a workflow no longer replaces another one with the same name, and deleted ones go to the trash.
-- Connections keep their output when saving.
-- A loop or an unexpected error ends the run with a message instead of leaving it stuck.
-
-### Security
-
-- The WhatsApp process no longer opens a port on your computer.
-- The window only has the permissions it uses.
+- Text on the canvas and in dialogs looks sharp after zooming or moving.
