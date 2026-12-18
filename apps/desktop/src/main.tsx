@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import ReactDOM from 'react-dom/client';
 import { ThemeProvider } from '@/components/layout/theme-provider';
 import { invoke } from '@tauri-apps/api/core';
+import { api } from '@flux/api';
 import App from './modules/app/react/App';
 import { OnboardingView } from './modules/onboarding/onboarding-view';
 import { Toaster } from '@flux/ui/sonner';
@@ -37,6 +38,14 @@ function Root() {
     const isFirstTime = useUserStore((s) => s.isFirstTime);
     return isFirstTime ? <OnboardingView /> : <App />;
 }
+
+// El WebView no abre los enlaces externos: los manda al navegador del sistema.
+document.addEventListener('click', (event) => {
+    const link = (event.target as Element | null)?.closest?.<HTMLAnchorElement>('a[href^="http"]');
+    if (!link) return;
+    event.preventDefault();
+    api.system.openUrl(link.href).catch(console.error);
+});
 
 async function initApp() {
     // Rust dice si la ventana tiene material translúcido; el resto es una variable CSS.

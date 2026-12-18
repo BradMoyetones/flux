@@ -15,7 +15,7 @@ import { nodeIcon, useNodeSpec } from '../../plugins/specs';
 import { useEditor, type NodeTab } from '../use-editor';
 import { ImportDialog } from './import-dialog';
 import { NodeRunView } from './node-run-view';
-import { LINE_TAB, PanelHeader, PanelScroll } from './panel';
+import { LINE_TAB, LINE_TABS, PanelHeader, PanelScroll } from './panel';
 
 /** La configuración de un nodo y su último resultado. */
 export function NodePanel({ id, tab }: { id: string; tab: NodeTab }) {
@@ -74,7 +74,7 @@ export function NodePanel({ id, tab }: { id: string; tab: NodeTab }) {
                 )}
             </PanelHeader>
             <div className="flex h-9 shrink-0 items-center justify-between border-b px-2">
-                <TabsList variant="line" className="h-full">
+                <TabsList variant="line" className={LINE_TABS}>
                     <TabsTrigger value="config" className={LINE_TAB}>
                         Configuración
                     </TabsTrigger>

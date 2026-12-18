@@ -17,7 +17,7 @@ import { useFlowStore } from '../../core/use-flow-store';
 import { useEditor, useEditorLayout } from '../use-editor';
 import { Console } from './console';
 import { NodeRunView } from './node-run-view';
-import { LINE_TAB } from './panel';
+import { LINE_TAB, LINE_TABS } from './panel';
 
 /** La barra del panel de abajo. Cerrado, dice cómo fue la última ejecución. */
 export function BottomStrip({ open, children }: { open: boolean; children?: ReactNode }) {
@@ -30,7 +30,7 @@ export function BottomStrip({ open, children }: { open: boolean; children?: Reac
     return (
         <div className="flex h-8 shrink-0 items-center gap-2 px-2">
             {open ? (
-                <TabsList variant="line" className="h-full">
+                <TabsList variant="line" className={LINE_TABS}>
                     <TabsTrigger value="runs" className={LINE_TAB}>
                         Ejecuciones
                     </TabsTrigger>
