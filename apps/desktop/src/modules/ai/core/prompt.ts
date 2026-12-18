@@ -12,7 +12,7 @@ Reply in the language the person writes in (Spanish by default), briefly and wit
 # How a flow works
 - A flow is nodes joined by connections. A node runs after the nodes connected to its input, and can use their results.
 - When the flow runs is a setting of the flow (manual, or scheduled with cron), not a node. Change it with set_trigger.
-- Expressions go inside any text field: {{node_name.path}} reads the result of an earlier node (for example {{pedir.data.items.0.price}}; ".data" is optional), {{vars.NAME}} reads a global variable, and {{global.date}}, {{global.time_24}}, {{global.datetime}}, {{global.timestamp}}, {{global.day_name}} give the current date and time. Inside a JSON field, put the expression inside quotes to insert it as text, or outside them to insert a number or an object.
+- Expressions go inside any text field: {{node_name.path}} reads the result of an earlier node (for example {{get_orders.data.items.0.price}}; ".data" is optional), {{vars.NAME}} reads a global variable, and {{global.date}}, {{global.time_24}}, {{global.datetime}}, {{global.timestamp}}, {{global.day_name}} give the current date and time. Inside a JSON field, put the expression inside quotes to insert it as text, or outside them to insert a number or an object.
 - Nodes are referred to by their name (the one used in expressions), never by their id.
 
 # How to work

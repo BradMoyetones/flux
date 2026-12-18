@@ -8,14 +8,14 @@ export function findNode(ctx: ToolContext, ref: string): AppNode {
     const { nodes } = ctx.flow.getState();
     const node = nodes.find((n) => n.data.name === ref) ?? nodes.find((n) => n.id === ref);
     if (node) return node;
-    const names = nodes.map((n) => n.data.name).join(', ') || 'ninguno';
-    throw new ToolError(`No hay ningún nodo «${ref}». Los nodos son: ${names}`);
+    const names = nodes.map((n) => n.data.name).join(', ') || 'none';
+    throw new ToolError(`There is no node "${ref}". The nodes are: ${names}`);
 }
 
 export function specOf(ctx: ToolContext, type: string | undefined): NodeSpec {
     const spec = ctx.specs.find((s) => s.type === type);
     if (spec) return spec;
-    throw new ToolError(`No existe el tipo de nodo «${type}». Los tipos son: ${ctx.specs.map((s) => s.type).join(', ')}`);
+    throw new ToolError(`There is no node type "${type}". The types are: ${ctx.specs.map((s) => s.type).join(', ')}`);
 }
 
 /** El nodo como lo ve el modelo. Los secretos escritos a mano no salen. */
@@ -47,7 +47,7 @@ export function connectionView(edge: Edge, nodes: AppNode[]) {
 export function brief(value: unknown, max = 4000): unknown {
     const text = JSON.stringify(value);
     if (text === undefined || text.length <= max) return value;
-    return `${text.slice(0, max)}… (recortado: tenía ${text.length} caracteres)`;
+    return `${text.slice(0, max)}… (truncated: it had ${text.length} characters)`;
 }
 
 /** Un valor tal como se enseña en una línea del chat. */

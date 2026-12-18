@@ -57,14 +57,14 @@ export async function runTurn(text: string, options: AgentOptions): Promise<void
 
         if (reply.stop !== 'tools') {
             // Una llamada cortada no se ejecuta, pero necesita respuesta para seguir hablando.
-            if (reply.toolCalls.length) session.push({ results: reply.toolCalls.map((c) => outcome(c, 'No se ejecutó: la respuesta se cortó', true)) });
+            if (reply.toolCalls.length) session.push({ results: reply.toolCalls.map((c) => outcome(c, 'Not run: the response was cut off', true)) });
             if (reply.stop !== 'end') emit({ type: 'stopped', reason: reply.stop });
             return;
         }
 
         const results: ToolOutcome[] = [];
         for (const call of reply.toolCalls) {
-            results.push(signal.aborted ? outcome(call, 'Cancelado por la persona', true) : await runCall(call, options));
+            results.push(signal.aborted ? outcome(call, 'Cancelled by the person', true) : await runCall(call, options));
         }
         session.push({ results });
         signal.throwIfAborted();
@@ -81,7 +81,7 @@ async function runCall(call: ToolCall, { tools, ctx, approve, emit }: AgentOptio
     const parsed = tool?.input.safeParse(call.input);
     if (!tool || !parsed?.success) {
         emit({ type: 'tool-call', id: call.id, name: call.name, title: call.name, input: call.input });
-        if (!tool) return fail(`No existe la herramienta «${call.name}». Usa solo las que tienes.`);
+        if (!tool) return fail(`There is no tool "${call.name}". Use only the tools you have.`);
         // Puede venir roto o cortado: se le devuelve tal cual para que lo rehaga.
         return fail(JSON.stringify({ INVALID_JSON: JSON.stringify(call.input), problems: z.prettifyError(parsed!.error!) }));
     }
@@ -90,14 +90,14 @@ async function runCall(call: ToolCall, { tools, ctx, approve, emit }: AgentOptio
     try {
         const approval = tool.approval?.(parsed.data, ctx);
         if (approval && !(await approve({ id: call.id, tool: tool.name, approval }))) {
-            return fail('La persona no dio permiso. No lo intentes otra vez sin preguntarle.', true);
+            return fail('The person did not allow it. Do not try again without asking them.', true);
         }
         const result = await tool.run(parsed.data, ctx);
         const content = typeof result.content === 'string' ? result.content : JSON.stringify(result.content);
         emit({ type: 'tool-done', id: call.id, ok: true, content, ...(result.diff?.length && { diff: result.diff }) });
         return outcome(call, content, false);
     } catch (error) {
-        return fail(error instanceof ToolError ? error.message : `Falló: ${errorMessage(error)}`);
+        return fail(error instanceof ToolError ? error.message : `Failed: ${errorMessage(error)}`);
     }
 }
 

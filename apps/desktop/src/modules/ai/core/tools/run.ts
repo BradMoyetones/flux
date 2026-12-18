@@ -9,8 +9,8 @@ const EVENT_GRACE_MS = 3000;
 export const runNode = defineTool({
     name: 'run_node',
     description:
-        'Prueba un nodo con los datos que dejaron los nodos anteriores y devuelve lo que recibió y lo que devolvió, o su error. Si un nodo anterior no tiene resultado, pruébalo antes. Los nodos que actúan fuera de Flux (llamar a una web, enviar un mensaje) lo hacen de verdad.',
-    input: z.object({ node: z.string().describe('Nombre del nodo') }),
+        'Tests a node with the data left by the nodes before it and returns what it received and returned, or its error. If an earlier node has no result, test that one first. Nodes that act outside Flux (calling a website, sending a message) really do it.',
+    input: z.object({ node: z.string().describe('Node name') }),
     approval: ({ node }, ctx) => (specOf(ctx, findNode(ctx, node).type).external ? 'run' : undefined),
     title: ({ node }) => `Probar ${node}`,
     run: async ({ node: ref }, ctx) => {
