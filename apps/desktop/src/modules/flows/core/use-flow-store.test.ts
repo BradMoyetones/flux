@@ -287,6 +287,24 @@ describe('deshacer y rehacer', () => {
         expect(store.getState().past).toHaveLength(0);
     });
 
+    it('lo que pasa entre beginStep y su cierre es un solo paso, aunque tenga pausas largas', async () => {
+        vi.useFakeTimers();
+        const { store } = await setup();
+        await store.getState().loadWorkflow(FILE);
+        const end = store.getState().beginStep();
+        store.getState().duplicateNode('n1');
+        settle();
+        store.getState().setWorkflowName('Ventas con copia');
+        settle();
+        end();
+        end(); // cerrar dos veces no hace nada
+
+        expect(store.getState().past).toHaveLength(1);
+        store.getState().undo();
+        expect(store.getState().nodes.map((n) => n.id)).toEqual(['n1']);
+        expect(store.getState().workflowName).toBe('Ventas');
+    });
+
     it('deshacer en mitad de una ráfaga la deshace entera; cambiar algo después ya no deja rehacer', async () => {
         vi.useFakeTimers();
         const { store } = await setup();
