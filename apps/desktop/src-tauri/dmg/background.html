@@ -1,0 +1,147 @@
+<!doctype html>
+<!--
+  The background of the macOS installer window (the DMG). `node scripts/dmg-preview.mjs` renders it to
+  background.tiff (1x + 2x) and opens a preview DMG. Finder places the two icons on top, so the cards and the
+  wire must line up with `bundle.macOS.dmg` in tauri.conf.json: icons of 128 px centred on appPosition and
+  applicationFolderPosition, with their 16 px label below.
+  Finder always draws a window with a custom background in light mode (dark labels), so this stays light.
+-->
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<style>
+    @font-face {
+        font-family: 'Geist';
+        src: url('../../node_modules/@fontsource-variable/geist/files/geist-latin-wght-normal.woff2') format('woff2');
+        font-weight: 100 900;
+    }
+    :root {
+        --brand: #f26a2e;
+        --brand-deep: #cf4a17;
+        --cream: #fff6e9;
+        --sun: #ffc94d;
+        --ink: #171717;
+        --soft: #6e6e6e;
+        --line: #ebe4da;
+    }
+    * { margin: 0; box-sizing: border-box; }
+    html, body { width: 660px; height: 420px; overflow: hidden; }
+    body {
+        position: relative;
+        font-family: 'Geist', sans-serif;
+        color: var(--ink);
+        background: radial-gradient(ellipse 70% 60% at 50% 52%, #fffdf9 0%, #fbf7f1 60%, #f6f0e7 100%);
+    }
+    /* The dotted grid of the canvas, fading towards the edges. */
+    .grid {
+        position: absolute;
+        inset: 0;
+        background-image: radial-gradient(circle, #e2d8ca 1.1px, transparent 1.3px);
+        background-size: 18px 18px;
+        background-position: 9px 7px;
+        mask-image: radial-gradient(ellipse 62% 58% at 50% 54%, #000 40%, transparent 100%);
+    }
+    header { position: absolute; top: 34px; inset-inline: 0; text-align: center; }
+    h1 { font-size: 21px; font-weight: 620; letter-spacing: -0.02em; }
+    header p { margin-top: 5px; font-size: 13px; color: var(--soft); }
+
+    /* A node of the editor; Finder puts the icon and its label inside. */
+    .node {
+        position: absolute;
+        top: 128px;
+        width: 172px;
+        height: 184px;
+        border: 1px solid var(--line);
+        border-radius: 22px;
+        background: #fff;
+        box-shadow: 0 1px 2px rgb(60 40 20 / 0.05), 0 12px 32px -12px rgb(60 40 20 / 0.18);
+    }
+    .node.app { left: calc(170px - 86px); }
+    .node.apps { left: calc(490px - 86px); }
+    .port {
+        position: absolute;
+        top: calc(214px - 128px - 9px);
+        width: 18px;
+        height: 18px;
+        border: 3px solid var(--brand);
+        border-radius: 50%;
+        background: var(--cream);
+    }
+    .port::after {
+        content: '';
+        position: absolute;
+        inset: 3px;
+        border-radius: 50%;
+        background: var(--brand-deep);
+    }
+    .app .port { right: -10px; }
+    .apps .port { left: -10px; }
+
+    svg { position: absolute; inset: 0; overflow: visible; }
+    .hint {
+        position: absolute;
+        top: 154px;
+        left: 330px;
+        transform: translateX(-50%);
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        padding: 3px 9px 3px 7px;
+        border: 1px solid #f6d3bf;
+        border-radius: 999px;
+        background: #fff4ec;
+        color: var(--brand-deep);
+        font-size: 11.5px;
+        font-weight: 560;
+    }
+    footer {
+        position: absolute;
+        bottom: 46px;
+        inset-inline: 0;
+        text-align: center;
+        font-size: 11px;
+        color: #8d8579;
+    }
+    footer b { font-weight: 560; color: #6f675c; }
+</style>
+</head>
+<body>
+<div class="grid"></div>
+
+<header>
+    <h1>Arrastra Flux a Aplicaciones</h1>
+    <p>Un flujo de un solo paso.</p>
+</header>
+
+<div class="node app"><span class="port"></span></div>
+<div class="node apps"><span class="port"></span></div>
+
+<!-- The wire between the two ports, like an edge of the canvas while it runs. -->
+<svg width="660" height="420" viewBox="0 0 660 420" aria-hidden="true">
+    <defs>
+        <linearGradient id="wire" x1="0" x2="1">
+            <stop offset="0" stop-color="#f26a2e" />
+            <stop offset="1" stop-color="#ff8a4c" />
+        </linearGradient>
+    </defs>
+    <path id="edge" d="M 268 214 C 300 214, 300 192, 330 192 S 360 214, 392 214" fill="none" stroke="url(#wire)"
+        stroke-width="2.5" stroke-linecap="round" stroke-dasharray="7 6" />
+    <path d="M 383 207.5 L 392.5 214 L 383 220.5" fill="none" stroke="#ff8a4c" stroke-width="2.5"
+        stroke-linecap="round" stroke-linejoin="round" />
+    <!-- Packets of data on their way. -->
+    <circle cx="293" cy="207" r="4" fill="#ffc94d" stroke="#e6a92e" stroke-width="1" />
+    <circle cx="352" cy="197" r="3" fill="#ffc94d" stroke="#e6a92e" stroke-width="1" opacity="0.75" />
+</svg>
+
+<div class="hint">
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+        stroke-linecap="round" stroke-linejoin="round" style="position: static">
+        <path d="M18 11V6a2 2 0 0 0-4 0v0M14 10V4a2 2 0 0 0-4 0v2M10 10.5V6a2 2 0 0 0-4 0v8" />
+        <path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15" />
+    </svg>
+    arrastrar
+</div>
+
+<footer>¿macOS no la deja abrir? <b>Ajustes del Sistema › Privacidad y seguridad › Abrir igualmente</b></footer>
+</body>
+</html>
