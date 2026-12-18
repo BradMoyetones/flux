@@ -1,0 +1,26 @@
+/* Motion of the home page, all in CSS (from the Crater Core landing). Scroll-driven pieces sit behind @supports and
+   reduced motion: where they do not apply, everything is shown still and complete. */
+
+/* The edge light that follows the pointer (shell/glow.tsx) */
+.glow::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  padding: 1px;
+  background: radial-gradient(260px circle at var(--mx, -999px) var(--my, -999px), color-mix(in oklab, var(--foreground) 55%, transparent), transparent 70%);
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  pointer-events: none;
+}
+
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .rise {
+      animation: rise linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 22%;
+    }
+    @keyframes rise { from { opacity: 0; translate: 0 36px; } }
+  }
+}

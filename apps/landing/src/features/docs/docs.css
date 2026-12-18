@@ -1,0 +1,118 @@
+/* Document layout from fumadocs (a 720 px article + a 268 px table of contents fixed on the right from 1280 px; below
+   that, a sticky bar with the contents in a drop-down) and typography for all standard Markdown. */
+
+.doc { min-height: 100dvh; background: var(--background); color: var(--foreground); }
+
+.doc-body { display: flex; justify-content: center; gap: 48px; max-width: 1120px; margin: 0 auto; padding: 0 16px 96px; }
+.doc-article { flex: 1; min-width: 0; max-width: 720px; padding-top: 40px; }
+
+/* Table of contents: a fixed column on the right */
+.doc-aside { display: none; }
+@media (min-width: 1280px) {
+  .doc-aside {
+    position: sticky; top: 0; flex: none; display: flex; flex-direction: column;
+    width: 268px; height: 100dvh; padding: 48px 16px 8px 0;
+  }
+}
+.doc-toc-scroll {
+  position: relative; min-height: 0; overflow-x: clip; overflow-y: auto; overscroll-behavior: contain;
+  scrollbar-width: none; padding: 12px 0; margin-inline-start: 1px;
+  mask-image: linear-gradient(to bottom, transparent, #000 16px, #000 calc(100% - 16px), transparent);
+}
+
+/* The contents bar on narrow screens (the header's glass) */
+.doc-popover {
+  position: sticky; top: 0; z-index: 10; margin-top: 16px;
+  border-bottom: 1px solid var(--border); background: var(--glass);
+  -webkit-backdrop-filter: var(--glass-filter); backdrop-filter: var(--glass-filter);
+  transition: box-shadow 0.2s;
+}
+.doc-popover[data-open] { box-shadow: 0 16px 32px -12px rgb(0 0 0 / 0.18); }
+.doc-popover .doc-toc-scroll { padding-bottom: 16px; }
+@media (min-width: 1280px) { .doc-popover { display: none; } }
+
+/* Document header */
+.doc-head { padding-bottom: 32px; margin-bottom: 8px; border-bottom: 1px solid var(--border); }
+.doc-kicker { font-size: 14px; font-weight: 600; color: var(--muted-foreground); }
+.doc-title {
+  margin-top: 8px; font-size: 36px; line-height: 1.1; font-weight: 700; letter-spacing: -0.04em;
+  text-wrap: balance;
+}
+@media (min-width: 640px) { .doc-title { font-size: 44px; } }
+.doc-desc { margin-top: 12px; font-size: 18px; line-height: 1.5; color: var(--muted-foreground); text-wrap: pretty; }
+.doc-meta { margin-top: 16px; font-size: 14px; color: var(--muted-foreground); }
+
+/* Footer: previous and next */
+.doc-foot { margin-top: 64px; padding-top: 24px; border-top: 1px solid var(--border); font-size: 14px; color: var(--muted-foreground); }
+.doc-foot a { color: var(--foreground); font-weight: 500; }
+.doc-next {
+  display: flex; flex-direction: column; gap: 2px; margin-top: 24px; padding: 16px; border: 1px solid var(--border);
+  border-radius: 12px; font-size: 15px; transition: background-color 0.15s;
+}
+.doc-next span { font-size: 13px; font-weight: 400; color: var(--muted-foreground); }
+.doc-next:hover { background: var(--muted); }
+
+/* ── Markdown ── */
+.doc-prose { font-size: 16px; line-height: 1.75; color: color-mix(in oklab, var(--foreground) 82%, transparent); }
+.doc-prose > :first-child { margin-top: 32px; }
+.doc-prose :is(h1, h2, h3, h4, h5, h6) {
+  color: var(--foreground); scroll-margin-top: 72px; text-wrap: balance; letter-spacing: -0.02em;
+}
+.doc-prose h1 { margin: 2em 0 0.8em; font-size: 2em; line-height: 1.15; font-weight: 750; }
+.doc-prose h2 { margin: 2em 0 0.75em; font-size: 1.5em; line-height: 1.3; font-weight: 700; }
+.doc-prose h3 { margin: 1.6em 0 0.6em; font-size: 1.25em; line-height: 1.4; font-weight: 650; }
+.doc-prose h4 { margin: 1.5em 0 0.5em; font-size: 1.05em; line-height: 1.5; font-weight: 650; }
+.doc-prose :is(h5, h6) { margin: 1.5em 0 0.5em; font-size: 0.875em; font-weight: 650; }
+.doc-prose h6 { color: var(--muted-foreground); }
+.doc-prose :is(h2, h3, h4) + * { margin-top: 0; }
+
+.doc-anchor { display: inline; color: inherit; text-decoration: none; }
+.doc-anchor-icon {
+  display: inline-block; width: 14px; height: 14px; margin-inline-start: 8px; vertical-align: middle;
+  color: var(--muted-foreground); opacity: 0; transition: opacity 0.15s;
+}
+.doc-anchor:hover .doc-anchor-icon,
+.doc-anchor:focus-visible .doc-anchor-icon { opacity: 1; }
+
+.doc-prose p { margin: 1.25em 0; }
+.doc-prose strong { color: var(--foreground); font-weight: 600; }
+.doc-prose a:not(.doc-anchor) {
+  color: var(--foreground); font-weight: 500; text-decoration: underline;
+  text-decoration-color: color-mix(in oklab, var(--foreground) 30%, transparent); text-underline-offset: 3px;
+  transition: text-decoration-color 0.15s;
+}
+.doc-prose a:not(.doc-anchor):hover { text-decoration-color: var(--foreground); }
+
+.doc-prose :is(ul, ol) { margin: 1.25em 0; padding-inline-start: 1.625em; }
+.doc-prose ul { list-style: disc; }
+.doc-prose ol { list-style: decimal; }
+.doc-prose li { margin: 0.5em 0; padding-inline-start: 0.375em; }
+.doc-prose li::marker { color: var(--muted-foreground); }
+.doc-prose li > :is(ul, ol) { margin: 0.5em 0; }
+
+.doc-prose blockquote {
+  margin: 1.6em 0; padding: 0.25em 0; padding-inline-start: 1.25em; border-inline-start: 3px solid var(--border);
+  color: var(--foreground); font-style: italic;
+}
+.doc-prose blockquote p { margin: 0.75em 0; }
+
+.doc-table { margin: 1.75em 0; overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; }
+.doc-prose table { width: 100%; border-collapse: collapse; font-size: 0.875em; line-height: 1.6; }
+.doc-prose th { background: var(--muted); color: var(--foreground); font-weight: 600; text-align: start; white-space: nowrap; }
+.doc-prose :is(th, td) { padding: 0.6em 0.9em; border-bottom: 1px solid var(--border); vertical-align: top; }
+.doc-prose tr:last-child td { border-bottom: 0; }
+.doc-prose :is(th, td) + :is(th, td) { border-inline-start: 1px solid var(--border); }
+
+.doc-prose code {
+  padding: 0.15em 0.4em; border-radius: 6px; background: var(--muted); color: var(--foreground);
+  font-family: var(--font-mono); font-size: 0.875em;
+}
+.doc-prose pre { margin: 1.5em 0; padding: 1em 1.25em; overflow-x: auto; border-radius: 12px; background: var(--muted); line-height: 1.6; }
+.doc-prose pre code { padding: 0; background: none; }
+
+.doc-prose hr { margin: 3em 0; border: 0; border-top: 1px solid var(--border); }
+.doc-prose img { max-width: 100%; border-radius: 12px; }
+
+/* Highlighted code (Shiki): light colours inline; in .dark, the dark ones. The background is the site's. */
+.doc-prose pre.shiki { background-color: var(--muted) !important; }
+.dark .doc-prose .shiki span { color: var(--shiki-dark) !important; }

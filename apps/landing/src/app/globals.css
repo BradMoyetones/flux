@@ -1,0 +1,287 @@
+@import "tailwindcss";
+/* Enter and exit animations of the shadcn components (animate-in, fade-in-0, zoom-in-95…) */
+@import "tw-animate-css";
+/* Utilities the shadcn components bring (data-open, data-horizontal…, no-scrollbar, scroll-fade) */
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+/* ── shadcn tokens, taken from the Crater Core sites (registry @crater), plus Flux's own brand colour ───────── */
+@theme inline {
+  --font-sans: var(--font-text);
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+  --color-brand: var(--brand);
+  --color-brand-foreground: var(--brand-foreground);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+}
+
+:root {
+  color-scheme: light;
+  --background: #ffffff;
+  --foreground: #0a0a0a;
+  --card: #ffffff;
+  --card-foreground: #0a0a0a;
+  --popover: #ffffff;
+  --popover-foreground: #0a0a0a;
+  --primary: #0a0a0a; /* what is active */
+  --primary-foreground: #ffffff;
+  --secondary: #f4f4f5;
+  --secondary-foreground: #0a0a0a;
+  --muted: #f4f4f4;
+  --muted-foreground: #6e6e6e; /* secondary text: 4.5:1 even on the grey backgrounds */
+  --accent: rgb(0 0 0 / 0.06); /* hover of the ghost buttons */
+  --accent-foreground: #0a0a0a;
+  --destructive: oklch(0.505 0.213 27.518); /* red-700 de Tailwind: el rojo de Koma (#e5484d) no llega a 4.5:1 como texto */
+  --border: rgb(0 0 0 / 0.08);
+  --input: rgb(0 0 0 / 0.08);
+  --ring: #0a0a0a;
+  --radius: 10px;
+  /* Flux: the orange of the app icon (apps/desktop/public/app-icon.svg) */
+  --brand: #f26a2e;
+  --brand-foreground: #ffffff;
+  --brand-soft: #ffc94d;
+  --foreground-soft: #565656;
+  /* Glass: one token for everything that floats (header, menus, the hero's nodes): translucent, blurred and saturated */
+  --glass: rgb(255 255 255 / 0.78);
+  --glass-filter: blur(20px) saturate(1.8);
+  --glass-edge: 0 0 0 1px rgb(0 0 0 / 0.06);
+  --glass-shadow: 0 8px 30px rgb(0 0 0 / 0.1);
+  --card-muted: #f2f2f2;
+  --chart-1: #16a34a;
+  --chart-2: #3b6ef0;
+  --chart-3: oklch(0.398 0.07 227.392);
+  --chart-4: oklch(0.828 0.189 84.429);
+  --chart-5: oklch(0.769 0.188 70.08);
+  --sidebar: color-mix(in srgb, var(--card-muted) 40%, var(--background));
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--card-muted);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+}
+
+/* Modo oscuro: la clase .dark la pone next-themes (components/ui/theme-provider.tsx) */
+.dark {
+  color-scheme: dark;
+  --background: oklch(0.145 0 0);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.205 0 0);
+  --card-foreground: oklch(0.985 0 0);
+  --popover: oklch(0.205 0 0);
+  --popover-foreground: oklch(0.985 0 0);
+  --primary: oklch(0.922 0 0);
+  --primary-foreground: oklch(0.205 0 0);
+  --secondary: oklch(0.269 0 0);
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.269 0 0);
+  --muted-foreground: oklch(0.708 0 0);
+  --accent: oklch(0.269 0 0);
+  --accent-foreground: oklch(0.985 0 0);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.556 0 0);
+  --glass: rgb(23 23 23 / 0.72);
+  --glass-edge: 0 0 0 1px rgb(255 255 255 / 0.08);
+  --foreground-soft: oklch(0.75 0 0);
+  --brand: #ff7a3d;
+  --card-muted: oklch(0.24 0 0);
+  --chart-1: #22a350;
+  --chart-2: #5b8def;
+  --chart-3: oklch(0.769 0.188 70.08);
+  --chart-4: oklch(0.627 0.265 303.9);
+  --chart-5: oklch(0.645 0.246 16.439);
+  --sidebar: color-mix(in srgb, var(--card-muted) 40%, var(--background));
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--card-muted);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+}
+
+/* No shadows on controls or blocks: they are switched off in the theme. Floating menus (md and up) keep theirs */
+@theme {
+  --shadow-2xs: 0 0 #0000;
+  --shadow-xs: 0 0 #0000;
+  --shadow-sm: 0 0 #0000;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+  /* Tailwind 4 leaves buttons with the default cursor */
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+  /* With reduced motion nothing animates. Not `none`: Base UI waits for the animation to end before unmounting */
+  @media (prefers-reduced-motion: reduce) {
+    *, ::before, ::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+/* Mobile Chrome enlarges the text of wide blocks ("font boosting"): the size is the CSS one */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+
+html {
+  --font-text: var(--font-geist-sans), system-ui, sans-serif;
+}
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-text);
+}
+
+/* Staggered entrance (reveal() in features/shell/site-header): from 28 px lower and 8 px of blur, 80 ms apart (--i) */
+@keyframes reveal {
+  from { opacity: 0.01; transform: translateY(28px); filter: blur(8px); } /* exactly 0 and Chrome does not count the text as painted (LCP) */
+}
+.reveal {
+  animation: reveal 0.9s cubic-bezier(0.215, 0.61, 0.355, 1) both;
+  animation-delay: calc(var(--at, 0.2s) + var(--i, 0) * 80ms);
+}
+@media (prefers-reduced-motion: reduce) {
+  .reveal { animation: none; }
+}
+
+/* Mobile menu (features/shell): a native popover that enters with the curve of .reveal */
+.mobile-menu {
+  position: fixed;
+  bottom: auto;
+  margin: 0;
+  border: 0;
+  opacity: 0;
+  translate: 0 -8px;
+  transition: opacity 0.25s, translate 0.25s cubic-bezier(0.215, 0.61, 0.355, 1), display 0.25s allow-discrete, overlay 0.25s allow-discrete;
+}
+.mobile-menu:popover-open {
+  display: flex;
+  opacity: 1;
+  translate: 0 0;
+}
+@starting-style {
+  .mobile-menu:popover-open { opacity: 0; translate: 0 -8px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mobile-menu { transition: none; }
+}
+
+
+/* lenis/dist/lenis.css (MIT), inlined: as a separate file Next preloaded it on pages that do not use it */
+html.lenis,
+html.lenis body {
+  height: auto;
+}
+
+.lenis:not(.lenis-autoToggle).lenis-stopped {
+  overflow: clip;
+}
+
+.lenis [data-lenis-prevent],
+.lenis [data-lenis-prevent-wheel],
+.lenis [data-lenis-prevent-touch],
+.lenis [data-lenis-prevent-vertical],
+.lenis [data-lenis-prevent-horizontal] {
+  overscroll-behavior: contain;
+}
+
+.lenis.lenis-smooth iframe {
+  pointer-events: none;
+}
+
+.lenis.lenis-autoToggle {
+  transition-property: overflow;
+  transition-duration: 1ms;
+  transition-behavior: allow-discrete;
+}
+/* The nodes of the hero's workflow (features/home/hero): the scene sets their opacity, scale and data-state */
+.flow-node {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px 10px 10px;
+  border-radius: 14px;
+  background: var(--glass);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+  box-shadow: var(--glass-edge), var(--glass-shadow);
+  transform: translate(-50%, -50%) scale(0.9);
+  transition: box-shadow 0.3s;
+  will-change: transform, opacity;
+}
+.flow-node-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: var(--muted);
+  color: var(--foreground);
+  transition: background-color 0.3s, color 0.3s;
+}
+.flow-node-status {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-inline-start: auto;
+  border-radius: 9999px;
+  background: color-mix(in oklab, var(--foreground) 18%, transparent);
+  transition: background-color 0.3s;
+}
+.flow-node[data-state="running"] { box-shadow: 0 0 0 1.5px var(--brand), 0 10px 34px -8px color-mix(in srgb, var(--brand) 55%, transparent); }
+.flow-node[data-state="running"] .flow-node-icon { background: var(--brand); color: var(--brand-foreground); }
+.flow-node[data-state="running"] .flow-node-status { background: var(--brand); animation: flow-blink 0.9s ease-in-out infinite; }
+.flow-node[data-state="done"] .flow-node-status { background: #16a34a; }
+@keyframes flow-blink { 50% { opacity: 0.3; } }
