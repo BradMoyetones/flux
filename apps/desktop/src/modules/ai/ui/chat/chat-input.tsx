@@ -25,7 +25,7 @@ export function ChatInput({ config, onSend }: { config: AiConfig; onSend: () => 
     const focus = useChat((s) => s.focus);
     const field = useRef<HTMLTextAreaElement>(null);
     const updateAi = useUserStore((s) => s.updateAiConfig);
-    const keys = useKeysStore((s) => s.keys);
+    const keys = useKeysStore();
     const model = chosenModel(config);
 
     useEffect(() => {
@@ -73,7 +73,13 @@ export function ChatInput({ config, onSend }: { config: AiConfig; onSend: () => 
                 <ContextUsage config={config} model={model} />
                 {running ? (
                     <Tip text="Detener">
-                        <InputGroupButton size="icon-xs" variant="default" className="rounded-full" aria-label="Detener" onClick={() => stop(tabId)}>
+                        <InputGroupButton
+                            size="icon-xs"
+                            variant="default"
+                            className="rounded-full"
+                            aria-label="Detener"
+                            onClick={() => stop(tabId)}
+                        >
                             <Square className="fill-current" />
                         </InputGroupButton>
                     </Tip>
@@ -129,7 +135,12 @@ function MentionPicker() {
         <Popover open={open} onOpenChange={setOpen}>
             <Tip text="Añadir un nodo como contexto">
                 <PopoverTrigger asChild>
-                    <InputGroupButton size="icon-xs" variant="ghost" aria-label="Mencionar un nodo" disabled={!nodes.length}>
+                    <InputGroupButton
+                        size="icon-xs"
+                        variant="ghost"
+                        aria-label="Mencionar un nodo"
+                        disabled={!nodes.length}
+                    >
                         <AtSign />
                     </InputGroupButton>
                 </PopoverTrigger>
@@ -150,7 +161,9 @@ function MentionPicker() {
                                     }}
                                 >
                                     <span className="truncate">{node.data.label}</span>
-                                    <span className="ml-auto truncate font-mono text-[11px] text-muted-foreground">{node.data.name}</span>
+                                    <span className="ml-auto truncate font-mono text-[11px] text-muted-foreground">
+                                        {node.data.name}
+                                    </span>
                                 </CommandItem>
                             ))}
                         </CommandGroup>

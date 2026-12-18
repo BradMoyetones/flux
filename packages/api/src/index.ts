@@ -34,4 +34,5 @@ export const api = {
 export { CONFIG_CHANGED_EVENT } from './modules/config';
 export { LOG_EVENT } from './modules/window';
 export { WHATSAPP_ACCOUNTS_EVENT } from './modules/whatsapp';
+export type { ClaudeCodeEvent, ClaudeCodeRun } from './modules/ai';
 export * from './types';

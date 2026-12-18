@@ -4,6 +4,7 @@ use tauri::ipc::Channel;
 use tauri::State;
 
 use crate::errors::AppError;
+use crate::services::ai::claude_code::{Exit, RunEvent, RunRequest, Status};
 use crate::services::ai::provider::Provider;
 use crate::services::ai::proxy::{BodyEvent, Head};
 use crate::services::ai::FetchRequest;
@@ -44,4 +45,30 @@ pub async fn cmd_ai_fetch(
 #[tauri::command]
 pub fn cmd_ai_abort(state: State<'_, Arc<AppState>>, id: String) {
     state.ai.abort(&id);
+}
+
+/// Si Claude Code está instalado y con sesión.
+#[tauri::command]
+pub async fn cmd_claude_code_status(state: State<'_, Arc<AppState>>) -> Result<Status, AppError> {
+    Ok(state.claude_code.status().await)
+}
+
+/// Un mensaje a Claude Code. Termina cuando responde; lo que va diciendo llega por `events`.
+#[tauri::command]
+pub async fn cmd_claude_code_run(
+    state: State<'_, Arc<AppState>>,
+    request: RunRequest,
+    events: Channel<RunEvent>,
+) -> Result<Exit, AppError> {
+    state.claude_code.run(request, events).await
+}
+
+#[tauri::command]
+pub fn cmd_claude_code_tool_result(state: State<'_, Arc<AppState>>, run_id: String, call_id: String, content: String, is_error: bool) {
+    state.claude_code.tool_result(&run_id, &call_id, content, is_error);
+}
+
+#[tauri::command]
+pub fn cmd_claude_code_stop(state: State<'_, Arc<AppState>>, run_id: String) {
+    state.claude_code.stop(&run_id);
 }

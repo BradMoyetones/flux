@@ -13,6 +13,8 @@ pub enum Provider {
     Gemini,
     /// Ollama o LM Studio, en la URL que elija el usuario.
     Local,
+    /// El `claude` instalado, con la sesión de la persona. No pasa por el proxy (ver `claude_code`).
+    ClaudeCode,
 }
 
 impl Provider {
@@ -23,6 +25,7 @@ impl Provider {
             Provider::Openrouter => "openrouter",
             Provider::Gemini => "gemini",
             Provider::Local => "local",
+            Provider::ClaudeCode => "claude-code",
         }
     }
 
@@ -33,6 +36,7 @@ impl Provider {
             Provider::Openrouter => "OpenRouter",
             Provider::Gemini => "Google Gemini",
             Provider::Local => "el modelo local",
+            Provider::ClaudeCode => "Claude Code",
         }
     }
 
@@ -43,6 +47,7 @@ impl Provider {
             Provider::Openrouter => "https://openrouter.ai/api/",
             Provider::Gemini => "https://generativelanguage.googleapis.com/",
             Provider::Local => local_url,
+            Provider::ClaudeCode => return Err(AppError::InvalidConfig("Claude Code no hace llamadas directas".into())),
         };
         Url::parse(base).map_err(|_| AppError::InvalidConfig(format!("La URL del modelo local no es válida: '{base}'")))
     }

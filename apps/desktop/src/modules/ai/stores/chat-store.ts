@@ -1,7 +1,8 @@
 import { createStore, useStore, type StoreApi } from 'zustand';
 import { useTabId } from '@/shared/state/tab-context';
 import { onTabClosed } from '@/shared/state/tabs';
-import type { ModelSession, Usage } from '../core/model';
+import type { Conversation } from '../core/conversation';
+import type { Usage } from '../core/model';
 import type { Approval } from '../core/tools';
 import type { ChatItem } from '../core/transcript';
 
@@ -22,9 +23,9 @@ export interface ChatState {
 
 /** Lo que no se pinta: la conversación del modelo y cómo pararla. */
 export interface ChatRuntime {
-    session?: ModelSession;
-    /** Proveedor, modelo y servidor de `session`: si cambian, hace falta otra. */
-    sessionKey?: string;
+    conversation?: Conversation;
+    /** Proveedor, modelo y servidor de `conversation`: si cambian, hace falta otra. */
+    conversationKey?: string;
     controller?: AbortController;
     /** El permiso que se está pidiendo y cómo contestarlo. */
     pending?: { approval: Approval; resolve: (allowed: boolean) => void };

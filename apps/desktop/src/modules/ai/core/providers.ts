@@ -43,6 +43,20 @@ export const PROVIDERS: ProviderInfo[] = [
         suggested: [],
     },
     {
+        id: 'claudeCode',
+        label: 'Claude Code',
+        description: 'Tu suscripción de Claude, a través de Claude Code instalado en este equipo. Sin key.',
+        // Los alias de Claude Code: siempre apuntan al último de cada familia.
+        models: [
+            { id: 'default', label: 'El que use Claude Code' },
+            { id: 'opus', label: 'Opus' },
+            { id: 'sonnet', label: 'Sonnet' },
+            { id: 'haiku', label: 'Haiku' },
+        ],
+        suggested: [],
+        hint: 'Cuenta para el límite de uso de tu plan, como Claude Code en la terminal. Aquí solo usa las herramientas de Flux: no lee ni cambia tus archivos.',
+    },
+    {
         id: 'openrouter',
         label: 'OpenRouter',
         description: 'Cientos de modelos con una sola key.',

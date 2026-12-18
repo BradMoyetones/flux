@@ -63,5 +63,9 @@ pub fn get_handlers() -> impl Fn(tauri::ipc::Invoke) -> bool {
         ai::cmd_ai_delete_key,
         ai::cmd_ai_fetch,
         ai::cmd_ai_abort,
+        ai::cmd_claude_code_status,
+        ai::cmd_claude_code_run,
+        ai::cmd_claude_code_tool_result,
+        ai::cmd_claude_code_stop,
     ]
 }

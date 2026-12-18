@@ -7,6 +7,7 @@ use std::sync::atomic::AtomicBool;
 use crate::engine::context::ExecutionContext;
 use crate::engine::registry::PluginRegistry;
 use crate::services::ai::provider::Provider;
+use crate::services::ai::claude_code::ClaudeCode;
 use crate::services::ai::Ai;
 use crate::services::whatsapp_manager::WhatsAppManager;
 use crate::storage::config::ConfigService;
@@ -157,6 +158,7 @@ pub struct AppState {
     pub config: Arc<ConfigService>,
     pub secrets: Secrets,
     pub ai: Ai,
+    pub claude_code: ClaudeCode,
     /// SQLite: índice de workflows e historial de ejecuciones.
     pub db: Arc<Db>,
     pub scheduler: Arc<crate::services::scheduler::SchedulerService>,
