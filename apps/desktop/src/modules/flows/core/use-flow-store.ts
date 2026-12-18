@@ -80,6 +80,9 @@ export interface FlowState {
   savedSnapshot: string;
   /** El trigger que hay en el archivo. */
   savedTrigger: Trigger;
+  /** Huellas para deshacer (la última, la más reciente) y para rehacer. */
+  past: string[];
+  future: string[];
 
   onNodesChange: OnNodesChange<AppNode>;
   onEdgesChange: OnEdgesChange;
@@ -113,6 +116,10 @@ export interface FlowState {
   loadWorkflow: (filePath: string, options?: { force?: boolean }) => Promise<void>;
   /** Guarda y deja la programación como dice el flujo. Devuelve la ruta, que cambia con el nombre. */
   saveWorkflow: (currentPath?: string) => Promise<string | undefined>;
+  undo: () => void;
+  redo: () => void;
+  /** Vuelve a lo guardado en disco. Se puede deshacer. */
+  revert: () => void;
 }
 
 export type FlowStoreApi = StoreApi<FlowState>;
@@ -269,7 +276,47 @@ function removeDraft(path: string | undefined) {
 // Un store por TAB (no un singleton global)
 // ─────────────────────────────────────────────────────────────────────────────
 
+// Deshacer: cada ráfaga de cambios del documento (arrastrar un nodo, escribir en un campo) es un paso.
+// Lo que no va al archivo (resultados, selección, tamaños) no cuenta, así que ejecutar no llena el historial.
+const HISTORY_PAUSE_MS = 500;
+const HISTORY_LIMIT = 100;
+
 function createFlowStore(enableDrafts: boolean): { store: FlowStoreApi; dispose: () => void } {
+  // La huella del último paso; durante una ráfaga, la de antes de empezarla.
+  let recorded = '';
+  let burst: ReturnType<typeof setTimeout> | undefined;
+  // Cada nodo tal como se vio por última vez: un nodo borrado vuelve con su último resultado.
+  const seen = new Map<string, AppNode>();
+
+  const closeBurst = () => {
+    if (burst === undefined) return;
+    clearTimeout(burst);
+    burst = undefined;
+    recorded = snapshotOf(store.getState());
+  };
+
+  const resetHistory = (snapshot: string) => {
+    clearTimeout(burst);
+    burst = undefined;
+    recorded = snapshot;
+    store.setState({ past: [], future: [] });
+  };
+
+  /** Pone el documento de esa huella, sin perder los resultados ni la selección de los nodos que siguen. */
+  const restore = (snapshot: string) => {
+    recorded = snapshot;
+    const doc = docToState(JSON.parse(snapshot) as FlowDoc);
+    const edgeById = new Map(store.getState().edges.map((e) => [e.id, e]));
+    store.setState({
+      ...doc,
+      nodes: doc.nodes.map((n) => {
+        const before = seen.get(n.id);
+        return { ...before, ...n, data: { ...before?.data, ...n.data } };
+      }),
+      edges: doc.edges.map((e) => ({ ...edgeById.get(e.id), ...e })),
+    });
+  };
+
   const store = createStore<FlowState>((set, get) => ({
     workflowId: crypto.randomUUID(),
     workflowName: "Flujo",
@@ -285,6 +332,32 @@ function createFlowStore(enableDrafts: boolean): { store: FlowStoreApi; dispose:
     loaded: false,
     savedSnapshot: '',
     savedTrigger: { type: "manual" },
+    past: [],
+    future: [],
+
+    undo: () => {
+      closeBurst();
+      const { past, future } = get();
+      if (!past.length) return;
+      set({ past: past.slice(0, -1), future: [...future, recorded] });
+      restore(past[past.length - 1]);
+    },
+
+    redo: () => {
+      closeBurst();
+      const { past, future } = get();
+      if (!future.length) return;
+      set({ past: [...past, recorded], future: future.slice(0, -1) });
+      restore(future[future.length - 1]);
+    },
+
+    revert: () => {
+      closeBurst();
+      const { savedSnapshot, past } = get();
+      if (recorded === savedSnapshot) return;
+      set({ past: [...past, recorded].slice(-HISTORY_LIMIT), future: [] });
+      restore(savedSnapshot);
+    },
 
     setTrigger: (trigger: Trigger) => set({ trigger }),
     setWorkflowName: (workflowName: string) => set({ workflowName }),
@@ -317,6 +390,8 @@ function createFlowStore(enableDrafts: boolean): { store: FlowStoreApi; dispose:
         }
         const base = snapshotOf(get());
         set({ savedSnapshot: base });
+        // Un borrador restaurado es el primer paso: se puede deshacer hasta lo que hay en disco.
+        resetHistory(base);
 
         // ¿Había cambios sin guardar de una sesión anterior? Solo valen si el archivo no cambió.
         if (enableDrafts) {
@@ -564,11 +639,24 @@ function createFlowStore(enableDrafts: boolean): { store: FlowStoreApi; dispose:
       })
     : () => {};
 
+  const unsubscribeHistory = store.subscribe((state) => {
+    for (const node of state.nodes) seen.set(node.id, node);
+    if (!state.loaded || snapshotOf(state) === recorded) return;
+    const starting = burst === undefined;
+    clearTimeout(burst);
+    // Antes del setState, que vuelve a llamar a este listener: así ya ve la ráfaga abierta.
+    burst = setTimeout(closeBurst, HISTORY_PAUSE_MS);
+    // Al empezar la ráfaga, lo de antes pasa a ser un paso; lo que se había deshecho ya no se puede rehacer.
+    if (starting) store.setState({ past: [...state.past, recorded].slice(-HISTORY_LIMIT), future: [] });
+  });
+
   return {
     store,
     dispose: () => {
       clearTimeout(timer);
+      clearTimeout(burst);
       unsubscribe();
+      unsubscribeHistory();
       // Cerrar el tab = descartar los cambios sin guardar.
       removeDraft(store.getState().workflowPath);
     },
