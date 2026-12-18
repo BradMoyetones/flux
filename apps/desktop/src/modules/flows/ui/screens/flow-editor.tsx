@@ -156,6 +156,7 @@ function Editor() {
 /** Los atajos del editor. Los de toda la app están en App. */
 function useShortcuts(left: boolean) {
     const { save, execute, duplicate, toggleLeft, toggleBottom } = useEditor();
+    const flow = useFlowStoreApi();
     useEffect(() => {
         const shortcuts: Record<string, () => void> = {
             s: save,
@@ -165,13 +166,27 @@ function useShortcuts(left: boolean) {
             d: () => duplicate(),
         };
         const onKeyDown = (e: KeyboardEvent) => {
-            if (!(isMac() ? e.metaKey : e.ctrlKey) || e.altKey || e.shiftKey) return;
-            const run = shortcuts[e.key.toLowerCase()];
-            if (!run || document.querySelector('[role=dialog],[role=alertdialog]')) return;
+            if (!(isMac() ? e.metaKey : e.ctrlKey) || e.altKey) return;
+            if (document.querySelector('[role=dialog],[role=alertdialog]')) return;
+            const key = e.key.toLowerCase();
+            // El deshacer del flujo; escribiendo en un campo, el del propio campo (el del menú Edición).
+            if ((key === 'z' || (key === 'y' && !isMac())) && !isTyping(e.target)) {
+                e.preventDefault();
+                const { undo, redo } = flow.getState();
+                if (key === 'z' && !e.shiftKey) undo();
+                else redo();
+                return;
+            }
+            const run = !e.shiftKey && shortcuts[key];
+            if (!run) return;
             e.preventDefault();
             run();
         };
         window.addEventListener('keydown', onKeyDown);
         return () => window.removeEventListener('keydown', onKeyDown);
-    }, [left, save, execute, duplicate, toggleLeft, toggleBottom]);
+    }, [left, save, execute, duplicate, toggleLeft, toggleBottom, flow]);
 }
+
+/** Se está escribiendo: un campo, un texto editable o el visor de resultados (CodeMirror). */
+const isTyping = (target: EventTarget | null) =>
+    target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));

@@ -247,3 +247,85 @@ describe('store de flujo por tab', () => {
         expect(store.getState().loaded).toBe(false);
     });
 });
+
+describe('deshacer y rehacer', () => {
+    const settle = () => vi.advanceTimersByTime(600); // la pausa que cierra un paso
+
+    it('quitar un nodo y deshacer lo devuelve con sus conexiones y su último resultado; rehacer lo vuelve a quitar', async () => {
+        vi.useFakeTimers();
+        const { store } = await setup();
+        await store.getState().loadWorkflow(FILE);
+        const copy = store.getState().duplicateNode('n1')!;
+        store.getState().onConnect({ source: 'n1', target: copy, sourceHandle: null, targetHandle: null });
+        store.getState().updateNodeStatus({ node_id: 'n1', status: 'success', output: { ok: true } });
+        settle();
+
+        store.getState().removeNode('n1');
+        settle();
+        store.getState().undo();
+        expect(store.getState().nodes.map((n) => n.id)).toEqual(['n1', copy]);
+        expect(store.getState().edges).toHaveLength(1);
+        expect(store.getState().nodes[0].data.output).toEqual({ ok: true });
+
+        store.getState().redo();
+        expect(store.getState().nodes.map((n) => n.id)).toEqual([copy]);
+        expect(store.getState().edges).toEqual([]);
+    });
+
+    it('un arrastre entero es un solo paso, y ejecutar no añade pasos', async () => {
+        vi.useFakeTimers();
+        const { store } = await setup();
+        await store.getState().loadWorkflow(FILE);
+        const node = store.getState().nodes[0];
+        for (const x of [50, 120, 300]) store.getState().setNodes([{ ...node, position: { x, y: 20 } }]);
+        store.getState().updateNodeStatus({ node_id: 'n1', status: 'running' });
+        settle();
+        expect(store.getState().past).toHaveLength(1);
+
+        store.getState().undo();
+        expect(store.getState().nodes[0].position).toEqual({ x: 10, y: 20 });
+        expect(store.getState().past).toHaveLength(0);
+    });
+
+    it('deshacer en mitad de una ráfaga la deshace entera; cambiar algo después ya no deja rehacer', async () => {
+        vi.useFakeTimers();
+        const { store } = await setup();
+        await store.getState().loadWorkflow(FILE);
+        store.getState().setWorkflowName('Ven');
+        store.getState().setWorkflowName('Ventas 2');
+        store.getState().undo();
+        expect(store.getState().workflowName).toBe('Ventas');
+        expect(store.getState().future).toHaveLength(1);
+
+        store.getState().setDescription('otra cosa');
+        expect(store.getState().future).toHaveLength(0);
+    });
+
+    it('descartar vuelve a lo guardado y se puede deshacer', async () => {
+        vi.useFakeTimers();
+        const { store, flow, tabId } = await setup();
+        await store.getState().loadWorkflow(FILE);
+        store.getState().updateNode('n1', { config: { url: 'https://b.test' } });
+        store.getState().revert();
+        expect(flow.isFlowTabDirty(tabId)).toBe(false);
+        expect(store.getState().nodes[0].data.config).toEqual({ url: 'https://a.test' });
+
+        store.getState().undo();
+        expect(flow.isFlowTabDirty(tabId)).toBe(true);
+        expect(store.getState().nodes[0].data.config).toEqual({ url: 'https://b.test' });
+    });
+
+    it('un borrador restaurado se puede deshacer hasta lo que hay en disco', async () => {
+        vi.useFakeTimers();
+        const first = await setup();
+        await first.store.getState().loadWorkflow(FILE);
+        first.store.getState().setWorkflowName('Borrador');
+        vi.advanceTimersByTime(1000);
+
+        const second = await setup();
+        await second.store.getState().loadWorkflow(FILE);
+        expect(second.store.getState().workflowName).toBe('Borrador');
+        second.store.getState().undo();
+        expect(second.store.getState().workflowName).toBe('Ventas');
+    });
+});

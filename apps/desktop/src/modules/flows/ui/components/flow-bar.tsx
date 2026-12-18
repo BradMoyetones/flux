@@ -1,4 +1,4 @@
-import { Clock, Hand, PanelLeft, Play, Save, Settings2, Square } from 'lucide-react';
+import { Clock, Hand, PanelLeft, Play, Redo2, RotateCcw, Save, Settings2, Square, Undo2 } from 'lucide-react';
 import { Button } from '@flux/ui/button';
 import { ActionsMenu } from '@/components/actions';
 import { InlineEdit } from '@/components/inline-edit';
@@ -7,7 +7,7 @@ import { useHomeStore, workspaceName } from '@/modules/home/stores/home-store';
 import { fileActions } from '@/modules/home/ui/flow-actions';
 import { useMinute } from '@/shared/hooks/use-minute';
 import { useTabId } from '@/shared/state/tab-context';
-import { shortcut } from '@/shared/utils/platform';
+import { shiftShortcut, shortcut } from '@/shared/utils/platform';
 import { soon } from '@/shared/utils/time';
 import { useFlowDirty, useFlowStore, type FlowState } from '../../core/use-flow-store';
 import { useEditor } from '../use-editor';
@@ -30,6 +30,11 @@ export function FlowBar({ left }: { left: boolean }) {
     const isExecuting = useFlowStore((s) => s.isExecuting);
     const setWorkflowName = useFlowStore((s) => s.setWorkflowName);
     const stopWorkflow = useFlowStore((s) => s.stopWorkflow);
+    const canUndo = useFlowStore((s) => s.past.length > 0);
+    const canRedo = useFlowStore((s) => s.future.length > 0);
+    const undo = useFlowStore((s) => s.undo);
+    const redo = useFlowStore((s) => s.redo);
+    const revert = useFlowStore((s) => s.revert);
     const workspace = useHomeStore((s) => s.workflows.find((flow) => flow.path === path)?.workspace);
     const openSettings = () => arrange({ right: { kind: 'flow' } });
 
@@ -65,6 +70,24 @@ export function FlowBar({ left }: { left: boolean }) {
                 </Button>
             </Tip>
             <div className="flex-1" />
+            <Tip text="Deshacer" keys={shortcut('Z')}>
+                <Button variant="ghost" size="icon-sm" aria-label="Deshacer" disabled={!canUndo} onClick={undo}>
+                    <Undo2 />
+                </Button>
+            </Tip>
+            <Tip text="Rehacer" keys={shiftShortcut('Z')}>
+                <Button variant="ghost" size="icon-sm" aria-label="Rehacer" disabled={!canRedo} onClick={redo}>
+                    <Redo2 />
+                </Button>
+            </Tip>
+            {dirty && (
+                <Tip text="Volver a lo guardado. Se puede deshacer">
+                    <Button variant="destructive" size="sm" onClick={revert}>
+                        <RotateCcw />
+                        Descartar
+                    </Button>
+                </Tip>
+            )}
             <Tip text="Guardar" keys={shortcut('S')}>
                 <Button variant="outline" size="sm" disabled={!dirty} onClick={save}>
                     <Save />
