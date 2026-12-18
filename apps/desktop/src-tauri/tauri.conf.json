@@ -32,7 +32,7 @@
                 "windowEffects": {
                     "effects": [
                         "sidebar",
-                        "mica"
+                        "tabbed"
                     ]
                 }
             },

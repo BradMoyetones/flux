@@ -23,11 +23,17 @@ use crate::state::{AppConfig, StartupState};
 /// ventana principal igualmente para que la app nunca parezca colgada tras el splash.
 const SPLASH_TIMEOUT: Duration = Duration::from_secs(15);
 
+/// La build de Windows (22000 es Windows 11). Fuera de Windows, 0.
+fn windows_build() -> u32 {
+    if !cfg!(windows) {
+        return 0;
+    }
+    tauri_plugin_os::version().to_string().split('.').nth(2).and_then(|b| b.parse().ok()).unwrap_or(0)
+}
+
 /// macOS y Windows 11 pueden dibujar un material translúcido detrás de la ventana.
 fn has_window_effect() -> bool {
-    cfg!(target_os = "macos")
-        || cfg!(windows)
-            && tauri_plugin_os::version().to_string().split('.').nth(2).and_then(|b| b.parse().ok()).is_some_and(|build: u32| build >= 22000)
+    cfg!(target_os = "macos") || windows_build() >= 22000
 }
 
 /// Crea una ventana descrita en `tauri.conf.json` con lo que cambia de un sistema a otro.
@@ -38,6 +44,14 @@ fn create_window(app: &tauri::App, label: &str, effect: bool) -> tauri::Result<W
     config.decorations = cfg!(target_os = "macos");
     if !effect && config.window_effects.take().is_some() {
         config.transparent = false;
+    }
+    // Mica Alt (`tabbed`, pensado para ventanas con pestañas) llegó en la build 22523; antes, Mica.
+    if let Some(effects) = config.window_effects.as_mut().filter(|_| windows_build() < 22523) {
+        for effect in &mut effects.effects {
+            if matches!(effect, tauri::utils::WindowEffect::Tabbed) {
+                *effect = tauri::utils::WindowEffect::Mica;
+            }
+        }
     }
     WebviewWindowBuilder::from_config(app.handle(), &config)?
         .initialization_script(format!("window.__FLUX_EFFECT__ = {effect};"))
