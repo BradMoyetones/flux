@@ -1,0 +1,64 @@
+/* Releases: on top of features/docs/docs.css (header, table of contents and Markdown come from the documents). */
+/* Highlights */
+.cl-highlights { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 12px; margin-top: 24px; }
+.cl-highlight { display: grid; gap: 4px; height: 100%; align-content: start; padding: 16px; border: 1px solid var(--border); border-radius: 16px; transition: background-color 0.15s; }
+a.cl-highlight:hover { background: var(--muted); }
+:is(a.cl-highlight, .cl-read, .cl-back, .cl-nav a):focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.cl-highlight-title { font-size: 15px; font-weight: 600; }
+.cl-highlight-text { font-size: 14px; line-height: 1.5; color: var(--muted-foreground); }
+
+/* ── The list: the version on the left of a dotted timeline ── */
+.cl-list .doc-head { margin-bottom: 0; }
+.cl-month { margin-top: 40px; font-size: 14px; font-weight: 600; color: var(--muted-foreground); scroll-margin-top: 72px; }
+.cl-row { position: relative; padding: 24px 0; }
+.cl-row + .cl-row { border-top: 1px solid var(--border); }
+.cl-when { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; font-size: 14px; color: var(--muted-foreground); }
+.cl-latest { padding: 2px 8px; border-radius: 9999px; background: var(--brand); color: var(--brand-foreground); font-size: 12px; font-weight: 600; }
+@media (min-width: 768px) {
+  .cl-row { display: grid; grid-template-columns: 96px 1fr; gap: 32px; padding: 32px 0 48px; }
+  .cl-row + .cl-row { border-top: 0; }
+  .cl-when { position: sticky; top: 32px; align-self: start; flex-direction: column; align-items: flex-start; padding-top: 13px; }
+  .cl-entry { position: relative; padding-inline-start: 32px; min-width: 0; }
+  .cl-entry::before { content: ""; position: absolute; inset-inline-start: -1px; top: 24px; bottom: -104px; width: 1px; background: var(--border); }
+  .cl-entry::after {
+    content: ""; position: absolute; inset-inline-start: -5px; top: 20px; width: 9px; height: 9px; border-radius: 9999px;
+    background: var(--background); box-shadow: 0 0 0 2px var(--border);
+  }
+  .cl-row[data-latest] .cl-entry::after { background: var(--brand); box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand) 35%, transparent); }
+  .cl-row:last-child .cl-entry::before { bottom: 0; }
+}
+.cl-entry-title { margin-top: 0; font-size: 26px; line-height: 1.2; font-weight: 750; letter-spacing: -0.03em; text-wrap: balance; scroll-margin-top: 72px; }
+.cl-entry-title a:hover { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
+.cl-entry-desc { margin-top: 8px; font-size: 16px; line-height: 1.6; color: var(--muted-foreground); text-wrap: pretty; }
+
+.cl-read { display: inline-flex; align-items: center; gap: 6px; margin-top: 16px; border-radius: 6px; font-size: 15px; font-weight: 600; }
+.cl-read svg { transition: translate 0.15s; }
+.cl-read:hover svg { translate: 3px 0; }
+:is(.cl-read, .cl-back):dir(rtl) svg { scale: -1 1; }
+
+
+/* ── One version: the others on the left ── */
+.cl-body { max-width: 1400px; }
+.cl-nav { display: none; }
+@media (min-width: 1024px) {
+  .cl-nav {
+    position: sticky; top: 0; flex: none; display: block; width: 220px; height: 100dvh; padding: 48px 4px 16px;
+    overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
+  }
+}
+.cl-nav-title { padding: 0 12px; font-size: 14px; color: var(--muted-foreground); }
+.cl-nav ol { margin-top: 12px; display: grid; gap: 4px; }
+.cl-nav a { display: grid; gap: 2px; padding: 10px 12px; border-radius: 12px; font-size: 14px; line-height: 1.35; transition: background-color 0.15s; }
+.cl-nav time { font-size: 12px; font-weight: 400; color: var(--muted-foreground); }
+.cl-nav a:hover { background: var(--muted); }
+.cl-nav a[aria-current] { background: var(--muted); font-weight: 600; }
+.cl-head { border-bottom: 0; padding-bottom: 0; margin-bottom: 0; }
+.cl-back { display: flex; width: fit-content; align-items: center; gap: 6px; margin-bottom: 24px; border-radius: 6px; font-size: 14px; color: var(--muted-foreground); transition: color 0.15s; }
+.cl-back:hover { color: var(--foreground); }
+.cl-foot { display: grid; gap: 12px; margin-top: 64px; padding-top: 24px; border-top: 1px solid var(--border); }
+.cl-foot .doc-next { margin-top: 0; font-weight: 500; }
+@media (min-width: 640px) {
+  .cl-foot { grid-template-columns: 1fr 1fr; }
+  .cl-foot [data-newer] { grid-column: 2; text-align: end; }
+}
+
