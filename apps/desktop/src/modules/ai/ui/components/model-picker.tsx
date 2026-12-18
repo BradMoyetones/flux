@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, ChevronRight, ChevronsUpDown, Settings2 } from 'lucide-react';
+import { ChevronRight, ChevronsUpDown, Settings2 } from 'lucide-react';
 import { cn } from 'cn';
 import type { AiConfig, AiEffort, AiProvider } from '@flux/api';
 import { Button } from '@flux/ui/button';
@@ -132,16 +132,18 @@ export function ModelPicker({
                         {visible?.sections.map((section) => (
                             <CommandGroup key={section.title ?? ''} heading={section.title}>
                                 {section.models.map((model) => (
-                                    <CommandItem key={model.id} value={model.id} onSelect={() => pick(model.id)}>
+                                    <CommandItem
+                                        key={model.id}
+                                        value={model.id}
+                                        data-checked={model.id === value}
+                                        onSelect={() => pick(model.id)}
+                                    >
                                         <span className="min-w-0 flex-1 truncate">{model.label}</span>
                                         {model.note && (
                                             <span className="shrink-0 text-[11px] text-muted-foreground">
                                                 {model.note}
                                             </span>
                                         )}
-                                        <Check
-                                            className={cn('shrink-0', model.id === value ? 'opacity-100' : 'opacity-0')}
-                                        />
                                     </CommandItem>
                                 ))}
                             </CommandGroup>

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, ChevronDown } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
 import { cn } from 'cn';
 import { Button } from '@flux/ui/button';
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from '@flux/ui/command';
@@ -66,9 +66,13 @@ function Timezones({ value, onPick }: { value: string; onPick: (timezone: string
             <CommandList>
                 <CommandEmpty>{timezones.length ? 'Ninguna zona coincide' : 'Cargando…'}</CommandEmpty>
                 {shown.map((timezone) => (
-                    <CommandItem key={timezone} value={timezone} onSelect={() => onPick(timezone)}>
+                    <CommandItem
+                        key={timezone}
+                        value={timezone}
+                        data-checked={timezone === value}
+                        onSelect={() => onPick(timezone)}
+                    >
                         <span className="min-w-0 flex-1 truncate">{timezone.replaceAll('_', ' ')}</span>
-                        <Check className={cn('shrink-0', timezone === value ? 'opacity-100' : 'opacity-0')} />
                     </CommandItem>
                 ))}
                 {list.length > shown.length && (
