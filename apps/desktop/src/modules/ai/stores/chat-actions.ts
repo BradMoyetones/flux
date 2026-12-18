@@ -6,7 +6,8 @@ import { errorMessage } from '@/shared/utils/error-message';
 import type { AgentEvent, PermissionRequest } from '../core/agent';
 import { createConversation, type Conversation } from '../core/conversation';
 import { systemPrompt } from '../core/prompt';
-import { chosenEffort, chosenModel } from '../core/providers';
+import { chosenEffort, chosenModel, effortLevels } from '../core/providers';
+import { askTitle, fallbackTitle } from '../core/title';
 import { FLOW_TOOLS, toolSpecs, type ToolContext } from '../core/tools';
 import { nodeView } from '../core/tools/shared';
 import {
@@ -18,7 +19,7 @@ import {
     userItem,
     type ChatItem,
 } from '../core/transcript';
-import { chatOf, EMPTY_CHAT, type Chat } from './chat-store';
+import { chatOf, EMPTY_CHAT, type Chat, type Memory } from './chat-store';
 import { modelsOf } from './models-store';
 
 /** Lo que el chat necesita del editor de su pestaña. */
@@ -55,6 +56,13 @@ export async function send(tabId: string, env: ChatEnv): Promise<void> {
             ),
         ],
     }));
+
+    const { workflowId } = flow.getState();
+    const first = !chat.store.getState().chatId;
+    if (first) chat.store.setState({ chatId: crypto.randomUUID(), title: fallbackTitle(text) });
+    // Un modelo local atiende de una en una: pedir el título a la vez retrasaría la respuesta.
+    const titleNow = first && config.provider !== 'local';
+    if (titleNow) nameChat(chat, config, model, text, workflowId);
 
     clearMarks(flow);
     const controller = new AbortController();
@@ -96,6 +104,8 @@ export async function send(tabId: string, env: ChatEnv): Promise<void> {
                 ...(after !== before ? [checkpointItem(before, after, changes.list)] : []),
             ],
         }));
+        if (first && !titleNow) nameChat(chat, config, model, text, workflowId);
+        persist(chat, workflowId);
     }
 }
 
@@ -138,14 +148,94 @@ export function focusChat(tabId: string) {
     chatOf(tabId).store.setState((s) => ({ focus: s.focus + 1 }));
 }
 
-/** Empieza otra conversación. Lo escrito se queda. */
+/** Empieza otra conversación. La anterior ya quedó guardada; lo escrito se queda. */
 export function clear(tabId: string, flow: FlowStoreApi) {
     const chat = chatOf(tabId);
     if (chat.store.getState().running) return;
+    reset(chat);
+    clearMarks(flow);
+}
+
+/** Al abrir el chat de un flujo vuelve su última conversación, una vez por pestaña y flujo. */
+export async function restoreLatest(tabId: string, workflowId: string, flow: FlowStoreApi) {
+    const chat = chatOf(tabId);
+    if (chat.runtime.restoredFor === workflowId) return;
+    chat.runtime.restoredFor = workflowId;
+    if (chat.store.getState().chatId) return;
+    const [latest] = await api.ai.chats.list(workflowId, 1).catch(() => []);
+    // Si mientras tanto ya empezó otra, esa se queda.
+    if (latest && !chat.store.getState().chatId) await openChat(tabId, latest.id, flow);
+}
+
+/** Abre una conversación guardada, con lo que recordaba el modelo para seguirla. */
+export async function openChat(tabId: string, id: string, flow: FlowStoreApi) {
+    const chat = chatOf(tabId);
+    const saved = await api.ai.chats.get(id).catch(() => null);
+    // Mientras se leía pudo empezar a escribir y enviar: lo de ahora manda.
+    if (!saved || chat.store.getState().running) return;
+    reset(chat);
+    chat.runtime.memory = (saved.memory as Memory | null) ?? undefined;
+    chat.store.setState({ chatId: saved.id, title: saved.title, items: saved.items as ChatItem[] });
+    clearMarks(flow);
+}
+
+export async function deleteChat(tabId: string, id: string, flow: FlowStoreApi) {
+    await api.ai.chats.remove(id);
+    if (chatOf(tabId).store.getState().chatId === id) clear(tabId, flow);
+}
+
+function reset(chat: Chat) {
+    chat.runtime.titling?.abort();
     chat.runtime.conversation = undefined;
     chat.runtime.conversationKey = undefined;
+    chat.runtime.memory = undefined;
     chat.store.setState({ ...EMPTY_CHAT });
-    clearMarks(flow);
+}
+
+/** Guarda la conversación y lo que recuerda el modelo. Si falla, el chat sigue igual. */
+function persist(chat: Chat, workflowId: string) {
+    const { chatId, title, items } = chat.store.getState();
+    if (!chatId) return;
+    const { conversation, conversationKey, memory } = chat.runtime;
+    api.ai.chats
+        .save({
+            id: chatId,
+            workflowId,
+            title: title ?? '',
+            // Las huellas del lienzo pesan y, al reabrir, ya no hay con qué deshacer.
+            items: items.map((item) =>
+                item.kind === 'checkpoint' ? { ...item, before: undefined, after: undefined } : item
+            ),
+            memory:
+                conversation && conversationKey
+                    ? { key: conversationKey, history: conversation.history() }
+                    : (memory ?? null),
+        })
+        .catch((error) => console.warn('No se pudo guardar la conversación:', errorMessage(error)));
+}
+
+/** Pide el título al mismo modelo, pensando lo mínimo. Si falla, se queda el primer mensaje recortado. */
+function nameChat(chat: Chat, config: AiConfig, model: string, text: string, workflowId: string) {
+    const { chatId } = chat.store.getState();
+    const controller = new AbortController();
+    chat.runtime.titling = controller;
+    const effort = effortLevels(
+        config.provider,
+        modelsOf(config).find((m) => m.id === model)
+    )[0];
+    askTitle(config, model, text, effort, controller.signal)
+        .then((title) => {
+            if (chat.store.getState().chatId !== chatId) return;
+            chat.store.setState({ title });
+            // Si la respuesta ya terminó, ya se guardó sin él.
+            if (!chat.store.getState().running) persist(chat, workflowId);
+        })
+        .catch((error) => {
+            if (!controller.signal.aborted) console.warn('El modelo no dio título:', errorMessage(error));
+        })
+        .finally(() => {
+            if (chat.runtime.titling === controller) chat.runtime.titling = undefined;
+        });
 }
 
 /** Quita o vuelve a poner lo que hizo una vuelta, si el lienzo sigue como lo dejó. */
@@ -160,12 +250,16 @@ function conversationFor(chat: Chat, config: AiConfig, model: string, specs: Nod
     const key = [config.provider, model, config.provider === 'local' ? config.localUrl : ''].join('|');
     const { runtime } = chat;
     if (runtime.conversation && runtime.conversationKey === key) return runtime.conversation;
-    if (runtime.conversation) {
+    // Una conversación reabierta sigue donde estaba si es con el mismo proveedor y modelo.
+    const { memory } = runtime;
+    runtime.memory = undefined;
+    if (runtime.conversation || (memory && memory.key !== key)) {
         const notice = noticeItem('info', 'Cambiaste de modelo: el nuevo no ve lo que se habló antes.');
         chat.store.setState((s) => ({ items: [...s.items, notice] }));
     }
     runtime.conversation = createConversation(config, {
         model,
+        history: memory?.key === key ? memory.history : undefined,
         system: systemPrompt(specs),
         tools: toolSpecs(FLOW_TOOLS),
         // Se lee en cada petición: cambiarlo no empieza otra conversación.

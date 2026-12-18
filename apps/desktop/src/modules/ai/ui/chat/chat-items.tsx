@@ -286,14 +286,21 @@ function Checkpoint({ item }: { item: Extract<ChatItem, { kind: 'checkpoint' }> 
             <span className={cn('min-w-0 flex-1', undone && 'text-muted-foreground line-through')}>
                 {summary || 'Cambios en el lienzo'}
             </span>
-            <Tip text={hint} keys={live ? shortcut('Z') : undefined}>
-                <span>
-                    <Button size="xs" variant="outline" disabled={!live} onClick={() => toggleCheckpoint(flow, item)}>
-                        {undone ? <RotateCcw /> : <Undo2 />}
-                        {undone ? 'Rehacer' : 'Deshacer'}
-                    </Button>
-                </span>
-            </Tip>
+            {item.before && (
+                <Tip text={hint} keys={live ? shortcut('Z') : undefined}>
+                    <span>
+                        <Button
+                            size="xs"
+                            variant="outline"
+                            disabled={!live}
+                            onClick={() => toggleCheckpoint(flow, item)}
+                        >
+                            {undone ? <RotateCcw /> : <Undo2 />}
+                            {undone ? 'Rehacer' : 'Deshacer'}
+                        </Button>
+                    </span>
+                </Tip>
+            )}
         </div>
     );
 }

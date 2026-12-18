@@ -1,5 +1,5 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
-import type { AiEffort, AiProvider, ClaudeCodeStatus } from '../types';
+import type { AiChat, AiChatSummary, AiEffort, AiProvider, ClaudeCodeStatus } from '../types';
 
 type BodyEvent = { type: 'chunk'; text: string } | { type: 'end' } | { type: 'error'; message: string };
 
@@ -41,6 +41,15 @@ export const ai = {
     toolResult: (runId: string, callId: string, content: string, isError: boolean) =>
       invoke<void>('cmd_claude_code_tool_result', { runId, callId, content, isError }),
     stop: (runId: string) => invoke<void>('cmd_claude_code_stop', { runId }),
+  },
+  /** Las conversaciones guardadas, por flujo. */
+  chats: {
+    /** La última usada primero, de `limit` en `limit`. */
+    list: (workflowId: string, limit: number, offset = 0) =>
+      invoke<AiChatSummary[]>('cmd_ai_chats', { workflowId, limit, offset }),
+    get: (id: string) => invoke<AiChat | null>('cmd_ai_chat', { id }),
+    save: (chat: AiChat) => invoke<void>('cmd_ai_save_chat', { chat }),
+    remove: (id: string) => invoke<void>('cmd_ai_delete_chat', { id }),
   },
   /** Un `fetch` para los SDK de IA: la llamada sale desde Rust, que le pone la key del proveedor. */
   fetchFor:

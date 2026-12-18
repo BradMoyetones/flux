@@ -11,6 +11,7 @@ function fakeSession(replies: (Reply & { say?: string })[]) {
     const pushed: SessionInput[] = [];
     const session: ModelSession = {
         push: (input) => void pushed.push(input),
+        history: () => pushed,
         next: async (handlers) => {
             const reply = replies.shift()!;
             if (reply.say) handlers.text(reply.say);

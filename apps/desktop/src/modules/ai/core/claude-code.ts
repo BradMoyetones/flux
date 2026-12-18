@@ -125,9 +125,10 @@ export function takeStarted(state: StreamState, name: string): string | undefine
 }
 
 /** Una conversación con Claude Code: recuerda su sesión para continuarla en el mensaje siguiente. */
-export function claudeCodeConversation({ model, system, tools, effort }: SessionOptions) {
-    let sessionId: string | undefined;
+export function claudeCodeConversation({ model, system, tools, effort, history }: SessionOptions) {
+    let sessionId = (history as { sessionId?: string } | undefined)?.sessionId;
     return {
+        history: () => (sessionId ? { sessionId } : undefined),
         async turn(text: string, options: TurnOptions): Promise<void> {
             let state = await runOnce({ text, model, system, tools, effort, resume: sessionId }, options);
             // Claude Code ya no la tiene (se borró o caducó): se empieza otra con este mensaje.

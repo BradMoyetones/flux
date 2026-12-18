@@ -1,8 +1,8 @@
 //! Base de datos local (SQLite) de Flux.
 //!
 //! Qué vive aquí (y qué NO):
-//!  - SÍ: el índice de workflows (caché reconstruible del filesystem) y el historial de
-//!    ejecuciones (runs / node_runs).
+//!  - SÍ: el índice de workflows (caché reconstruible del filesystem), el historial de
+//!    ejecuciones (runs / node_runs) y las conversaciones con el asistente de IA (ai_chats).
 //!  - NO: la definición de los workflows (siguen siendo archivos `.flux`, fuente de verdad)
 //!    ni la configuración del usuario (`ConfigService`).
 //!
@@ -14,7 +14,7 @@ use std::sync::Mutex;
 
 use chrono::{DateTime, Duration, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::{AppHandle, Manager};
 
@@ -67,6 +67,19 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE node_runs ADD COLUMN input  TEXT;
     ALTER TABLE node_runs ADD COLUMN output TEXT;
     ",
+    // v3: las conversaciones con el asistente, por flujo. `items` es lo que se ve; `memory`, lo
+    // que recuerda el modelo para seguir (JSON que solo entiende la interfaz).
+    "
+    CREATE TABLE ai_chats (
+        id          TEXT PRIMARY KEY,
+        workflow_id TEXT NOT NULL,
+        title       TEXT NOT NULL,
+        items       TEXT NOT NULL,
+        memory      TEXT,
+        updated_at  TEXT NOT NULL
+    );
+    CREATE INDEX idx_ai_chats_workflow ON ai_chats(workflow_id, updated_at DESC);
+    ",
 ];
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -105,6 +118,26 @@ pub struct RunDetail {
     #[serde(flatten)]
     pub run: RunRecord,
     pub nodes: Vec<NodeRunRecord>,
+}
+
+/// Una conversación de la lista, sin su contenido.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AiChatSummary {
+    pub id: String,
+    pub title: String,
+    pub updated_at: String,
+}
+
+/// Una conversación entera, tal como la guarda la interfaz.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AiChat {
+    pub id: String,
+    pub workflow_id: String,
+    pub title: String,
+    pub items: Value,
+    pub memory: Option<Value>,
 }
 
 /// Un flujo del índice con lo que muestra Inicio.
@@ -176,7 +209,7 @@ impl Db {
     /// Factory reset: vacía todas las tablas (la conexión sigue abierta, así que no se borra el archivo).
     pub fn wipe(&self) -> Result<(), AppError> {
         self.conn()
-            .execute_batch("DELETE FROM node_runs; DELETE FROM runs; DELETE FROM workflows; DELETE FROM meta;")?;
+            .execute_batch("DELETE FROM node_runs; DELETE FROM runs; DELETE FROM workflows; DELETE FROM meta; DELETE FROM ai_chats;")?;
         Ok(())
     }
 
@@ -460,6 +493,46 @@ impl Db {
         )?;
         Ok(by_age + by_count)
     }
+
+    // ──── conversaciones con el asistente ────
+
+    /// Las de un flujo, la última usada primero, de `limit` en `limit` a partir de `offset`.
+    pub fn list_chats(&self, workflow_id: &str, limit: u32, offset: u32) -> Result<Vec<AiChatSummary>, AppError> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT id, title, updated_at FROM ai_chats WHERE workflow_id = ?1
+             ORDER BY updated_at DESC, id LIMIT ?2 OFFSET ?3",
+        )?;
+        let rows = stmt.query_map(params![workflow_id, limit, offset], |r| {
+            Ok(AiChatSummary { id: r.get(0)?, title: r.get(1)?, updated_at: r.get(2)? })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    pub fn get_chat(&self, id: &str) -> Result<Option<AiChat>, AppError> {
+        Ok(self
+            .conn()
+            .query_row("SELECT id, workflow_id, title, items, memory FROM ai_chats WHERE id = ?1", [id], |r| {
+                Ok(AiChat { id: r.get(0)?, workflow_id: r.get(1)?, title: r.get(2)?, items: r.get(3)?, memory: r.get(4)? })
+            })
+            .optional()?)
+    }
+
+    /// Crea o reemplaza la conversación; pasa a ser la última usada.
+    pub fn save_chat(&self, chat: &AiChat) -> Result<(), AppError> {
+        self.conn().execute(
+            "INSERT INTO ai_chats (id, workflow_id, title, items, memory, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(id) DO UPDATE SET title = excluded.title, items = excluded.items,
+                memory = excluded.memory, updated_at = excluded.updated_at",
+            params![chat.id, chat.workflow_id, chat.title, chat.items, chat.memory, Utc::now().to_rfc3339()],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_chat(&self, id: &str) -> Result<(), AppError> {
+        self.conn().execute("DELETE FROM ai_chats WHERE id = ?1", [id])?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -474,6 +547,34 @@ mod tests {
 
     fn entry(name: &str, ws: &str) -> FluxEntry {
         FluxEntry { name: name.into(), path: format!("{ws}/{name}.flux"), workspace: ws.into() }
+    }
+
+    #[test]
+    fn chats_are_listed_per_workflow_and_saved_in_place() {
+        let db = Db::open_in_memory().unwrap();
+        let chat = |id: &str, workflow: &str, title: &str| AiChat {
+            id: id.into(),
+            workflow_id: workflow.into(),
+            title: title.into(),
+            items: json!([{ "kind": "user", "text": title }]),
+            memory: Some(json!({ "key": "anthropic|m" })),
+        };
+        db.save_chat(&chat("a", "wf", "Primera")).unwrap();
+        db.save_chat(&chat("b", "otro", "Ajena")).unwrap();
+        db.save_chat(&chat("a", "wf", "Primera, seguida")).unwrap();
+
+        db.save_chat(&chat("c", "wf", "Segunda")).unwrap();
+        let titles = |offset| {
+            db.list_chats("wf", 1, offset).unwrap().into_iter().map(|c| c.title).collect::<Vec<_>>()
+        };
+        assert_eq!(titles(0), ["Segunda"]);
+        assert_eq!(titles(1), ["Primera, seguida"]);
+        assert!(titles(2).is_empty());
+        assert_eq!(db.get_chat("a").unwrap(), Some(chat("a", "wf", "Primera, seguida")));
+
+        db.delete_chat("a").unwrap();
+        assert!(db.get_chat("a").unwrap().is_none());
+        assert_eq!(db.list_chats("otro", 20, 0).unwrap().len(), 1);
     }
 
     #[test]

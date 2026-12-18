@@ -213,6 +213,22 @@ export interface ClaudeCodeStatus {
   subscription: string | null;
 }
 
+/** Una conversación guardada con el asistente, en la lista del flujo. */
+export interface AiChatSummary {
+  id: string;
+  title: string;
+  updatedAt: string;
+}
+
+/** Una conversación entera. `items` y `memory` los define la interfaz: Rust solo los guarda. */
+export interface AiChat {
+  id: string;
+  workflowId: string;
+  title: string;
+  items: unknown[];
+  memory: unknown | null;
+}
+
 /** El asistente de IA. Las keys no están aquí: van en el llavero (`api.ai`). */
 export interface AiConfig {
   provider: AiProvider;

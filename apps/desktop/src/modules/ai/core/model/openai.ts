@@ -39,14 +39,20 @@ export interface Endpoint {
     base: string;
 }
 
-export function openAiSession(endpoint: Endpoint, { model, system, tools, effort }: SessionOptions): ModelSession {
-    const messages: Message[] = [{ role: 'system', content: system }];
+export function openAiSession(
+    endpoint: Endpoint,
+    { model, system, tools, effort, history }: SessionOptions
+): ModelSession {
+    const messages: Message[] = [{ role: 'system', content: system }, ...((history as Message[] | undefined) ?? [])];
     const functions = tools.map((t) => ({
         type: 'function',
         function: { name: t.name, description: t.description, parameters: t.inputSchema },
     }));
 
     return {
+        // Sin el system: se vuelve a poner el de la versión que lo abra.
+        history: () => messages.slice(1),
+
         push(input: SessionInput) {
             if ('results' in input) {
                 for (const r of input.results) {

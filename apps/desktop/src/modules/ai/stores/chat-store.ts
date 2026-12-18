@@ -6,8 +6,12 @@ import type { Usage } from '../core/model';
 import type { Approval } from '../core/tools';
 import type { ChatItem } from '../core/transcript';
 
-/** La conversación con el asistente de una pestaña. Vive en memoria mientras la pestaña esté abierta. */
+/** La conversación con el asistente de una pestaña. Se guarda al terminar cada respuesta. */
 export interface ChatState {
+    /** Con qué id se guarda. Sin él, todavía no se ha enviado nada. */
+    chatId?: string;
+    /** El que puso el modelo o, mientras tanto, el primer mensaje recortado. */
+    title?: string;
     items: ChatItem[];
     draft: string;
     /** Los nodos (por id) que van como contexto en el próximo mensaje. */
@@ -29,6 +33,18 @@ export interface ChatRuntime {
     controller?: AbortController;
     /** El permiso que se está pidiendo y cómo contestarlo. */
     pending?: { approval: Approval; resolve: (allowed: boolean) => void };
+    /** Lo que recordaba el modelo en una conversación reabierta, hasta que se le vuelva a escribir. */
+    memory?: Memory;
+    /** El flujo del que ya se trajo la última conversación. */
+    restoredFor?: string;
+    /** El título que se está pidiendo al modelo. */
+    titling?: AbortController;
+}
+
+/** Lo que se guarda para que el modelo siga: con qué proveedor y modelo (`conversationKey`) y lo hablado. */
+export interface Memory {
+    key: string;
+    history: unknown;
 }
 
 export interface Chat {
@@ -36,7 +52,14 @@ export interface Chat {
     runtime: ChatRuntime;
 }
 
-export const EMPTY_CHAT: Omit<ChatState, 'draft' | 'focus'> = { items: [], mentions: [], allowed: [], running: false };
+export const EMPTY_CHAT: Omit<ChatState, 'draft' | 'focus'> = {
+    chatId: undefined,
+    title: undefined,
+    items: [],
+    mentions: [],
+    allowed: [],
+    running: false,
+};
 
 const chats = new Map<string, Chat>();
 
@@ -55,6 +78,7 @@ onTabClosed((tabId) => {
     const runtime = chats.get(tabId)?.runtime;
     runtime?.pending?.resolve(false);
     runtime?.controller?.abort();
+    runtime?.titling?.abort();
     chats.delete(tabId);
 });
 

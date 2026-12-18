@@ -7,11 +7,13 @@ import { createSession, type SessionOptions } from './model';
 export interface Conversation {
     /** Manda lo que escribió la persona y sigue hasta que el modelo termina de responder. */
     turn(text: string, options: TurnOptions): Promise<void>;
+    /** Lo que recuerda el modelo, para guardarlo y seguir con `SessionOptions.history`. */
+    history(): unknown;
 }
 
 export function createConversation(config: AiConfig, options: SessionOptions): Conversation {
     // Claude Code lleva su propio bucle de herramientas; con una API, lo lleva `runTurn`.
     if (config.provider === 'claudeCode') return claudeCodeConversation(options);
     const session = createSession(config, options);
-    return { turn: (text, turn) => runTurn(text, { ...turn, session }) };
+    return { turn: (text, turn) => runTurn(text, { ...turn, session }), history: () => session.history() };
 }
