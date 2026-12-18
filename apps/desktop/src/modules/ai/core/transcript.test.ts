@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentEvent } from './agent';
-import { applyEvent, endTurn, userItem, type ChatItem } from './transcript';
+import { applyEvent, endTurn, showsProgress, userItem, type ChatItem } from './transcript';
 
 const play = (events: AgentEvent[], start: ChatItem[] = [userItem('hola', [])]) =>
     events.reduce((items, event, i) => applyEvent(items, event, i * 1000), start);
@@ -51,5 +51,15 @@ describe('transcript', () => {
             { type: 'tool-start', id: 't2', name: 'connect' },
         ]);
         expect(shape(endTurn(items))).toEqual([['user', 'hola'], ['tool', 'Probar pedir', 'error']]);
+    });
+
+    it('sabe cuándo no se ve nada moverse mientras trabaja', () => {
+        const waiting = play([
+            { type: 'tool-call', id: 't1', name: 'get_flow', title: 'Leer el flujo', input: {} },
+            { type: 'tool-done', id: 't1', ok: true, content: '{}' },
+        ]);
+        expect(showsProgress(waiting)).toBe(false);
+        expect(showsProgress(play([{ type: 'thinking', delta: 'Miro' }]))).toBe(true);
+        expect(showsProgress(play([{ type: 'tool-start', id: 't2', name: 'connect' }]))).toBe(true);
     });
 });

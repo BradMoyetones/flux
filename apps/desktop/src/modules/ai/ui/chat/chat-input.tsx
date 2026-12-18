@@ -7,11 +7,13 @@ import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } fro
 import { Popover, PopoverContent, PopoverTrigger } from '@flux/ui/popover';
 import { Tip } from '@/components/tip';
 import { useFlowStore } from '@/modules/flows/core/use-flow-store';
+import { openSettings } from '@/modules/settings/ui/screens';
 import { useUserStore } from '@/shared/stores/user-store';
 import { useTabId } from '@/shared/state/tab-context';
-import { chosenModel } from '../../core/providers';
+import { chosenModel, PROVIDERS } from '../../core/providers';
 import { mention, setDraft, stop, unmention } from '../../stores/chat-actions';
 import { useChat } from '../../stores/chat-store';
+import { isReady, useKeysStore } from '../../stores/keys-store';
 import { useModels } from '../../stores/models-store';
 import { ModelPicker } from '../components/model-picker';
 
@@ -23,6 +25,7 @@ export function ChatInput({ config, onSend }: { config: AiConfig; onSend: () => 
     const focus = useChat((s) => s.focus);
     const field = useRef<HTMLTextAreaElement>(null);
     const updateAi = useUserStore((s) => s.updateAiConfig);
+    const keys = useKeysStore((s) => s.keys);
     const model = chosenModel(config);
 
     useEffect(() => {
@@ -57,8 +60,14 @@ export function ChatInput({ config, onSend }: { config: AiConfig; onSend: () => 
                     ready
                     value={model}
                     onChange={(id) => updateAi({ models: { ...config.models, [config.provider]: id } })}
+                    // Local no pide key: sale si ya se usó alguna vez.
+                    providers={PROVIDERS.filter((p) =>
+                        p.id === 'local' ? config.provider === 'local' || !!config.models.local : isReady(p.id, keys)
+                    ).map((p) => p.id)}
+                    onProvider={(provider) => updateAi({ provider })}
+                    onSettings={() => openSettings('ai')}
                     variant="ghost"
-                    className="h-6 max-w-44 px-1.5 text-xs font-normal text-muted-foreground"
+                    className="h-6 max-w-52 px-1.5 text-xs font-normal text-muted-foreground"
                 />
                 <div className="flex-1" />
                 <ContextUsage config={config} model={model} />

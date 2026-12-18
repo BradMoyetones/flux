@@ -11,6 +11,7 @@ import { useUserStore } from '@/shared/stores/user-store';
 import { useTabId } from '@/shared/state/tab-context';
 import { shortcut } from '@/shared/utils/platform';
 import { providerInfo } from '../../core/providers';
+import { showsProgress } from '../../core/transcript';
 import { clear, send, setDraft, focusChat } from '../../stores/chat-actions';
 import { useChat } from '../../stores/chat-store';
 import { isReady, useKeysStore } from '../../stores/keys-store';
@@ -129,6 +130,9 @@ export function ChatPanel() {
                                         <ChatEntry item={item} />
                                     </div>
                                 ))}
+                                {running && !showsProgress(items) && (
+                                    <p className="shimmer ai-in w-fit text-xs">Trabajando…</p>
+                                )}
                             </div>
                         )}
                     </div>

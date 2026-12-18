@@ -86,6 +86,14 @@ export function applyEvent(items: ChatItem[], event: AgentEvent, now = Date.now(
     }
 }
 
+/** Lo último ya enseña que trabaja: llega texto, piensa o una herramienta está en marcha. */
+export function showsProgress(items: ChatItem[]): boolean {
+    const last = items.at(-1);
+    if (last?.kind === 'text') return true;
+    if (last?.kind === 'thinking') return last.ms === undefined;
+    return last?.kind === 'tool' && (last.state === 'writing' || last.state === 'running' || last.state === 'approval');
+}
+
 /** Cierra la vuelta: lo que quedó a medias ya no va a terminar. */
 export function endTurn(items: ChatItem[], now = Date.now()): ChatItem[] {
     return endThinking(items, now).flatMap((item): ChatItem[] => {
