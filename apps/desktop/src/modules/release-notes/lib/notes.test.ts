@@ -1,15 +1,24 @@
 import { describe, expect, it } from 'vitest';
-import latest from '@releases/latest.md?raw';
 import { longDate, parseNotes } from './notes';
 
+// latest.md y una copia por versión (X.Y.Z.md), que la web publica.
+const releases = import.meta.glob<string>('@releases/*.md', { query: '?raw', import: 'default', eager: true });
+
 describe('notas de la versión', () => {
-    it('las de esta versión están bien escritas', () => {
-        const notes = parseNotes(latest);
+    it.each(Object.entries(releases))('%s está bien escrita', (file, raw) => {
+        const notes = parseNotes(raw);
         expect(notes.description).toBeTruthy();
         expect(notes.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+        const version = file.match(/(\d+\.\d+\.\d+)\.md$/)?.[1];
+        if (version) expect(notes.version).toBe(`v${version}`);
         const ids = notes.headings.map((h) => h.id);
         expect(new Set(ids).size).toBe(ids.length);
         for (const { to } of notes.highlights) if (to) expect(ids).toContain(to);
+    });
+
+    it('cada versión publicada tiene su copia', () => {
+        const latest = parseNotes(Object.entries(releases).find(([f]) => f.endsWith('latest.md'))![1]);
+        expect(Object.keys(releases).some((f) => f.endsWith(`${latest.version!.slice(1)}.md`))).toBe(true);
     });
 
     it('saca el índice sin confundirse con el código', () => {

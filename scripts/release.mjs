@@ -30,6 +30,8 @@ const CARGO_TOML_PATH = path.join(ROOT_DIR, 'apps/desktop/src-tauri/Cargo.toml')
 const CARGO_LOCK_PATH = path.join(ROOT_DIR, 'apps/desktop/src-tauri/Cargo.lock');
 const CHANGELOG_PATH = path.join(ROOT_DIR, 'apps/desktop/CHANGELOG.md');
 const LATEST_RELEASE_PATH = path.join(ROOT_DIR, 'apps/desktop/releases/latest.md');
+/** Every version keeps its notes here for good: the website publishes one page per file. */
+const archivePath = (version) => path.join(ROOT_DIR, `apps/desktop/releases/${version}.md`);
 
 function runCommand(command, { silent = false } = {}) {
     try {
@@ -312,9 +314,10 @@ async function main() {
     }
 
     updateChangelog(targetVersion);
+    fs.copyFileSync(LATEST_RELEASE_PATH, archivePath(targetVersion));
     s.start(`Creating commit and tag ${targetTag}...`);
 
-    const filesToStage = [DESKTOP_PKG_PATH, TAURI_CONF_PATH, CARGO_TOML_PATH, LATEST_RELEASE_PATH, CHANGELOG_PATH];
+    const filesToStage = [DESKTOP_PKG_PATH, TAURI_CONF_PATH, CARGO_TOML_PATH, LATEST_RELEASE_PATH, archivePath(targetVersion), CHANGELOG_PATH];
     if (fs.existsSync(CARGO_LOCK_PATH)) {
         filesToStage.push(CARGO_LOCK_PATH);
     }
