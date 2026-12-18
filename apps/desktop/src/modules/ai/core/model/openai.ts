@@ -1,4 +1,5 @@
 import { api, type AiProvider } from '@flux/api';
+import { providerError } from './errors';
 import type { ModelOption, ModelSession, Reply, ReplyHandlers, SessionInput, SessionOptions, ToolCall } from './types';
 
 /**
@@ -114,11 +115,32 @@ export function openAiSession(endpoint: Endpoint, { model, system, tools }: Sess
 /** Los modelos que ofrece. Sirve también para probar la conexión. */
 export async function openAiModels(endpoint: Endpoint): Promise<ModelOption[]> {
     const response = await call(endpoint, '/models', AbortSignal.timeout(15_000));
-    const { data } = (await response.json()) as { data?: { id: string; name?: string; context_length?: number }[] };
+    const { data } = (await response.json()) as { data?: WireModel[] };
     return (data ?? [])
-        .map((m) => ({ id: m.id.replace(/^models\//, ''), label: m.name ?? m.id.replace(/^models\//, ''), context: m.context_length }))
+        .filter(canChat)
+        .map((m) => {
+            const id = m.id.replace(/^models\//, '');
+            const free = m.pricing && Number(m.pricing.prompt) === 0 && Number(m.pricing.completion) === 0;
+            return { id, label: m.name ?? id, context: m.context_length, ...(free && { free }) };
+        })
         .sort((a, b) => a.label.localeCompare(b.label));
 }
+
+/** Lo que cuenta cada proveedor de un modelo. Solo OpenRouter da precios y parámetros. */
+interface WireModel {
+    id: string;
+    name?: string;
+    context_length?: number;
+    pricing?: { prompt?: string; completion?: string };
+    supported_parameters?: string[];
+}
+
+// shortcut: por el nombre, que es lo único que dan Gemini y los locales; añadir aquí si se cuela otro tipo.
+const NOT_CHAT = /embed|tts|live|transcri|decision|robotics|banana|imagen|image|veo|lyria|aqa/i;
+
+/** El asistente necesita un modelo de chat que use herramientas. */
+const canChat = (m: WireModel) =>
+    !NOT_CHAT.test(m.id) && (!m.supported_parameters || m.supported_parameters.includes('tools'));
 
 async function call(endpoint: Endpoint, path: string, signal: AbortSignal, body?: unknown): Promise<Response> {
     const response = await api.ai.fetchFor(endpoint.provider)(endpoint.base + path, {
@@ -129,21 +151,7 @@ async function call(endpoint: Endpoint, path: string, signal: AbortSignal, body?
     });
     if (response.ok) return response;
     const detail = await response.text().catch(() => '');
-    throw new Error(errorText(response.status, detail));
-}
-
-function errorText(status: number, body: string): string {
-    let message = body.slice(0, 300);
-    try {
-        const parsed = JSON.parse(body) as { error?: { message?: string } | string } | { error?: unknown }[];
-        const error = Array.isArray(parsed) ? parsed[0]?.error : parsed.error;
-        message = (typeof error === 'string' ? error : (error as { message?: string })?.message) ?? message;
-    } catch {
-        /* no era JSON */
-    }
-    if (status === 401 || status === 403) return `La key no es válida o no tiene permiso (${status}). ${message}`;
-    if (status === 429) return `Demasiadas peticiones o sin saldo (429). ${message}`;
-    return `El proveedor respondió ${status}. ${message}`;
+    throw providerError(response.status, detail);
 }
 
 /** Los datos de cada evento `data:` del stream, hasta `[DONE]`. */

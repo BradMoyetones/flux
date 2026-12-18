@@ -11,6 +11,20 @@ export interface ProviderInfo {
     keyPlaceholder?: string;
     /** Los que se ofrecen sin preguntar. Vacío: se piden al proveedor. */
     models: ModelOption[];
+    /** Los que van arriba en la lista; el primero, si no se elige otro. */
+    suggested: Suggested[];
+    /** Lo que conviene saber al elegir modelo. */
+    hint?: string;
+}
+
+/** Un modelo que recomendamos, con por qué. */
+export interface Suggested extends ModelOption {
+    note: string;
+}
+
+export interface ModelSection {
+    title?: string;
+    models: (ModelOption & { note?: string })[];
 }
 
 export const PROVIDERS: ProviderInfo[] = [
@@ -26,6 +40,7 @@ export const PROVIDERS: ProviderInfo[] = [
             { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5', context: 1_000_000 },
             { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5', context: 1_000_000 },
         ],
+        suggested: [],
     },
     {
         id: 'openrouter',
@@ -34,6 +49,15 @@ export const PROVIDERS: ProviderInfo[] = [
         keyUrl: 'https://openrouter.ai/settings/keys',
         keyPlaceholder: 'sk-or-…',
         models: [],
+        // Los gratis se miraron en su catálogo el 18-12-2026: cambian a menudo.
+        suggested: [
+            { id: 'z-ai/glm-5.3:free', label: 'GLM 5.3', note: 'Gratis', free: true },
+            { id: 'nvidia/nemotron-3-ultra-550b-a55b:free', label: 'Nemotron 3 Ultra', note: 'Gratis', free: true },
+            { id: 'nvidia/nemotron-3.5-super-vl:free', label: 'Nemotron 3.5 Super', note: 'Gratis', free: true },
+            { id: 'google/gemma-4-31b-it:free', label: 'Gemma 4 31B', note: 'Gratis', free: true },
+            { id: 'anthropic/claude-sonnet-5.5', label: 'Claude Sonnet 5.5', note: 'De pago · el mejor con el editor' },
+        ],
+        hint: 'Los gratis tienen un límite de 50 peticiones al día (1.000 si alguna vez compraste 10 US$ de saldo). Cada paso del asistente es una petición.',
     },
     {
         id: 'gemini',
@@ -42,12 +66,21 @@ export const PROVIDERS: ProviderInfo[] = [
         keyUrl: 'https://aistudio.google.com/apikey',
         keyPlaceholder: 'AIza…',
         models: [],
+        // Según su página de precios a 18-12-2026: los Gemini 4 Carbon y Neon no tienen nivel gratis.
+        suggested: [
+            { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen', note: 'Gratis con límite', free: true },
+            { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash', note: 'Gratis con límite', free: true },
+            { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite', note: 'Gratis · el más ligero', free: true },
+            { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon', note: 'De pago · el más capaz' },
+        ],
+        hint: 'El nivel gratis tiene un límite diario por modelo; lo ves en AI Studio. Cada paso del asistente es una petición.',
     },
     {
         id: 'local',
         label: 'En tu equipo',
         description: 'Ollama o LM Studio. La conversación no sale de tu equipo.',
         models: [],
+        suggested: [],
     },
 ];
 
@@ -60,7 +93,25 @@ export function providerInfo(id: AiProvider): ProviderInfo {
     return PROVIDERS.find((p) => p.id === id) ?? PROVIDERS[0];
 }
 
-/** El modelo elegido o, si no hay, el primero que se ofrece. */
+/** El modelo elegido o, si no hay, el primero que se ofrece o se recomienda. */
 export function chosenModel(config: AiConfig): string | undefined {
-    return config.models[config.provider] || providerInfo(config.provider).models[0]?.id;
+    const info = providerInfo(config.provider);
+    return config.models[config.provider] || info.models[0]?.id || info.suggested[0]?.id;
+}
+
+/**
+ * La lista del selector: los recomendados arriba, luego los gratis y luego el resto. Un
+ * recomendado que el proveedor ya no tiene no sale; si la lista no llegó, salen todos.
+ */
+export function modelSections(provider: AiProvider, models: ModelOption[]): ModelSection[] {
+    const { suggested } = providerInfo(provider);
+    if (!suggested.length) return [{ models }];
+    const live = new Map(models.map((m) => [m.id, m]));
+    const picks = suggested.filter((s) => !models.length || live.has(s.id)).map((s) => ({ ...live.get(s.id), ...s }));
+    const rest = models.filter((m) => !picks.some((p) => p.id === m.id));
+    return [
+        { title: 'Recomendados', models: picks },
+        { title: 'Gratis', models: rest.filter((m) => m.free) },
+        { title: 'Todos los modelos', models: rest.filter((m) => !m.free) },
+    ].filter((section) => section.models.length);
 }
