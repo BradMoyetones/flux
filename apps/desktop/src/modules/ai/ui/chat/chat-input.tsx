@@ -2,7 +2,15 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowUp, AtSign, Square, X } from 'lucide-react';
 import type { AiConfig } from '@flux/api';
 import { Badge } from '@flux/ui/badge';
-import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@flux/ui/command';
+import {
+    Command,
+    CommandEmpty,
+    CommandGroup,
+    CommandInput,
+    CommandItem,
+    CommandList,
+    CommandShortcut,
+} from '@flux/ui/command';
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } from '@flux/ui/input-group';
 import { Popover, PopoverContent, PopoverTrigger } from '@flux/ui/popover';
 import { Tip } from '@/components/tip';
@@ -162,9 +170,10 @@ function MentionPicker() {
                                     }}
                                 >
                                     <span className="truncate">{node.data.label}</span>
-                                    <span className="ml-auto truncate font-mono text-[11px] text-muted-foreground">
+                                    {/* CommandShortcut va a la derecha y oculta el check de shadcn, que aquí no aplica */}
+                                    <CommandShortcut className="truncate font-mono text-[11px] tracking-normal">
                                         {node.data.name}
-                                    </span>
+                                    </CommandShortcut>
                                 </CommandItem>
                             ))}
                         </CommandGroup>
