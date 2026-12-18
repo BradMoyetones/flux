@@ -1,0 +1,175 @@
+import { api, type AiProvider } from '@flux/api';
+import type { ModelOption, ModelSession, Reply, ReplyHandlers, SessionInput, SessionOptions, ToolCall } from './types';
+
+/**
+ * Proveedores con la API de chat de OpenAI: OpenRouter, Gemini (su modo compatible), Ollama y
+ * LM Studio. Solo hace falta lo que usa el asistente: texto, herramientas y uso de tokens.
+ */
+
+type Message =
+    | { role: 'system' | 'user'; content: string }
+    | { role: 'assistant'; content: string | null; tool_calls?: WireToolCall[] }
+    | { role: 'tool'; tool_call_id: string; content: string };
+
+interface WireToolCall {
+    id: string;
+    type: 'function';
+    function: { name: string; arguments: string };
+}
+
+interface Chunk {
+    choices?: {
+        delta?: {
+            content?: string | null;
+            /** Lo que piensa, en OpenRouter y en algunos modelos locales. */
+            reasoning?: string | null;
+            reasoning_content?: string | null;
+            tool_calls?: { index: number; id?: string; function?: { name?: string; arguments?: string } }[];
+        };
+        finish_reason?: string | null;
+    }[];
+    usage?: { prompt_tokens?: number; completion_tokens?: number } | null;
+    error?: { message?: string };
+}
+
+export interface Endpoint {
+    provider: AiProvider;
+    /** Hasta la versión, sin barra al final: `https://openrouter.ai/api/v1`. */
+    base: string;
+}
+
+export function openAiSession(endpoint: Endpoint, { model, system, tools }: SessionOptions): ModelSession {
+    const messages: Message[] = [{ role: 'system', content: system }];
+    const functions = tools.map((t) => ({
+        type: 'function',
+        function: { name: t.name, description: t.description, parameters: t.inputSchema },
+    }));
+
+    return {
+        push(input: SessionInput) {
+            if ('results' in input) {
+                for (const r of input.results) {
+                    const content = r.isError ? `Error: ${r.content}` : r.content;
+                    messages.push({ role: 'tool', tool_call_id: r.id, content });
+                }
+                return;
+            }
+            const last = messages.at(-1);
+            if (last?.role === 'user') last.content += `\n\n${input.text}`;
+            else messages.push({ role: 'user', content: input.text });
+        },
+
+        async next(handlers: ReplyHandlers, signal: AbortSignal): Promise<Reply> {
+            const response = await call(endpoint, '/chat/completions', signal, {
+                model,
+                messages,
+                tools: functions,
+                stream: true,
+                stream_options: { include_usage: true },
+            });
+
+            let text = '';
+            let finish = '';
+            const usage = { input: 0, output: 0 };
+            const calls: WireToolCall[] = [];
+            for await (const chunk of events(response)) {
+                if (chunk.error) throw new Error(chunk.error.message ?? 'El proveedor devolvió un error');
+                if (chunk.usage) {
+                    usage.input = chunk.usage.prompt_tokens ?? 0;
+                    usage.output = chunk.usage.completion_tokens ?? 0;
+                }
+                const choice = chunk.choices?.[0];
+                if (!choice) continue;
+                finish = choice.finish_reason ?? finish;
+                const delta = choice.delta ?? {};
+                if (delta.content) {
+                    text += delta.content;
+                    handlers.text(delta.content);
+                }
+                const thinking = delta.reasoning ?? delta.reasoning_content;
+                if (thinking) handlers.thinking(thinking);
+                for (const part of delta.tool_calls ?? []) {
+                    let call = calls[part.index];
+                    if (!call) {
+                        // Algunos proveedores (Gemini) no dan id a la llamada.
+                        call = { id: part.id || crypto.randomUUID(), type: 'function', function: { name: '', arguments: '' } };
+                        calls[part.index] = call;
+                    }
+                    call.function.name += part.function?.name ?? '';
+                    call.function.arguments += part.function?.arguments ?? '';
+                    if (part.function?.name) handlers.toolStart({ id: call.id, name: call.function.name });
+                }
+            }
+
+            const wire = calls.filter(Boolean);
+            messages.push({ role: 'assistant', content: text || null, ...(wire.length && { tool_calls: wire }) });
+            const toolCalls: ToolCall[] = wire.map((c) => ({ id: c.id, name: c.function.name, input: parse(c.function.arguments) }));
+            const stop =
+                finish === 'length' ? 'cut' : finish === 'content_filter' ? 'refused' : toolCalls.length ? 'tools' : 'end';
+            return { toolCalls, stop, usage };
+        },
+    };
+}
+
+/** Los modelos que ofrece. Sirve también para probar la conexión. */
+export async function openAiModels(endpoint: Endpoint): Promise<ModelOption[]> {
+    const response = await call(endpoint, '/models', AbortSignal.timeout(15_000));
+    const { data } = (await response.json()) as { data?: { id: string; name?: string; context_length?: number }[] };
+    return (data ?? [])
+        .map((m) => ({ id: m.id.replace(/^models\//, ''), label: m.name ?? m.id.replace(/^models\//, ''), context: m.context_length }))
+        .sort((a, b) => a.label.localeCompare(b.label));
+}
+
+async function call(endpoint: Endpoint, path: string, signal: AbortSignal, body?: unknown): Promise<Response> {
+    const response = await api.ai.fetchFor(endpoint.provider)(endpoint.base + path, {
+        method: body ? 'POST' : 'GET',
+        headers: body ? { 'content-type': 'application/json' } : {},
+        body: body ? JSON.stringify(body) : undefined,
+        signal,
+    });
+    if (response.ok) return response;
+    const detail = await response.text().catch(() => '');
+    throw new Error(errorText(response.status, detail));
+}
+
+function errorText(status: number, body: string): string {
+    let message = body.slice(0, 300);
+    try {
+        const parsed = JSON.parse(body) as { error?: { message?: string } | string } | { error?: unknown }[];
+        const error = Array.isArray(parsed) ? parsed[0]?.error : parsed.error;
+        message = (typeof error === 'string' ? error : (error as { message?: string })?.message) ?? message;
+    } catch {
+        /* no era JSON */
+    }
+    if (status === 401 || status === 403) return `La key no es válida o no tiene permiso (${status}). ${message}`;
+    if (status === 429) return `Demasiadas peticiones o sin saldo (429). ${message}`;
+    return `El proveedor respondió ${status}. ${message}`;
+}
+
+/** Los datos de cada evento `data:` del stream, hasta `[DONE]`. */
+async function* events(response: Response): AsyncGenerator<Chunk> {
+    const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = '';
+    for (;;) {
+        const { value, done } = await reader.read();
+        if (done) return;
+        buffer += value;
+        const lines = buffer.split('\n');
+        buffer = lines.pop() ?? '';
+        for (const line of lines) {
+            const data = line.startsWith('data:') ? line.slice(5).trim() : '';
+            if (!data) continue;
+            if (data === '[DONE]') return;
+            yield JSON.parse(data) as Chunk;
+        }
+    }
+}
+
+/** Si no es JSON válido se deja el texto: la validación de la herramienta lo rechazará. */
+function parse(text: string): unknown {
+    try {
+        return text ? JSON.parse(text) : {};
+    } catch {
+        return text;
+    }
+}

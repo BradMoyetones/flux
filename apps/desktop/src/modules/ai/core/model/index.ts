@@ -1,0 +1,36 @@
+import type { AiConfig } from '@flux/api';
+import { providerInfo } from '../providers';
+import { anthropicModel, anthropicSession } from './anthropic';
+import { openAiModels, openAiSession, type Endpoint } from './openai';
+import type { ModelOption, ModelSession, SessionOptions } from './types';
+
+export type * from './types';
+
+const BASES = {
+    openrouter: 'https://openrouter.ai/api/v1',
+    // Su modo compatible con OpenAI.
+    gemini: 'https://generativelanguage.googleapis.com/v1beta/openai',
+};
+
+function endpoint(config: AiConfig): Endpoint {
+    const base = config.provider === 'local' ? config.localUrl : BASES[config.provider as keyof typeof BASES];
+    return { provider: config.provider, base: base.replace(/\/+$/, '') };
+}
+
+export function createSession(config: AiConfig, options: SessionOptions): ModelSession {
+    return config.provider === 'anthropic' ? anthropicSession(options) : openAiSession(endpoint(config), options);
+}
+
+/** Los modelos que se pueden elegir con este proveedor. */
+export async function listModels(config: AiConfig): Promise<ModelOption[]> {
+    const { models } = providerInfo(config.provider);
+    return models.length ? models : openAiModels(endpoint(config));
+}
+
+/** Comprueba que la key y el modelo responden. Devuelve cuánto tardó, en ms. */
+export async function checkConnection(config: AiConfig, model: string): Promise<number> {
+    const started = performance.now();
+    if (config.provider === 'anthropic') await anthropicModel(model);
+    else await openAiModels(endpoint(config));
+    return Math.round(performance.now() - started);
+}

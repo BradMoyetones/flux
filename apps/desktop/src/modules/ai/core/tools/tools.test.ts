@@ -1,0 +1,161 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { NodeField, NodeSpec } from '@flux/api';
+import { flowTabPath } from '@/shared/router/route-meta';
+
+const workflow = {
+    id: 'wf-1',
+    name: 'Precios',
+    description: '',
+    trigger: { type: 'manual' },
+    nodes: [
+        { id: 'a', name: 'pedir', type: 'http', label: 'Pedir', config: { url: 'https://a.test', token: 's3creto' }, position: { x: 0, y: 0 } },
+        { id: 'b', name: 'decidir', type: 'if', label: 'Decidir', config: {}, position: { x: 272, y: 0 } },
+    ],
+    edges: [{ id: 'e1', source: 'a', target: 'b' }],
+    metadata: { total_executions: 0 },
+};
+
+const nextRun = vi.hoisted(() => vi.fn());
+vi.mock('@flux/api', () => ({
+    api: {
+        workflows: { getWorkflow: vi.fn(async () => structuredClone(workflow)) },
+        scheduler: { nextRun },
+        events: { listen: vi.fn() },
+    },
+}));
+
+const base = { label: '', required: false, help: null, placeholder: null, section: null, when: [] };
+const spec = (type: string, fields: NodeField[], extra: Partial<NodeSpec> = {}): NodeSpec => ({
+    type,
+    label: type,
+    description: '',
+    icon: '',
+    color: '',
+    category: { label: '', icon: '' },
+    summary: [],
+    fields,
+    outputs: [],
+    import: null,
+    external: false,
+    settings: [{ ...base, key: 'retries', kind: 'number', min: 0, default: 0 }],
+    ...extra,
+});
+const specs = [
+    spec(
+        'http',
+        [
+            { ...base, key: 'url', label: 'URL', kind: 'text', multiline: false, default: '', required: true },
+            { ...base, key: 'token', kind: 'secret', default: '' },
+        ],
+        { external: true }
+    ),
+    spec('if', [{ ...base, key: 'left', label: 'Valor', kind: 'text', multiline: false, default: '' }], {
+        outputs: [{ id: 'yes', label: 'Sí' }, { id: 'no', label: 'No' }],
+    }),
+];
+
+async function setup() {
+    vi.resetModules();
+    const { tabActions } = await import('@/shared/state/tabs');
+    const { getFlowStore } = await import('@/modules/flows/core/use-flow-store');
+    const tools = await import('./index');
+    const flow = getFlowStore(tabActions.open(flowTabPath('/ws/precios.flux'))!);
+    await flow.getState().loadWorkflow('/ws/precios.flux');
+    const reveal = vi.fn();
+    const ctx = { flow, specs, reveal, variables: async () => [] };
+    const call = async (name: string, input: unknown) => {
+        const tool = tools.FLOW_TOOLS.find((t) => t.name === name)!;
+        return tool.run(tool.input.parse(input), ctx);
+    };
+    return { flow, tools, ctx, call, reveal };
+}
+
+beforeEach(() => {
+    localStorage.clear();
+    nextRun.mockReset();
+});
+
+describe('herramientas del asistente sobre el flujo', () => {
+    it('lee el flujo por nombres y sin enseñar los secretos escritos a mano', async () => {
+        const { call } = await setup();
+        const { content } = await call('get_flow', {});
+        expect(content).toMatchObject({
+            name: 'Precios',
+            nodes: [{ name: 'pedir', config: { url: 'https://a.test', token: '••••' } }, { name: 'decidir' }],
+            connections: [{ from: 'pedir', to: 'decidir' }],
+        });
+    });
+
+    it('añade un nodo tras una salida concreta, lo conecta y lo marca; sin salida elegida, explica cuáles hay', async () => {
+        const { call, flow, reveal } = await setup();
+        await expect(call('add_node', { type: 'http', after: 'decidir' })).rejects.toThrow('indica port, una de yes (Sí), no (No)');
+        expect(flow.getState().nodes).toHaveLength(2);
+
+        const { content } = await call('add_node', { type: 'http', after: 'decidir', port: 'no', config: { url: '{{pedir.url}}' } });
+        const added = flow.getState().nodes[2];
+        expect(content).toEqual({ name: added.data.name, notes: [] });
+        expect(added.data).toMatchObject({ ai: 'new', config: { url: '{{pedir.url}}' } });
+        expect(added.position).toEqual({ x: 544, y: 140 });
+        expect(flow.getState().edges.at(-1)).toMatchObject({ source: 'b', target: added.id, sourceHandle: 'no' });
+        expect(reveal).toHaveBeenCalledWith(added.id, 'config');
+    });
+
+    it('no inventa: un tipo o un campo que no existen fallan sin tocar el flujo', async () => {
+        const { call, flow } = await setup();
+        await expect(call('add_node', { type: 'gmail' })).rejects.toThrow('Los tipos son: http, if');
+        await expect(call('update_node', { node: 'pedir', config: { method: 'GET' } })).rejects.toThrow('Sus campos son: url, token');
+        await expect(call('update_node', { node: 'nadie' })).rejects.toThrow('Los nodos son: pedir, decidir');
+        expect(flow.getState().nodes).toHaveLength(2);
+    });
+
+    it('cambia solo lo indicado, enseña la diferencia y renombra también las expresiones', async () => {
+        const { call, flow } = await setup();
+        await call('update_node', { node: 'decidir', config: { left: '{{pedir.precio}}' } });
+        const result = await call('update_node', { node: 'pedir', name: 'consulta', config: { url: 'https://b.test' }, settings: { retries: 2 } });
+        expect(result.diff).toEqual([
+            { field: 'Nombre', before: 'pedir', after: 'consulta' },
+            { field: 'URL', before: 'https://a.test', after: 'https://b.test' },
+            { field: 'retries', before: '—', after: '2' },
+        ]);
+        const [pedir, decidir] = flow.getState().nodes;
+        expect(pedir.data).toMatchObject({ name: 'consulta', ai: 'changed', settings: { retries: 2 } });
+        expect(decidir.data.config.left).toBe('{{consulta.precio}}');
+    });
+
+    it('no crea ciclos ni conexiones repetidas, y avisa al quitar un nodo que otros usan', async () => {
+        const { call, flow } = await setup();
+        await expect(call('connect', { from: 'decidir', to: 'pedir', port: 'yes' })).rejects.toThrow('crearía un ciclo');
+        await call('connect', { from: 'pedir', to: 'decidir' });
+        expect(flow.getState().edges).toHaveLength(1);
+
+        await call('update_node', { node: 'decidir', config: { left: '{{ pedir.precio }}' } });
+        const { content } = await call('remove_node', { node: 'pedir' });
+        expect(content).toEqual({ removed: 'pedir', stillUsedBy: ['decidir'] });
+        expect(flow.getState().edges).toEqual([]);
+    });
+
+    it('programa con un cron válido y rechaza uno que el motor no entiende', async () => {
+        const { call, flow } = await setup();
+        nextRun.mockRejectedValueOnce({ message: 'Cron no válido' }).mockResolvedValueOnce('2026-12-21T09:00:00Z');
+        await expect(call('set_trigger', { type: 'cron', expression: 'cada día' })).rejects.toThrow('Cron no válido');
+        expect(flow.getState().trigger).toEqual({ type: 'manual' });
+        await call('set_trigger', { type: 'cron', expression: '0 9 * * 1-5', timezone: 'America/Bogota' });
+        expect(flow.getState().trigger).toEqual({ type: 'cron', expression: '0 9 * * 1-5', timezone: 'America/Bogota' });
+    });
+
+    it('pide permiso para editar siempre y para probar solo lo que sale de Flux', async () => {
+        const { tools, ctx } = await setup();
+        const tool = (name: string) => tools.FLOW_TOOLS.find((t) => t.name === name)!;
+        expect(tool('get_flow').approval).toBeUndefined();
+        expect(tool('remove_node').approval?.({ node: 'pedir' }, ctx)).toBe('edit');
+        expect(tool('run_node').approval?.({ node: 'pedir' }, ctx)).toBe('run');
+        expect(tool('run_node').approval?.({ node: 'decidir' }, ctx)).toBeUndefined();
+    });
+
+    it('describe cada herramienta con su JSON Schema', async () => {
+        const { tools } = await setup();
+        const add = tools.toolSpecs(tools.FLOW_TOOLS).find((t) => t.name === 'add_node')!;
+        expect(add.inputSchema).toMatchObject({ type: 'object', required: ['type'], properties: { after: { type: 'string' } } });
+        expect(add.inputSchema).not.toHaveProperty('$schema');
+    });
+});

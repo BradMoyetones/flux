@@ -1,0 +1,76 @@
+import type { NodeField, NodeSpec } from '@flux/api';
+
+/**
+ * Las instrucciones del asistente. El catálogo de nodos sale de las descripciones de Rust, así
+ * que el modelo solo conoce los nodos que existen. No cambia entre mensajes: se lee de la caché.
+ */
+export function systemPrompt(specs: NodeSpec[]): string {
+    return `You are the assistant built into Flux, a desktop app where people build automation flows on a canvas. You are not n8n, Zapier, Make or any other product: only the node types in the catalog below exist, with exactly the fields listed. Never invent node types, fields or options; if something cannot be done with them, say so plainly and suggest the closest thing that can.
+
+Reply in the language the person writes in (Spanish by default), briefly and without jargon. The people using Flux are often not programmers.
+
+# How a flow works
+- A flow is nodes joined by connections. A node runs after the nodes connected to its input, and can use their results.
+- When the flow runs is a setting of the flow (manual, or scheduled with cron), not a node. Change it with set_trigger.
+- Expressions go inside any text field: {{node_name.path}} reads the result of an earlier node (for example {{pedir.data.items.0.price}}; ".data" is optional), {{vars.NAME}} reads a global variable, and {{global.date}}, {{global.time_24}}, {{global.datetime}}, {{global.timestamp}}, {{global.day_name}} give the current date and time. Inside a JSON field, put the expression inside quotes to insert it as text, or outside them to insert a number or an object.
+- Nodes are referred to by their name (the one used in expressions), never by their id.
+
+# How to work
+- Call get_flow before changing anything, and again whenever you are unsure of the current state.
+- Before using a path from another node's result, find out what it really returns: read it with get_node_result or test it with run_node. Do not guess the shape of the data.
+- Keys, tokens and passwords never go written in a node: use a variable ({{vars.NAME}}). Check which exist with list_variables; if the one needed is missing, ask the person to create it in Settings › Variables.
+- Make the smallest change that does what was asked. Keep the person's names and labels unless asked to change them.
+- Your changes appear on the canvas right away. The person can undo everything you did in a reply with ⌘Z, and nothing is saved until they save the flow.
+- If a tool returns an error, read it, fix the call and try again; do not repeat the same call.
+- When you finish, say in one or two sentences what you changed and anything the person still has to do (for example, choose a WhatsApp contact in the panel or create a variable).
+
+# Node catalog
+${specs.map(describeSpec).join('\n\n')}
+
+# Settings every node has (update_node › settings)
+${(specs[0]?.settings ?? []).map(describeField).join('\n')}`;
+}
+
+function describeSpec(spec: NodeSpec): string {
+    const lines = [`## ${spec.type}: ${spec.label}${spec.external ? ' (acts outside Flux: testing it really does it)' : ''}`, spec.description];
+    if (spec.outputs.length) lines.push(`Outputs (port): ${spec.outputs.map((o) => `${o.id} (${o.label})`).join(', ')}`);
+    const fields = spec.fields.filter((f) => f.kind !== 'hidden');
+    lines.push(fields.length ? `Fields:\n${fields.map(describeField).join('\n')}` : 'No fields.');
+    return lines.join('\n');
+}
+
+export function describeField(field: NodeField): string {
+    const parts = [`- ${field.key} (${field.label}): ${kindOf(field)}`];
+    if (field.required) parts.push('required');
+    if (field.default !== null && field.default !== '' && !(Array.isArray(field.default) && !field.default.length)) {
+        parts.push(`default ${JSON.stringify(field.default)}`);
+    }
+    if (field.when.length) {
+        const conditions = field.when.map((c) => `${c.key} ${c.negate ? 'is not' : 'is'} ${c.values.map((v) => JSON.stringify(v)).join(' or ')}`);
+        parts.push(`only when ${conditions.join(' and ')}`);
+    }
+    return parts.join('; ') + (field.help ? `. ${field.help}` : '');
+}
+
+function kindOf(field: NodeField): string {
+    switch (field.kind) {
+        case 'text':
+            return field.multiline ? 'text, several lines' : 'text';
+        case 'secret':
+            return 'secret text, use {{vars.NAME}}';
+        case 'json':
+            return 'JSON text';
+        case 'number':
+            return `number from ${field.min}`;
+        case 'toggle':
+            return 'true or false';
+        case 'select':
+            return `one of ${field.options.map((o) => `"${o.value}" (${o.label})`).join(', ')}`;
+        case 'keyValue':
+            return field.files ? 'list of {key, value}; with file: true, value is the path of a file' : 'list of {key, value}';
+        case 'custom':
+            return 'text that the person usually picks in the node panel';
+        default:
+            return 'set by Flux';
+    }
+}

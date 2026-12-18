@@ -1,0 +1,58 @@
+import { describe, expect, it } from 'vitest';
+import type { NodeField } from '@flux/api';
+import { applyConfig } from './config';
+
+const base = { label: '', required: false, help: null, placeholder: null, section: null, when: [] };
+const fields: NodeField[] = [
+    { ...base, key: 'method', kind: 'select', default: 'GET', retired: [], options: [{ value: 'GET', label: 'GET' }, { value: 'POST', label: 'POST' }] },
+    { ...base, key: 'url', label: 'URL', kind: 'text', multiline: false, default: '', required: true },
+    { ...base, key: 'body', kind: 'json', default: '', when: [{ key: 'method', values: ['POST'], negate: false }] },
+    { ...base, key: 'headers', kind: 'keyValue', files: false, default: [] },
+    { ...base, key: 'token', kind: 'secret', default: '' },
+    { ...base, key: 'retries', kind: 'number', min: 0, default: 0 },
+    { ...base, key: 'groupName', kind: 'hidden', default: null },
+];
+
+describe('la IA solo escribe lo que el nodo admite', () => {
+    it('un campo inventado o una opción que no existe no cambia nada y dice qué vale', () => {
+        const current = { url: 'https://a.test' };
+        const result = applyConfig(fields, current, { url: 'https://b.test', verb: 'GET', method: 'FETCH' });
+        expect(result.config).toBe(current);
+        expect(result.problems).toEqual([
+            expect.stringContaining('«verb» no es un campo de este nodo. Sus campos son: method, url, body, headers, token, retries'),
+            '«method» debe ser uno de: GET, POST',
+        ]);
+        expect(applyConfig(fields, {}, { groupName: 'x' }).problems[0]).toContain('lo rellena Flux');
+    });
+
+    it('convierte lo que se puede y acepta expresiones en cualquier campo', () => {
+        const { config, problems } = applyConfig(fields, {}, {
+            method: 'POST',
+            url: 'https://a.test',
+            body: { nombre: '{{datos.nombre}}' },
+            headers: { Accept: 'application/json' },
+            retries: '2',
+        });
+        expect(problems).toEqual([]);
+        expect(config).toEqual({
+            method: 'POST',
+            url: 'https://a.test',
+            body: '{\n  "nombre": "{{datos.nombre}}"\n}',
+            headers: [{ key: 'Accept', value: 'application/json', enabled: true }],
+            retries: 2,
+        });
+        expect(applyConfig(fields, {}, { retries: '{{vars.intentos}}' }).config.retries).toBe('{{vars.intentos}}');
+        expect(applyConfig(fields, {}, { retries: -1 }).problems).toEqual(['«retries» debe ser un número desde 0']);
+    });
+
+    it('avisa de lo que falta, de lo que no se usa y de un secreto escrito a mano; null vuelve al valor inicial', () => {
+        const { notes } = applyConfig(fields, {}, { body: '{}', token: 'abc' });
+        expect(notes).toEqual([
+            'Falta «url» (URL): el nodo fallará sin él',
+            '«body» no se usa con esta configuración: revisa de qué campos depende',
+            expect.stringContaining('«token» es secreto'),
+        ]);
+        expect(applyConfig(fields, { url: 'x', token: '{{vars.token}}' }, { token: '{{vars.otro}}' }).notes).toEqual([]);
+        expect(applyConfig(fields, { url: 'x', method: 'POST' }, { method: null }).config).toEqual({ url: 'x' });
+    });
+});

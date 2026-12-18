@@ -49,6 +49,8 @@ export type AppNodeData = {
   ms?: number;
   /** Se está probando este nodo suelto. */
   testing?: boolean;
+  /** Lo creó o lo cambió el asistente de IA en esta sesión. No se guarda. */
+  ai?: 'new' | 'changed';
 };
 
 export type AppNode = Node<AppNodeData>;
