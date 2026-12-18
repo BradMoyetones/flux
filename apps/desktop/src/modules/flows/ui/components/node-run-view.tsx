@@ -1,15 +1,16 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Braces, Copy, Maximize2, WrapText } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from 'cn';
-import type { NodeRunData } from '@flux/api';
+import { api, type NodeRunData } from '@flux/api';
 import { Button } from '@flux/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@flux/ui/tabs';
 import { Toggle } from '@flux/ui/toggle';
 import { CodeView } from '@/components/code-view';
 import { Tip } from '@/components/tip';
+import { errorMessage } from '@/shared/utils/error-message';
 import { duration } from '@/shared/utils/time';
-import { asResponse, asText, bytes, canFormat, pretty, type Response } from '../../core/body';
+import { asResponse, asText, bytes, canFormat, pretty, withBase, type Response } from '../../core/body';
 import { LINE_TAB, LINE_TABS } from './panel';
 
 type View = { id: string; label: string } & ({ text: string; lang: string } | { pairs: [string, string][] });
@@ -48,8 +49,12 @@ export function NodeRunView({
     const [picked, setPicked] = useState<string>();
     const [formatted, setFormatted] = useState(true);
     const [wrap, setWrap] = useState(false);
+    const [asPage, setAsPage] = useState(false);
     const view = views.find((v) => v.id === picked) ?? views[0];
     const code = view && 'text' in view ? view : null;
+    // Solo el cuerpo de una respuesta en HTML se puede ver como página.
+    const isPage = view?.id === 'body' && code?.lang === 'HTML';
+    const page = isPage && asPage;
     const shown = useMemo(
         () => (code && formatted ? pretty(code.text, code.lang) : (code?.text ?? '')),
         [code?.text, code?.lang, formatted]
@@ -82,14 +87,26 @@ export function NodeRunView({
                         </TabsList>
                         <div className="flex-1" />
                         {response && <Summary response={response} lang={view.id === 'body' ? code?.lang : undefined} text={view.id === 'body' ? code?.text : undefined} />}
-                        {code && canFormat(code.lang) && (
+                        {isPage && (
+                            <Tabs value={page ? 'page' : 'code'} onValueChange={(mode) => setAsPage(mode === 'page')}>
+                                <TabsList className="h-6">
+                                    <TabsTrigger value="code" className="px-2 text-xs">
+                                        Código
+                                    </TabsTrigger>
+                                    <TabsTrigger value="page" className="px-2 text-xs">
+                                        Página
+                                    </TabsTrigger>
+                                </TabsList>
+                            </Tabs>
+                        )}
+                        {!page && code && canFormat(code.lang) && (
                             <Tip text={formatted ? 'Ver tal cual llegó' : 'Sangrar'}>
                                 <Toggle size="xs" pressed={formatted} onPressedChange={setFormatted} aria-label="Sangrar">
                                     <Braces />
                                 </Toggle>
                             </Tip>
                         )}
-                        {code && (
+                        {!page && code && (
                             <Tip text="Ajustar las líneas largas">
                                 <Toggle size="xs" pressed={wrap} onPressedChange={setWrap} aria-label="Ajustar las líneas">
                                     <WrapText />
@@ -111,7 +128,13 @@ export function NodeRunView({
                     </div>
                     {views.map((v) => (
                         <TabsContent key={v.id} value={v.id} className="min-h-0">
-                            {'pairs' in v ? <Pairs pairs={v.pairs} /> : <CodeView value={shown} lang={v.lang} wrap={wrap} />}
+                            {'pairs' in v ? (
+                                <Pairs pairs={v.pairs} />
+                            ) : page ? (
+                                <Page html={v.text} url={response?.url} />
+                            ) : (
+                                <CodeView value={shown} lang={v.lang} wrap={wrap} />
+                            )}
                         </TabsContent>
                     ))}
                 </Tabs>
@@ -138,6 +161,25 @@ function Summary({ response, lang, text }: { response: Response; lang?: string; 
             </span>
         </Tip>
     );
+}
+
+/** La página como se vería en el navegador, pero sin ejecutar nada (ver `core/preview.rs`). */
+function Page({ html, url }: { html: string; url?: string }) {
+    const [src, setSrc] = useState<string>();
+    useEffect(() => {
+        let current = true;
+        api.system.preview(url ? withBase(html, url) : html).then(
+            (next) => current && setSrc(next),
+            (error) => toast.error('No se pudo mostrar la página', { description: errorMessage(error) })
+        );
+        return () => {
+            current = false;
+        };
+    }, [html, url]);
+    // Las páginas cuentan con un fondo blanco, aunque la app esté en oscuro.
+    return src ? (
+        <iframe title="La página que devolvió" src={src} sandbox="" referrerPolicy="no-referrer" className="size-full bg-white" />
+    ) : null;
 }
 
 function Pairs({ pairs }: { pairs: [string, string][] }) {

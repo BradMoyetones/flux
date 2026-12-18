@@ -90,6 +90,13 @@ export function asResponse(value: unknown): Response | null {
     return value.headers && typeof value.headers === 'object' ? (value as Response) : null;
 }
 
+/** Para que las rutas relativas de una página (estilos, imágenes) apunten a su sitio. */
+export function withBase(html: string, url: string): string {
+    const base = `<base href="${url.replaceAll('&', '&amp;').replaceAll('"', '&quot;')}">`;
+    const head = html.match(/<head(\s[^>]*)?>/i);
+    return head ? html.replace(head[0], head[0] + base) : base + html;
+}
+
 export function bytes(text: string): string {
     const size = new TextEncoder().encode(text).length;
     if (size < 1024) return `${size} B`;

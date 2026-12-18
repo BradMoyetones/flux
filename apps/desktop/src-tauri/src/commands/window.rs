@@ -72,3 +72,9 @@ pub async fn set_run_in_background(
 pub fn cmd_get_terminal_history() -> Vec<crate::core::terminal_logger::LogLine> {
     crate::core::terminal_logger::get_log_history()
 }
+
+/// Guarda una página para verla en `flux-preview://localhost/<número>`.
+#[tauri::command]
+pub fn cmd_preview_html(previews: tauri::State<'_, crate::core::preview::Previews>, html: String) -> u64 {
+    previews.add(html)
+}

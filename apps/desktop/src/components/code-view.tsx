@@ -103,7 +103,7 @@ const theme = EditorView.theme({
         fontSize: '12px',
     },
     '.cm-search br': { display: 'none' },
-    '.cm-textfield': {
+    '.cm-panel.cm-search .cm-textfield': {
         height: '24px',
         margin: '0',
         padding: '0 8px',
@@ -114,8 +114,8 @@ const theme = EditorView.theme({
         fontSize: '12px',
         outline: 'none',
     },
-    '.cm-textfield:focus': { borderColor: 'var(--ring)', boxShadow: `0 0 0 3px ${PRIMARY(25)}` },
-    '.cm-button': {
+    '.cm-panel.cm-search .cm-textfield:focus': { borderColor: 'var(--ring)', boxShadow: `0 0 0 3px ${PRIMARY(25)}` },
+    '.cm-panel.cm-search .cm-button': {
         height: '24px',
         margin: '0',
         padding: '0 8px',
@@ -127,20 +127,28 @@ const theme = EditorView.theme({
         fontSize: '12px',
         cursor: 'pointer',
     },
-    '.cm-button:hover': { backgroundColor: 'var(--muted)' },
-    '.cm-button:active': { backgroundImage: 'none' },
+    '.cm-panel.cm-search .cm-button:hover': { backgroundColor: 'var(--muted)' },
+    '.cm-panel.cm-search .cm-button:active': { backgroundImage: 'none' },
     '.cm-search label': { display: 'inline-flex', alignItems: 'center', gap: '4px', color: 'var(--muted-foreground)' },
-    '.cm-search input[type=checkbox]': { margin: '0', accentColor: 'var(--primary)' },
-    '.cm-search button[name=close]': {
-        position: 'absolute',
+    '.cm-search input[type=checkbox]': { accentColor: 'var(--primary)' },
+    // Con `.cm-panel` delante para ganar a los estilos de CodeMirror, que ponen márgenes y la ✕ arriba del todo.
+    '.cm-panel.cm-search input, .cm-panel.cm-search button, .cm-panel.cm-search label': { margin: '0' },
+    '.cm-panel.cm-search [name=close]': {
         top: '50%',
-        right: '8px',
+        right: '6px',
         transform: 'translateY(-50%)',
-        padding: '0',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        width: '24px',
+        height: '24px',
+        borderRadius: '6px',
         color: 'var(--muted-foreground)',
         fontSize: '16px',
+        lineHeight: '1',
         cursor: 'pointer',
     },
+    '.cm-panel.cm-search [name=close]:hover': { backgroundColor: 'var(--muted)', color: 'var(--foreground)' },
 });
 
 const PHRASES = EditorState.phrases.of({

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PLAIN, asResponse, asText, bytes, canFormat, languageOf, pretty } from './body';
+import { PLAIN, asResponse, asText, bytes, canFormat, languageOf, pretty, withBase } from './body';
 
 describe('languageOf', () => {
     it('trusts the content type first', () => {
@@ -52,6 +52,14 @@ describe('asText and asResponse', () => {
         expect(asResponse({ statusCode: 200, headers: {}, body: '' })).not.toBeNull();
         expect(asResponse({ body: 'x' })).toBeNull();
         expect(asResponse('texto')).toBeNull();
+    });
+
+    it('points relative paths at the page they came from', () => {
+        expect(withBase('<html><head lang="es"><title>a</title>', 'https://a.co/x?y=1&z="2"')).toBe(
+            '<html><head lang="es"><base href="https://a.co/x?y=1&amp;z=&quot;2&quot;"><title>a</title>'
+        );
+        expect(withBase('<p>hola</p>', 'https://a.co/')).toBe('<base href="https://a.co/"><p>hola</p>');
+        expect(withBase('<header>x</header>', 'https://a.co/')).toBe('<base href="https://a.co/"><header>x</header>');
     });
 
     it('measures bytes, not characters', () => {

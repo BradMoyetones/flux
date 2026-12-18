@@ -55,6 +55,7 @@ pub fn get_handlers() -> impl Fn(tauri::ipc::Invoke) -> bool {
         scheduler::cmd_unschedule_workflow,
         scheduler::cmd_next_run,
         window::cmd_get_terminal_history,
+        window::cmd_preview_html,
         notifications::cmd_test_notification,
     ]
 }
