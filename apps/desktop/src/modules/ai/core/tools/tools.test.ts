@@ -95,7 +95,7 @@ describe('herramientas del asistente sobre el flujo', () => {
         const added = flow.getState().nodes[2];
         expect(content).toEqual({ name: added.data.name, notes: [] });
         expect(added.data).toMatchObject({ ai: 'new', config: { url: '{{pedir.url}}' } });
-        expect(added.position).toEqual({ x: 544, y: 140 });
+        expect(added.position).toEqual({ x: 544, y: 70 });
         expect(flow.getState().edges.at(-1)).toMatchObject({ source: 'b', target: added.id, sourceHandle: 'no' });
         expect(reveal).toHaveBeenCalledWith(added.id, 'config');
     });

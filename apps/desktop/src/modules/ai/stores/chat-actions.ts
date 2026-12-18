@@ -1,4 +1,5 @@
 import { api, type AiConfig, type NodeSpec } from '@flux/api';
+import { arrangeNodes } from '@/modules/flows/core/layout';
 import { snapshotOf, type AppNode, type FlowStoreApi } from '@/modules/flows/core/use-flow-store';
 import { useUserStore } from '@/shared/stores/user-store';
 import { errorMessage } from '@/shared/utils/error-message';
@@ -77,6 +78,13 @@ export async function send(tabId: string, env: ChatEnv): Promise<void> {
             chat.store.setState((s) => ({ items: [...endTurn(s.items), noticeItem('error', errorMessage(error))] }));
         }
     } finally {
+        // Lo que añadió en esta vuelta se ordena ya con todas sus conexiones, en el mismo paso de deshacer.
+        const added = flow.getState().nodes.filter((n) => n.data.ai === 'new');
+        arrangeNodes(
+            flow,
+            added.map((n) => n.id),
+            specs
+        );
         endStep();
         chat.runtime.controller = undefined;
         const after = snapshotOf(flow.getState());

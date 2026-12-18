@@ -463,7 +463,10 @@ function createFlowStore(enableDrafts: boolean): { store: FlowStoreApi; dispose:
       const node: AppNode = {
         id: crypto.randomUUID(),
         type,
-        position: position ?? (last ? { x: last.position.x + 272, y: last.position.y } : { x: 0, y: 0 }),
+        // En píxeles enteros: con decimales el texto del nodo se ve borroso.
+        position: position
+          ? { x: Math.round(position.x), y: Math.round(position.y) }
+          : last ? { x: Math.round(last.position.x) + 272, y: Math.round(last.position.y) } : { x: 0, y: 0 },
         selected: true,
         data: { name: uniqueNodeName(type, nodes), ...data },
       };

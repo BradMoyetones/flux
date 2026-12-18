@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { api, type Trigger } from '@flux/api';
+import { arrangeNodes } from '@/modules/flows/core/layout';
 import { nodeNameError } from '@/modules/flows/core/node-names';
 import type { AppNode } from '@/modules/flows/core/use-flow-store';
 import { defaultConfig } from '@/modules/flows/plugins/specs';
@@ -38,9 +39,9 @@ export const addNode = defineTool({
             type,
             label: label ?? spec.label,
             config: change.config,
-            position: previous ? placeAfter(ctx, previous, handle) : undefined,
         });
         if (previous) connect(ctx, previous, findNode(ctx, id), handle);
+        arrangeNodes(ctx.flow, [id], ctx.specs);
         markNode(ctx, id, 'new');
         ctx.reveal(id, 'config');
         return { content: { name: findNode(ctx, id).data.name, notes: change.notes } };
@@ -198,9 +199,12 @@ function sourcePort(ctx: ToolContext, node: AppNode, port: string | undefined): 
 function connect(ctx: ToolContext, source: AppNode, target: AppNode, port: string | null) {
     if (source.id === target.id) throw new ToolError('A node cannot connect to itself');
     const { edges, onConnect } = ctx.flow.getState();
-    if (edges.some((e) => e.source === source.id && e.target === target.id && (e.sourceHandle ?? null) === port)) return;
+    if (edges.some((e) => e.source === source.id && e.target === target.id && (e.sourceHandle ?? null) === port))
+        return;
     if (reaches(edges, target.id, source.id)) {
-        throw new ToolError(`${target.data.name} already runs before ${source.data.name}: connecting them would create a cycle`);
+        throw new ToolError(
+            `${target.data.name} already runs before ${source.data.name}: connecting them would create a cycle`
+        );
     }
     onConnect({ source: source.id, target: target.id, sourceHandle: port, targetHandle: null });
 }
@@ -218,18 +222,11 @@ function reaches(edges: { source: string; target: string }[], from: string, to: 
     return false;
 }
 
-/** A la derecha del anterior; cada salida en su fila, sin tapar a otro nodo. */
-function placeAfter(ctx: ToolContext, previous: AppNode, port: string | null) {
-    const { nodes } = ctx.flow.getState();
-    const row = Math.max(0, specOf(ctx, previous.type).outputs.findIndex((o) => o.id === port));
-    const position = { x: previous.position.x + 272, y: previous.position.y + row * 140 };
-    while (nodes.some((n) => Math.abs(n.position.x - position.x) < 224 && Math.abs(n.position.y - position.y) < 110)) {
-        position.y += 140;
-    }
-    return position;
-}
-
-function diffOf(fields: { key: string; label: string }[], before: Record<string, unknown>, after: Record<string, unknown>): FieldDiff[] {
+function diffOf(
+    fields: { key: string; label: string }[],
+    before: Record<string, unknown>,
+    after: Record<string, unknown>
+): FieldDiff[] {
     const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
     return [...keys]
         .filter((key) => JSON.stringify(before[key]) !== JSON.stringify(after[key]))
