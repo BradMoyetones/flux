@@ -18,6 +18,10 @@ pub async fn cmd_patch_config(
     state: State<'_, Arc<AppState>>,
     patch: ConfigPatch,
 ) -> Result<AppConfig, AppError> {
+    if let Some(ai) = &patch.ai {
+        reqwest::Url::parse(&ai.local_url)
+            .map_err(|_| AppError::InvalidConfig(format!("La URL del modelo local no es válida: '{}'", ai.local_url)))?;
+    }
     if let Some(tz) = patch.timezone.as_deref() {
         tz.parse::<chrono_tz::Tz>()
             .map_err(|_| AppError::InvalidConfig(format!("Zona horaria desconocida: '{tz}'")))?;
@@ -38,6 +42,7 @@ pub async fn cmd_patch_config(
         if let Some(v) = patch.timezone { c.timezone = v; }
         if let Some(v) = patch.notifications { c.notifications = v; }
         if let Some(v) = patch.last_version { c.last_version = v; }
+        if let Some(v) = patch.ai { c.ai = v; }
     })?;
 
     Ok(state.config.snapshot())
@@ -93,6 +98,9 @@ pub async fn cmd_factory_reset(app: AppHandle, restart: bool) -> Result<(), AppE
     // 2b. Quitar los secretos del llavero
     if let Err(e) = state.secrets.wipe() {
         tracing::error!("No se pudieron borrar los secretos del llavero: {e}");
+    }
+    if let Err(e) = state.ai.forget_keys() {
+        tracing::error!("No se pudieron borrar las keys de IA del llavero: {e}");
     }
 
     // 3. Vaciar el historial / índice (SQLite)

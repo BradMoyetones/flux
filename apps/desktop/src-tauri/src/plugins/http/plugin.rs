@@ -34,6 +34,7 @@ pub fn spec() -> NodeSpec {
         color: "#3b82f6",
         category: NETWORK,
         summary: &["method", "url"],
+        external: true,
         import: Some(Import { label: "Importar cURL", placeholder: "curl https://api.example.com -H 'Accept: application/json'" }),
         fields: vec![
             Field::select("method", "Método", &["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"].map(|m| (m, m))),

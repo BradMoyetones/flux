@@ -1,11 +1,13 @@
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 
 use crate::engine::context::ExecutionContext;
 use crate::engine::registry::PluginRegistry;
+use crate::services::ai::provider::Provider;
+use crate::services::ai::Ai;
 use crate::services::whatsapp_manager::WhatsAppManager;
 use crate::storage::config::ConfigService;
 use crate::storage::db::Db;
@@ -40,6 +42,33 @@ impl Default for NotificationConfig {
     }
 }
 
+/// El asistente de IA. Las keys no están aquí: van en el llavero (ver `services::ai`).
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AiConfig {
+    pub provider: Provider,
+    /// El modelo elegido en cada proveedor.
+    pub models: BTreeMap<Provider, String>,
+    /// Dónde escucha Ollama o LM Studio.
+    pub local_url: String,
+    /// Pedir permiso antes de probar un nodo con efectos fuera de Flux (HTTP, WhatsApp).
+    pub confirm_runs: bool,
+    /// Pedir permiso antes de cada cambio en el lienzo. Sin él, se deshacen con ⌘Z.
+    pub confirm_edits: bool,
+}
+
+impl Default for AiConfig {
+    fn default() -> Self {
+        Self {
+            provider: Provider::Anthropic,
+            models: BTreeMap::new(),
+            local_url: "http://localhost:11434/v1".to_string(),
+            confirm_runs: true,
+            confirm_edits: false,
+        }
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct GlobalVariable {
@@ -69,6 +98,7 @@ pub struct AppConfig {
     pub workspaces: Vec<String>,
     /// La versión con la que se abrió Flux por última vez: si cambia, se enseñan sus notas.
     pub last_version: String,
+    pub ai: AiConfig,
 }
 
 impl Default for AppConfig {
@@ -85,6 +115,7 @@ impl Default for AppConfig {
             variables: Vec::new(),
             workspaces: Vec::new(),
             last_version: String::new(),
+            ai: AiConfig::default(),
         }
     }
 }
@@ -104,6 +135,7 @@ pub struct ConfigPatch {
     pub timezone: Option<String>,
     pub notifications: Option<NotificationConfig>,
     pub last_version: Option<String>,
+    pub ai: Option<AiConfig>,
 }
 
 /// Una ejecución en curso (manual o programada).
@@ -124,6 +156,7 @@ pub struct AppState {
     pub wa_manager: Arc<WhatsAppManager>,
     pub config: Arc<ConfigService>,
     pub secrets: Secrets,
+    pub ai: Ai,
     /// SQLite: índice de workflows e historial de ejecuciones.
     pub db: Arc<Db>,
     pub scheduler: Arc<crate::services::scheduler::SchedulerService>,

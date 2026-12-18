@@ -22,6 +22,9 @@ pub enum AppError {
     #[error("El flujo ya se está ejecutando: {0}")]
     AlreadyRunning(String),
 
+    #[error("{0}")]
+    Ai(String),
+
     #[error("Error interno: {0}")]
     Internal(String),
 }
@@ -40,6 +43,7 @@ impl Serialize for AppError {
             AppError::Storage(_) => ("STORAGE", "storage"),
             AppError::Sidecar(_) => ("SIDECAR", "sidecar"),
             AppError::AlreadyRunning(_) => ("ALREADY_RUNNING", "execution"),
+            AppError::Ai(_) => ("AI", "ai"),
             AppError::Internal(_) => ("INTERNAL", "system"),
         };
 
