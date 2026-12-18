@@ -88,7 +88,7 @@ describe('herramientas del asistente sobre el flujo', () => {
 
     it('añade un nodo tras una salida concreta, lo conecta y lo marca; sin salida elegida, explica cuáles hay', async () => {
         const { call, flow, reveal } = await setup();
-        await expect(call('add_node', { type: 'http', after: 'decidir' })).rejects.toThrow('indica port, una de yes (Sí), no (No)');
+        await expect(call('add_node', { type: 'http', after: 'decidir' })).rejects.toThrow('set port to one of yes (Sí), no (No)');
         expect(flow.getState().nodes).toHaveLength(2);
 
         const { content } = await call('add_node', { type: 'http', after: 'decidir', port: 'no', config: { url: '{{pedir.url}}' } });
@@ -102,9 +102,9 @@ describe('herramientas del asistente sobre el flujo', () => {
 
     it('no inventa: un tipo o un campo que no existen fallan sin tocar el flujo', async () => {
         const { call, flow } = await setup();
-        await expect(call('add_node', { type: 'gmail' })).rejects.toThrow('Los tipos son: http, if');
-        await expect(call('update_node', { node: 'pedir', config: { method: 'GET' } })).rejects.toThrow('Sus campos son: url, token');
-        await expect(call('update_node', { node: 'nadie' })).rejects.toThrow('Los nodos son: pedir, decidir');
+        await expect(call('add_node', { type: 'gmail' })).rejects.toThrow('The types are: http, if');
+        await expect(call('update_node', { node: 'pedir', config: { method: 'GET' } })).rejects.toThrow('Its fields are: url, token');
+        await expect(call('update_node', { node: 'nadie' })).rejects.toThrow('The nodes are: pedir, decidir');
         expect(flow.getState().nodes).toHaveLength(2);
     });
 
@@ -113,9 +113,9 @@ describe('herramientas del asistente sobre el flujo', () => {
         await call('update_node', { node: 'decidir', config: { left: '{{pedir.precio}}' } });
         const result = await call('update_node', { node: 'pedir', name: 'consulta', config: { url: 'https://b.test' }, settings: { retries: 2 } });
         expect(result.diff).toEqual([
-            { field: 'Nombre', before: 'pedir', after: 'consulta' },
-            { field: 'URL', before: 'https://a.test', after: 'https://b.test' },
-            { field: 'retries', before: '—', after: '2' },
+            { key: 'name', field: 'Nombre', before: 'pedir', after: 'consulta' },
+            { key: 'url', field: 'URL', before: 'https://a.test', after: 'https://b.test' },
+            { key: 'retries', field: 'retries', before: '—', after: '2' },
         ]);
         const [pedir, decidir] = flow.getState().nodes;
         expect(pedir.data).toMatchObject({ name: 'consulta', ai: 'changed', settings: { retries: 2 } });
@@ -124,7 +124,7 @@ describe('herramientas del asistente sobre el flujo', () => {
 
     it('no crea ciclos ni conexiones repetidas, y avisa al quitar un nodo que otros usan', async () => {
         const { call, flow } = await setup();
-        await expect(call('connect', { from: 'decidir', to: 'pedir', port: 'yes' })).rejects.toThrow('crearía un ciclo');
+        await expect(call('connect', { from: 'decidir', to: 'pedir', port: 'yes' })).rejects.toThrow('would create a cycle');
         await call('connect', { from: 'pedir', to: 'decidir' });
         expect(flow.getState().edges).toHaveLength(1);
 

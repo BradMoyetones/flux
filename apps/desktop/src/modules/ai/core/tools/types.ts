@@ -13,6 +13,9 @@ export interface ToolContext {
 
 /** Un campo que cambió, para enseñarlo en el chat. */
 export interface FieldDiff {
+    /** La clave, para el modelo. */
+    key: string;
+    /** El nombre que ve la persona. */
     field: string;
     before: string;
     after: string;

@@ -12,18 +12,18 @@ const edit = () => 'edit' as const;
 
 const configInput = z
     .record(z.string(), z.unknown())
-    .describe('Campos de la configuración, con las claves y valores que admite su tipo. null devuelve un campo a su valor inicial.');
+    .describe('Config fields, with the keys and values its node type accepts. null resets a field to its default.');
 
 export const addNode = defineTool({
     name: 'add_node',
     description:
-        'Añade un nodo al flujo. Con `after` lo coloca detrás de ese nodo y los conecta. Devuelve su nombre, que es el que se usa en las expresiones {{nombre.ruta}}, y avisa de lo que le falta.',
+        'Adds a node to the flow. With `after`, places it after that node and connects them. Returns its name, the one used in {{name.path}} expressions, and notes anything it is missing.',
     input: z.object({
-        type: z.string().describe('Tipo de nodo, de los que hay en el catálogo'),
-        label: z.string().optional().describe('Título que se ve en el lienzo. Por defecto, el del tipo'),
+        type: z.string().describe('Node type, one from the catalog'),
+        label: z.string().optional().describe('Title shown on the canvas. Defaults to the type label'),
         config: configInput.optional(),
-        after: z.string().optional().describe('Nombre del nodo tras el que va'),
-        port: z.string().optional().describe('Si `after` tiene varias salidas, de cuál sale (por ejemplo yes o no)'),
+        after: z.string().optional().describe('Name of the node it goes after'),
+        port: z.string().optional().describe('If `after` has several outputs, which one it leaves from (for example yes or no)'),
     }),
     approval: edit,
     title: ({ label, type }) => `Añadir ${label ?? type}`,
@@ -50,13 +50,13 @@ export const addNode = defineTool({
 export const updateNode = defineTool({
     name: 'update_node',
     description:
-        'Cambia un nodo: su título, su nombre (también en las expresiones que lo usan), campos de su configuración o sus ajustes comunes (reintentos, qué hacer si falla). Solo cambia los campos que indiques.',
+        'Changes a node: its title, its name (also in the expressions that use it), config fields or its common settings (retries, what to do on failure). Only the fields you pass change.',
     input: z.object({
-        node: z.string().describe('Nombre del nodo'),
+        node: z.string().describe('Node name'),
         label: z.string().optional(),
-        name: z.string().optional().describe('Nombre nuevo: letras, números y _'),
+        name: z.string().optional().describe('New name: letters, digits and _'),
         config: configInput.optional(),
-        settings: configInput.optional().describe('Ajustes comunes a todos los nodos'),
+        settings: configInput.optional().describe('Settings every node has'),
     }),
     approval: edit,
     title: ({ node }) => `Cambiar ${node}`,
@@ -74,8 +74,8 @@ export const updateNode = defineTool({
         if (problems.length) throw new ToolError(problems.join('\n'));
 
         const diff: FieldDiff[] = [
-            ...(renamed ? [{ field: 'Nombre', before: node.data.name, after: name }] : []),
-            ...(label !== undefined && label !== node.data.label ? [{ field: 'Título', before: node.data.label, after: label }] : []),
+            ...(renamed ? [{ key: 'name', field: 'Nombre', before: node.data.name, after: name }] : []),
+            ...(label !== undefined && label !== node.data.label ? [{ key: 'label', field: 'Título', before: node.data.label, after: label }] : []),
             ...diffOf(spec.fields, node.data.config, fields.config),
             ...diffOf(spec.settings, node.data.settings ?? {}, common.config),
         ];
@@ -88,14 +88,14 @@ export const updateNode = defineTool({
         if (renamed) ctx.flow.getState().renameNode(node.id, name);
         markNode(ctx, node.id, 'changed');
         ctx.reveal(node.id, 'config');
-        return { content: { changed: diff.map((d) => d.field), notes: [...fields.notes, ...common.notes] }, diff };
+        return { content: { changed: diff.map((d) => d.key), notes: [...fields.notes, ...common.notes] }, diff };
     },
 });
 
 export const removeNode = defineTool({
     name: 'remove_node',
-    description: 'Quita un nodo del flujo, con sus conexiones. Avisa de los nodos que usaban sus datos.',
-    input: z.object({ node: z.string().describe('Nombre del nodo') }),
+    description: 'Removes a node from the flow, with its connections. Reports the nodes that used its data.',
+    input: z.object({ node: z.string().describe('Node name') }),
     approval: edit,
     title: ({ node }) => `Quitar ${node}`,
     run: ({ node: ref }, ctx) => {
@@ -112,24 +112,24 @@ export const removeNode = defineTool({
 
 export const connectNodes = defineTool({
     name: 'connect',
-    description: 'Conecta la salida de un nodo con la entrada de otro: el segundo se ejecuta después y puede usar sus datos.',
+    description: "Connects one node's output to another's input: the second runs after it and can use its data.",
     input: z.object({
-        from: z.string().describe('Nombre del nodo de origen'),
-        to: z.string().describe('Nombre del nodo de destino'),
-        port: z.string().optional().describe('Si el origen tiene varias salidas, de cuál sale (por ejemplo yes o no)'),
+        from: z.string().describe('Source node name'),
+        to: z.string().describe('Target node name'),
+        port: z.string().optional().describe('If the source has several outputs, which one it leaves from (for example yes or no)'),
     }),
     approval: edit,
     title: ({ from, to }) => `Conectar ${from} → ${to}`,
     run: ({ from, to, port }, ctx) => {
         const source = findNode(ctx, from);
         connect(ctx, source, findNode(ctx, to), sourcePort(ctx, source, port));
-        return { content: 'Conectados' };
+        return { content: 'Connected' };
     },
 });
 
 export const disconnectNodes = defineTool({
     name: 'disconnect',
-    description: 'Quita la conexión entre dos nodos.',
+    description: 'Removes the connection between two nodes.',
     input: z.object({ from: z.string(), to: z.string() }),
     approval: edit,
     title: ({ from, to }) => `Desconectar ${from} → ${to}`,
@@ -137,20 +137,20 @@ export const disconnectNodes = defineTool({
         const [source, target] = [findNode(ctx, from), findNode(ctx, to)];
         const { edges, setEdges } = ctx.flow.getState();
         const kept = edges.filter((e) => !(e.source === source.id && e.target === target.id));
-        if (kept.length === edges.length) throw new ToolError(`${from} y ${to} no estaban conectados`);
+        if (kept.length === edges.length) throw new ToolError(`${from} and ${to} were not connected`);
         setEdges(kept);
-        return { content: 'Desconectados' };
+        return { content: 'Disconnected' };
     },
 });
 
 export const setTrigger = defineTool({
     name: 'set_trigger',
     description:
-        'Elige cuándo se ejecuta el flujo: a mano (manual) o programado con una expresión cron de 5 campos, en la zona horaria IANA que se indique. Devuelve la próxima ejecución.',
+        'Sets when the flow runs: by hand (manual) or scheduled with a 5-field cron expression, in the given IANA time zone. Returns the next run.',
     input: z.object({
         type: z.enum(['manual', 'cron']),
-        expression: z.string().optional().describe('Cron de 5 campos, por ejemplo "0 9 * * 1-5"'),
-        timezone: z.string().optional().describe('Zona horaria IANA, por ejemplo "America/Bogota"'),
+        expression: z.string().optional().describe('5-field cron, for example "0 9 * * 1-5"'),
+        timezone: z.string().optional().describe('IANA time zone, for example "America/Bogota"'),
     }),
     approval: edit,
     title: ({ type, expression }) => (type === 'cron' ? `Programar ${expression ?? ''}` : 'Ejecutar a mano'),
@@ -158,7 +158,7 @@ export const setTrigger = defineTool({
         const current = ctx.flow.getState().trigger;
         let trigger: Trigger = { type: 'manual' };
         if (type === 'cron') {
-            if (!expression) throw new ToolError('Falta `expression`, el cron de 5 campos');
+            if (!expression) throw new ToolError('Missing `expression`, the 5-field cron');
             trigger = { ...(current.type === 'cron' && current), type: 'cron', expression, ...(timezone && { timezone }) };
         }
         const next = await api.scheduler.nextRun(trigger).catch((e) => {
@@ -171,7 +171,7 @@ export const setTrigger = defineTool({
 
 export const updateFlow = defineTool({
     name: 'update_flow',
-    description: 'Cambia el nombre o la descripción del flujo.',
+    description: "Changes the flow's name or description.",
     input: z.object({ name: z.string().optional(), description: z.string().optional() }),
     approval: edit,
     title: () => 'Cambiar el flujo',
@@ -179,7 +179,7 @@ export const updateFlow = defineTool({
         const { setWorkflowName, setDescription } = ctx.flow.getState();
         if (name?.trim()) setWorkflowName(name.trim());
         if (description !== undefined) setDescription(description);
-        return { content: 'Hecho' };
+        return { content: 'Done' };
     },
 });
 
@@ -187,20 +187,20 @@ export const updateFlow = defineTool({
 function sourcePort(ctx: ToolContext, node: AppNode, port: string | undefined): string | null {
     const { outputs } = specOf(ctx, node.type);
     if (!outputs.length) {
-        if (port) throw new ToolError(`${node.data.name} tiene una sola salida: no indiques port`);
+        if (port) throw new ToolError(`${node.data.name} has a single output: leave port out`);
         return null;
     }
     if (port && outputs.some((o) => o.id === port)) return port;
     const options = outputs.map((o) => `${o.id} (${o.label})`).join(', ');
-    throw new ToolError(`${node.data.name} tiene varias salidas: indica port, una de ${options}`);
+    throw new ToolError(`${node.data.name} has several outputs: set port to one of ${options}`);
 }
 
 function connect(ctx: ToolContext, source: AppNode, target: AppNode, port: string | null) {
-    if (source.id === target.id) throw new ToolError('Un nodo no se puede conectar consigo mismo');
+    if (source.id === target.id) throw new ToolError('A node cannot connect to itself');
     const { edges, onConnect } = ctx.flow.getState();
     if (edges.some((e) => e.source === source.id && e.target === target.id && (e.sourceHandle ?? null) === port)) return;
     if (reaches(edges, target.id, source.id)) {
-        throw new ToolError(`${target.data.name} ya va antes de ${source.data.name}: conectarlos crearía un ciclo`);
+        throw new ToolError(`${target.data.name} already runs before ${source.data.name}: connecting them would create a cycle`);
     }
     onConnect({ source: source.id, target: target.id, sourceHandle: port, targetHandle: null });
 }
@@ -234,6 +234,7 @@ function diffOf(fields: { key: string; label: string }[], before: Record<string,
     return [...keys]
         .filter((key) => JSON.stringify(before[key]) !== JSON.stringify(after[key]))
         .map((key) => ({
+            key,
             field: fields.find((f) => f.key === key)?.label || key,
             before: shown(before[key]),
             after: shown(after[key]),

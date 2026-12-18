@@ -25,7 +25,7 @@ export function applyConfig(fields: NodeField[], current: Config, patch: Record<
         const field = fields.find((f) => f.key === key);
         if (!field) {
             const known = fields.filter((f) => f.kind !== 'hidden').map((f) => f.key);
-            problems.push(`«${key}» no es un campo de este nodo. Sus campos son: ${known.join(', ')}`);
+            problems.push(`"${key}" is not a field of this node. Its fields are: ${known.join(', ')}`);
             continue;
         }
         if (raw === null) {
@@ -43,13 +43,13 @@ export function applyConfig(fields: NodeField[], current: Config, patch: Record<
     const notes = [
         ...active
             .filter((f) => f.required && isEmpty(fieldValue(fields, f.key, config)))
-            .map((f) => `Falta «${f.key}» (${f.label}): el nodo fallará sin él`),
+            .map((f) => `Missing "${f.key}" (${f.label}): the node will fail without it`),
         ...Object.keys(patch)
             .filter((key) => patch[key] !== null && !active.some((f) => f.key === key))
-            .map((key) => `«${key}» no se usa con esta configuración: revisa de qué campos depende`),
+            .map((key) => `"${key}" is not used with this config: check which fields it depends on`),
         ...active
             .filter((f) => f.kind === 'secret' && written(f) && !isExpression(config[f.key]))
-            .map((f) => `«${f.key}» es secreto: mejor guárdalo en Ajustes › Variables y usa {{vars.NOMBRE}}`),
+            .map((f) => `"${f.key}" is secret: better store it in Settings › Variables and use {{vars.NAME}}`),
     ];
     return { config, problems, notes };
 }
@@ -60,36 +60,36 @@ const isEmpty = (value: unknown) => value == null || (typeof value === 'string' 
 const isExpression = (value: unknown) => typeof value === 'string' && value.includes('{{');
 
 function coerce(field: NodeField, raw: unknown): { value: unknown } | { problem: string } {
-    const expected = (what: string) => ({ problem: `«${field.key}» debe ser ${what}` });
+    const expected = (what: string) => ({ problem: `"${field.key}" must be ${what}` });
     switch (field.kind) {
         case 'hidden':
-            return { problem: `«${field.key}» lo rellena Flux; no se puede cambiar` };
+            return { problem: `"${field.key}" is set by Flux; it cannot be changed` };
         case 'toggle':
-            return typeof raw === 'boolean' || isExpression(raw) ? { value: raw } : expected('true o false');
+            return typeof raw === 'boolean' || isExpression(raw) ? { value: raw } : expected('true or false');
         case 'number': {
             const value = typeof raw === 'string' && raw.trim() && !isExpression(raw) ? Number(raw) : raw;
             if (isExpression(value) || value === '') return { value };
             return typeof value === 'number' && Number.isFinite(value) && value >= field.min
                 ? { value }
-                : expected(`un número desde ${field.min}`);
+                : expected(`a number from ${field.min}`);
         }
         case 'select': {
             const valid = field.options.map((o) => o.value);
             return typeof raw === 'string' && valid.includes(raw)
                 ? { value: raw }
-                : { problem: `«${field.key}» debe ser uno de: ${valid.join(', ')}` };
+                : { problem: `"${field.key}" must be one of: ${valid.join(', ')}` };
         }
         case 'keyValue': {
             const rows = toRows(raw);
-            return rows ? { value: rows } : expected('una lista de {key, value}');
+            return rows ? { value: rows } : expected('a list of {key, value}');
         }
         case 'json':
             if (typeof raw === 'string') return { value: raw };
-            return typeof raw === 'object' ? { value: JSON.stringify(raw, null, 2) } : expected('un JSON');
+            return typeof raw === 'object' ? { value: JSON.stringify(raw, null, 2) } : expected('JSON');
         default:
             return typeof raw === 'string' || typeof raw === 'number' || typeof raw === 'boolean'
                 ? { value: String(raw) }
-                : expected('un texto');
+                : expected('text');
     }
 }
 

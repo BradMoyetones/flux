@@ -31,7 +31,7 @@ const rename = defineTool({
     title: ({ to }) => `Renombrar a ${to}`,
     run: ({ to }) => {
         if (to === 'x') throw new ToolError('Nombre no válido');
-        return { content: { ok: true }, diff: [{ field: 'Nombre', before: 'a', after: to }] };
+        return { content: { ok: true }, diff: [{ key: 'name', field: 'Nombre', before: 'a', after: to }] };
     },
 });
 
@@ -63,7 +63,7 @@ describe('una vuelta del asistente', () => {
         expect(results[1].content).toBe('Nombre no válido');
         expect(JSON.parse(results[2].content)).toMatchObject({ INVALID_JSON: '{"to":7}' });
         expect(events).toContainEqual({ type: 'tool-call', id: '1', name: 'rename', title: 'Renombrar a b', input: { to: 'b' } });
-        expect(events).toContainEqual({ type: 'tool-done', id: '1', ok: true, content: '{"ok":true}', diff: [{ field: 'Nombre', before: 'a', after: 'b' }] });
+        expect(events).toContainEqual({ type: 'tool-done', id: '1', ok: true, content: '{"ok":true}', diff: [{ key: 'name', field: 'Nombre', before: 'a', after: 'b' }] });
         expect(events.slice(-2)).toEqual([{ type: 'text', delta: 'Listo' }, { type: 'usage', usage }]);
     });
 

@@ -5,7 +5,7 @@ import { defineTool, type ToolContext } from './types';
 export const getFlow = defineTool({
     name: 'get_flow',
     description:
-        'Devuelve el flujo abierto tal como está ahora, con los cambios sin guardar: nombre, cuándo se ejecuta, sus nodos (nombre, tipo, configuración y el estado de su última prueba) y sus conexiones. Llámala antes de cambiar el flujo y cada vez que necesites saber cómo está.',
+        'Returns the open flow as it is now, unsaved changes included: name, when it runs, its nodes (name, type, config and the status of their last test) and its connections. Call it before changing the flow and whenever you need to know its state.',
     input: z.object({}),
     title: () => 'Leer el flujo',
     run: (_, ctx) => {
@@ -25,7 +25,7 @@ export const getFlow = defineTool({
 export const listVariables = defineTool({
     name: 'list_variables',
     description:
-        'Devuelve los nombres de las variables globales que se pueden usar como {{vars.NOMBRE}}. De las secretas solo da el nombre. Úsala antes de poner una key, un token o una contraseña en un nodo.',
+        'Returns the global variables that can be used as {{vars.NAME}}. For secret ones it gives only the name. Use it before putting a key, token or password in a node.',
     input: z.object({}),
     title: () => 'Ver las variables',
     run: async (_, ctx) => ({
@@ -36,15 +36,15 @@ export const listVariables = defineTool({
 export const getNodeResult = defineTool({
     name: 'get_node_result',
     description:
-        'Devuelve lo que recibió y lo que devolvió un nodo la última vez que se ejecutó o se probó, y su error si falló. Úsala para saber qué datos deja un nodo antes de usarlos en otro con {{nombre.ruta}}.',
-    input: z.object({ node: z.string().describe('Nombre del nodo') }),
+        'Returns what a node received and returned the last time it ran or was tested, and its error if it failed. Use it to learn the data a node leaves before using it in another with {{name.path}}.',
+    input: z.object({ node: z.string().describe('Node name') }),
     title: ({ node }) => `Ver el resultado de ${node}`,
     run: ({ node }, ctx) => ({ content: resultOf(ctx, node) }),
 });
 
 export function resultOf(ctx: ToolContext, ref: string) {
     const { data } = findNode(ctx, ref);
-    if (!data.status) return { status: 'sin ejecutar', hint: 'Pruébalo con run_node para ver qué devuelve' };
+    if (!data.status) return { status: 'not run', hint: 'Test it with run_node to see what it returns' };
     return {
         status: data.status,
         ...(data.ms !== undefined && { ms: data.ms }),

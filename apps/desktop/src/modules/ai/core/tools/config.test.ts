@@ -19,10 +19,10 @@ describe('la IA solo escribe lo que el nodo admite', () => {
         const result = applyConfig(fields, current, { url: 'https://b.test', verb: 'GET', method: 'FETCH' });
         expect(result.config).toBe(current);
         expect(result.problems).toEqual([
-            expect.stringContaining('«verb» no es un campo de este nodo. Sus campos son: method, url, body, headers, token, retries'),
-            '«method» debe ser uno de: GET, POST',
+            expect.stringContaining('"verb" is not a field of this node. Its fields are: method, url, body, headers, token, retries'),
+            '"method" must be one of: GET, POST',
         ]);
-        expect(applyConfig(fields, {}, { groupName: 'x' }).problems[0]).toContain('lo rellena Flux');
+        expect(applyConfig(fields, {}, { groupName: 'x' }).problems[0]).toContain('is set by Flux');
     });
 
     it('convierte lo que se puede y acepta expresiones en cualquier campo', () => {
@@ -42,15 +42,15 @@ describe('la IA solo escribe lo que el nodo admite', () => {
             retries: 2,
         });
         expect(applyConfig(fields, {}, { retries: '{{vars.intentos}}' }).config.retries).toBe('{{vars.intentos}}');
-        expect(applyConfig(fields, {}, { retries: -1 }).problems).toEqual(['«retries» debe ser un número desde 0']);
+        expect(applyConfig(fields, {}, { retries: -1 }).problems).toEqual(['"retries" must be a number from 0']);
     });
 
     it('avisa de lo que falta, de lo que no se usa y de un secreto escrito a mano; null vuelve al valor inicial', () => {
         const { notes } = applyConfig(fields, {}, { body: '{}', token: 'abc' });
         expect(notes).toEqual([
-            'Falta «url» (URL): el nodo fallará sin él',
-            '«body» no se usa con esta configuración: revisa de qué campos depende',
-            expect.stringContaining('«token» es secreto'),
+            'Missing "url" (URL): the node will fail without it',
+            '"body" is not used with this config: check which fields it depends on',
+            expect.stringContaining('"token" is secret'),
         ]);
         expect(applyConfig(fields, { url: 'x', token: '{{vars.token}}' }, { token: '{{vars.otro}}' }).notes).toEqual([]);
         expect(applyConfig(fields, { url: 'x', method: 'POST' }, { method: null }).config).toEqual({ url: 'x' });
