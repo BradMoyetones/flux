@@ -66,4 +66,6 @@ export interface ModelOption {
     label: string;
     /** Cuántos tokens caben, si se sabe. */
     context?: number;
+    /** No cuesta nada usarlo (con el límite que ponga el proveedor). */
+    free?: boolean;
 }

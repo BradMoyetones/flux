@@ -261,6 +261,7 @@ function ModelRow({ ai }: { ai: AiConfig }) {
     const keys = useKeysStore((s) => s.keys);
     const ready = isReady(ai.provider, keys);
     const model = chosenModel(ai);
+    const { hint } = providerInfo(ai.provider);
     const [connection, setConnection] = useState<Connection>({ state: 'idle' });
 
     useEffect(() => setConnection({ state: 'idle' }), [ai.provider, ai.localUrl, model, ready]);
@@ -297,6 +298,7 @@ function ModelRow({ ai }: { ai: AiConfig }) {
                 </Button>
             </div>
             {!ready && <p className="text-[11px] text-muted-foreground">Guarda la key para elegir el modelo.</p>}
+            {ready && hint && <p className="text-[11px] text-pretty text-muted-foreground">{hint}</p>}
             {connection.state === 'ok' && (
                 <p className="flex items-center gap-1.5 text-xs text-success">
                     <Check className="size-3.5" />

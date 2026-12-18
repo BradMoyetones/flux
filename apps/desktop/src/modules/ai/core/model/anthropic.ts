@@ -6,6 +6,7 @@ import type {
     BetaMessageParam,
 } from '@anthropic-ai/sdk/resources/beta/messages';
 import { api } from '@flux/api';
+import { providerError } from './errors';
 import type { ModelOption, ModelSession, Reply, ReplyHandlers, SessionInput, SessionOptions } from './types';
 
 /** Los que aceptan otro modelo de reserva cuando el suyo se niega a seguir. */
@@ -64,7 +65,7 @@ export function anthropicSession({ model, system, tools }: SessionOptions): Mode
                     messages.push({ role: 'assistant', content: message.content });
                     return toReply(message);
                 } catch (error) {
-                    if (signal.aborted || error instanceof Anthropic.APIError || attempt >= RETRIES) throw error;
+                    if (signal.aborted || error instanceof Anthropic.APIError || attempt >= RETRIES) throw friendly(error);
                     handlers.restart();
                 }
             }
@@ -109,6 +110,17 @@ function toReply(message: BetaMessage): Reply {
 
 /** El modelo, si la key funciona. Sirve para probar la conexión. */
 export async function anthropicModel(id: string): Promise<ModelOption> {
-    const info = await client().models.retrieve(id);
+    const info = await client()
+        .models.retrieve(id)
+        .catch((error) => {
+            throw friendly(error);
+        });
     return { id: info.id, label: info.display_name, context: info.max_input_tokens ?? undefined };
+}
+
+/** Los fallos de la API, con el mismo texto que los del resto de proveedores. */
+function friendly(error: unknown): unknown {
+    return error instanceof Anthropic.APIError && error.status
+        ? providerError(error.status, JSON.stringify(error.error ?? ''))
+        : error;
 }
