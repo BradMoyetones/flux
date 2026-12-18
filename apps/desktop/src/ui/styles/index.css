@@ -71,7 +71,7 @@
     }
 }
 .ai-in {
-    animation: ai-in 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+    animation: ai-in 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
 }
 @keyframes ai-fade {
     from {
@@ -79,7 +79,7 @@
     }
 }
 .ai-fade {
-    animation: ai-fade 0.35s ease-out both;
+    animation: ai-fade 0.35s ease-out backwards;
 }
 @keyframes ai-glow {
     0%,

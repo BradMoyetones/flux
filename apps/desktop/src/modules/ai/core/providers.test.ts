@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { modelSections, providerInfo } from './providers';
+import { modelSections, providerInfo, visibleSections } from './providers';
 
 const ids = (sections: ReturnType<typeof modelSections>) => sections.map((s) => [s.title, s.models.map((m) => m.id)]);
 
@@ -25,5 +25,31 @@ describe('modelSections', () => {
     it('sin recomendados, una sola lista', () => {
         const models = providerInfo('anthropic').models;
         expect(modelSections('anthropic', models)).toEqual([{ models }]);
+    });
+});
+
+describe('visibleSections', () => {
+    const sections = [
+        { title: 'Recomendados', models: [{ id: 'a/uno', label: 'Uno' }] },
+        {
+            title: 'Todos los modelos',
+            models: [
+                { id: 'b/dos', label: 'Dos' },
+                { id: 'b/tres', label: 'Tres' },
+            ],
+        },
+    ];
+
+    it('pinta como mucho el límite, empezando por los recomendados, y cuenta los que faltan', () => {
+        const { sections: shown, hidden } = visibleSections(sections, '', 2);
+        expect(ids(shown)).toEqual([
+            ['Recomendados', ['a/uno']],
+            ['Todos los modelos', ['b/dos']],
+        ]);
+        expect(hidden).toBe(1);
+    });
+
+    it('busca por nombre o id, con todas las palabras', () => {
+        expect(ids(visibleSections(sections, 'b/ TRES').sections)).toEqual([['Todos los modelos', ['b/tres']]]);
     });
 });

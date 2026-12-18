@@ -115,3 +115,29 @@ export function modelSections(provider: AiProvider, models: ModelOption[]): Mode
         { title: 'Todos los modelos', models: rest.filter((m) => !m.free) },
     ].filter((section) => section.models.length);
 }
+
+/**
+ * Lo que se pinta de la lista: lo que coincide con la búsqueda y, como mucho, `limit` modelos.
+ * OpenRouter tiene cientos; pintarlos todos de golpe hace pesado abrir el selector.
+ */
+export function visibleSections(
+    sections: ModelSection[],
+    query: string,
+    limit = 60
+): { sections: ModelSection[]; hidden: number } {
+    const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+    const matches = (model: ModelOption) =>
+        terms.every((term) => `${model.label} ${model.id}`.toLowerCase().includes(term));
+    let left = limit;
+    let hidden = 0;
+    const shown = sections
+        .map((section) => {
+            const found = section.models.filter(matches);
+            const kept = found.slice(0, Math.max(left, 0));
+            left -= kept.length;
+            hidden += found.length - kept.length;
+            return { ...section, models: kept };
+        })
+        .filter((section) => section.models.length);
+    return { sections: shown, hidden };
+}

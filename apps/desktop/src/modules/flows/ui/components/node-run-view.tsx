@@ -7,6 +7,7 @@ import { Button } from '@flux/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@flux/ui/tabs';
 import { Toggle } from '@flux/ui/toggle';
 import { CodeView } from '@/components/code-view';
+import { ScrollRow } from '@/components/scroll-row';
 import { Tip } from '@/components/tip';
 import { errorMessage } from '@/shared/utils/error-message';
 import { duration } from '@/shared/utils/time';
@@ -23,7 +24,11 @@ const pairs = (value: unknown): [string, string][] =>
 function viewsOf(input: unknown, output: unknown, response: Response | null): View[] {
     const views: View[] = [];
     if (response) {
-        views.push({ id: 'body', label: 'Respuesta', ...asText(response.body ?? '', response.headers['content-type'], response.url) });
+        views.push({
+            id: 'body',
+            label: 'Respuesta',
+            ...asText(response.body ?? '', response.headers['content-type'], response.url),
+        });
         views.push({ id: 'headers', label: 'Cabeceras', pairs: pairs(response.headers) });
         const cookies = pairs(response.cookies);
         if (cookies.length) views.push({ id: 'cookies', label: 'Cookies', pairs: cookies });
@@ -66,15 +71,20 @@ export function NodeRunView({
     if (!view && !error) return null;
 
     const copy = () =>
-        navigator.clipboard.writeText(code ? shown : view && 'pairs' in view ? view.pairs.map((p) => p.join(': ')).join('\n') : '').then(
-            () => toast.success('Copiado'),
-            () => toast.error('No se pudo copiar')
-        );
+        navigator.clipboard
+            .writeText(code ? shown : view && 'pairs' in view ? view.pairs.map((p) => p.join(': ')).join('\n') : '')
+            .then(
+                () => toast.success('Copiado'),
+                () => toast.error('No se pudo copiar')
+            );
 
     return (
         <div className="@container flex h-full min-h-0 flex-col">
             {error && (
-                <div role="alert" className="m-2 rounded-md bg-destructive/10 p-2 text-xs wrap-break-word text-destructive">
+                <div
+                    role="alert"
+                    className="m-2 rounded-md bg-destructive/10 p-2 text-xs wrap-break-word text-destructive"
+                >
                     {error}
                     {onExplain && (
                         <Button size="xs" variant="outline" className="mt-2 flex" onClick={onExplain}>
@@ -86,54 +96,80 @@ export function NodeRunView({
             )}
             {view && (
                 <Tabs value={view.id} onValueChange={setPicked} className="min-h-0 flex-1 gap-0">
-                    <div className="flex h-8 shrink-0 items-center gap-1 border-b pr-1 pl-2">
-                        <TabsList variant="line" className={LINE_TABS}>
-                            {views.map((v) => (
-                                <TabsTrigger key={v.id} value={v.id} className={LINE_TAB}>
-                                    {v.label}
-                                </TabsTrigger>
-                            ))}
-                        </TabsList>
-                        <div className="flex-1" />
-                        {response && <Summary response={response} lang={view.id === 'body' ? code?.lang : undefined} text={view.id === 'body' ? code?.text : undefined} />}
-                        {isPage && (
-                            <Tabs value={page ? 'page' : 'code'} onValueChange={(mode) => setAsPage(mode === 'page')}>
-                                <TabsList className="h-6">
-                                    <TabsTrigger value="code" className="px-2 text-xs">
-                                        Código
+                    <div className="flex h-8 shrink-0 border-b">
+                        <ScrollRow className="gap-1 pr-1 pl-2">
+                            <TabsList variant="line" className={LINE_TABS}>
+                                {views.map((v) => (
+                                    <TabsTrigger key={v.id} value={v.id} className={LINE_TAB}>
+                                        {v.label}
                                     </TabsTrigger>
-                                    <TabsTrigger value="page" className="px-2 text-xs">
-                                        Página
-                                    </TabsTrigger>
-                                </TabsList>
-                            </Tabs>
-                        )}
-                        {!page && code && canFormat(code.lang) && (
-                            <Tip text={formatted ? 'Ver tal cual llegó' : 'Sangrar'}>
-                                <Toggle size="xs" pressed={formatted} onPressedChange={setFormatted} aria-label="Sangrar">
-                                    <Braces />
-                                </Toggle>
-                            </Tip>
-                        )}
-                        {!page && code && (
-                            <Tip text="Ajustar las líneas largas">
-                                <Toggle size="xs" pressed={wrap} onPressedChange={setWrap} aria-label="Ajustar las líneas">
-                                    <WrapText />
-                                </Toggle>
-                            </Tip>
-                        )}
-                        <Tip text="Copiar">
-                            <Button variant="ghost" size="icon-xs" aria-label="Copiar" onClick={copy}>
-                                <Copy />
-                            </Button>
-                        </Tip>
-                        {onExpand && (
-                            <Tip text="Ver en grande">
-                                <Button variant="ghost" size="icon-xs" aria-label="Ver en grande" onClick={onExpand}>
-                                    <Maximize2 />
+                                ))}
+                            </TabsList>
+                            <div className="flex-1" />
+                            {response && (
+                                <Summary
+                                    response={response}
+                                    lang={view.id === 'body' ? code?.lang : undefined}
+                                    text={view.id === 'body' ? code?.text : undefined}
+                                />
+                            )}
+                            {isPage && (
+                                <Tabs
+                                    value={page ? 'page' : 'code'}
+                                    onValueChange={(mode) => setAsPage(mode === 'page')}
+                                >
+                                    <TabsList className="h-6">
+                                        <TabsTrigger value="code" className="px-2 text-xs">
+                                            Código
+                                        </TabsTrigger>
+                                        <TabsTrigger value="page" className="px-2 text-xs">
+                                            Página
+                                        </TabsTrigger>
+                                    </TabsList>
+                                </Tabs>
+                            )}
+                            {!page && code && canFormat(code.lang) && (
+                                <Tip text={formatted ? 'Ver tal cual llegó' : 'Sangrar'}>
+                                    <Toggle
+                                        size="xs"
+                                        pressed={formatted}
+                                        onPressedChange={setFormatted}
+                                        aria-label="Sangrar"
+                                    >
+                                        <Braces />
+                                    </Toggle>
+                                </Tip>
+                            )}
+                            {!page && code && (
+                                <Tip text="Ajustar las líneas largas">
+                                    <Toggle
+                                        size="xs"
+                                        pressed={wrap}
+                                        onPressedChange={setWrap}
+                                        aria-label="Ajustar las líneas"
+                                    >
+                                        <WrapText />
+                                    </Toggle>
+                                </Tip>
+                            )}
+                            <Tip text="Copiar">
+                                <Button variant="ghost" size="icon-xs" aria-label="Copiar" onClick={copy}>
+                                    <Copy />
                                 </Button>
                             </Tip>
-                        )}
+                            {onExpand && (
+                                <Tip text="Ver en grande">
+                                    <Button
+                                        variant="ghost"
+                                        size="icon-xs"
+                                        aria-label="Ver en grande"
+                                        onClick={onExpand}
+                                    >
+                                        <Maximize2 />
+                                    </Button>
+                                </Tip>
+                            )}
+                        </ScrollRow>
                     </div>
                     {views.map((v) => (
                         <TabsContent key={v.id} value={v.id} className="min-h-0">
@@ -152,7 +188,7 @@ export function NodeRunView({
     );
 }
 
-/** Estado, tiempo, tipo y tamaño. Se esconde si el panel es estrecho. */
+/** Estado, tiempo, tipo y tamaño. Si el panel es estrecho, la fila se desplaza para verlo. */
 function Summary({ response, lang, text }: { response: Response; lang?: string; text?: string }) {
     const status = response.statusCode;
     const parts = [
@@ -162,9 +198,11 @@ function Summary({ response, lang, text }: { response: Response; lang?: string; 
     ].filter(Boolean);
     return (
         <Tip text={response.url ?? ''}>
-            <span className="mr-1 hidden min-w-0 items-center gap-1.5 truncate text-xs text-muted-foreground tabular-nums @lg:flex">
+            <span className="mr-1 flex items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
                 {status !== undefined && (
-                    <span className={cn('font-medium', status < 400 ? 'text-success' : 'text-destructive')}>{status}</span>
+                    <span className={cn('font-medium', status < 400 ? 'text-success' : 'text-destructive')}>
+                        {status}
+                    </span>
                 )}
                 {parts.join(' · ')}
             </span>
@@ -187,7 +225,13 @@ function Page({ html, url }: { html: string; url?: string }) {
     }, [html, url]);
     // Las páginas cuentan con un fondo blanco, aunque la app esté en oscuro.
     return src ? (
-        <iframe title="La página que devolvió" src={src} sandbox="" referrerPolicy="no-referrer" className="size-full bg-white" />
+        <iframe
+            title="La página que devolvió"
+            src={src}
+            sandbox=""
+            referrerPolicy="no-referrer"
+            className="size-full bg-white"
+        />
     ) : null;
 }
 
