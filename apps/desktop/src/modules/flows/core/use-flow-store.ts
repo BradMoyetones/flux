@@ -118,6 +118,8 @@ export interface FlowState {
   saveWorkflow: (currentPath?: string) => Promise<string | undefined>;
   undo: () => void;
   redo: () => void;
+  /** Junta en un solo paso de deshacer todos los cambios hasta que se llame a lo que devuelve. */
+  beginStep: () => () => void;
   /** Vuelve a lo guardado en disco. Se puede deshacer. */
   revert: () => void;
 }
@@ -284,20 +286,23 @@ const HISTORY_LIMIT = 100;
 function createFlowStore(enableDrafts: boolean): { store: FlowStoreApi; dispose: () => void } {
   // La huella del último paso; durante una ráfaga, la de antes de empezarla.
   let recorded = '';
-  let burst: ReturnType<typeof setTimeout> | undefined;
+  let inBurst = false;
+  let pause: ReturnType<typeof setTimeout> | undefined;
+  // Pasos abiertos con `beginStep`: mientras haya alguno, la ráfaga no se cierra por pausa.
+  let held = 0;
   // Cada nodo tal como se vio por última vez: un nodo borrado vuelve con su último resultado.
   const seen = new Map<string, AppNode>();
 
   const closeBurst = () => {
-    if (burst === undefined) return;
-    clearTimeout(burst);
-    burst = undefined;
+    clearTimeout(pause);
+    if (!inBurst) return;
+    inBurst = false;
     recorded = snapshotOf(store.getState());
   };
 
   const resetHistory = (snapshot: string) => {
-    clearTimeout(burst);
-    burst = undefined;
+    clearTimeout(pause);
+    inBurst = false;
     recorded = snapshot;
     store.setState({ past: [], future: [] });
   };
@@ -349,6 +354,18 @@ function createFlowStore(enableDrafts: boolean): { store: FlowStoreApi; dispose:
       if (!future.length) return;
       set({ past: [...past, recorded], future: future.slice(0, -1) });
       restore(future[future.length - 1]);
+    },
+
+    beginStep: () => {
+      closeBurst();
+      held++;
+      let open = true;
+      return () => {
+        if (!open) return;
+        open = false;
+        held--;
+        if (!held) closeBurst();
+      };
     },
 
     revert: () => {
@@ -642,10 +659,11 @@ function createFlowStore(enableDrafts: boolean): { store: FlowStoreApi; dispose:
   const unsubscribeHistory = store.subscribe((state) => {
     for (const node of state.nodes) seen.set(node.id, node);
     if (!state.loaded || snapshotOf(state) === recorded) return;
-    const starting = burst === undefined;
-    clearTimeout(burst);
+    const starting = !inBurst;
     // Antes del setState, que vuelve a llamar a este listener: así ya ve la ráfaga abierta.
-    burst = setTimeout(closeBurst, HISTORY_PAUSE_MS);
+    inBurst = true;
+    clearTimeout(pause);
+    if (!held) pause = setTimeout(closeBurst, HISTORY_PAUSE_MS);
     // Al empezar la ráfaga, lo de antes pasa a ser un paso; lo que se había deshecho ya no se puede rehacer.
     if (starting) store.setState({ past: [...state.past, recorded].slice(-HISTORY_LIMIT), future: [] });
   });
@@ -654,7 +672,7 @@ function createFlowStore(enableDrafts: boolean): { store: FlowStoreApi; dispose:
     store,
     dispose: () => {
       clearTimeout(timer);
-      clearTimeout(burst);
+      clearTimeout(pause);
       unsubscribe();
       unsubscribeHistory();
       // Cerrar el tab = descartar los cambios sin guardar.
