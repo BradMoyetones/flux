@@ -28,13 +28,17 @@ export interface PermissionRequest {
     approval: Approval;
 }
 
-export interface AgentOptions {
-    session: ModelSession;
+/** Lo que necesita una vuelta, venga de donde venga el modelo. */
+export interface TurnOptions {
     tools: FlowTool[];
     ctx: ToolContext;
     approve: (request: PermissionRequest) => Promise<boolean>;
     emit: (event: AgentEvent) => void;
     signal: AbortSignal;
+}
+
+export interface AgentOptions extends TurnOptions {
+    session: ModelSession;
 }
 
 /** Respuestas seguidas con herramientas antes de parar: evita un bucle sin fin. */
@@ -57,14 +61,19 @@ export async function runTurn(text: string, options: AgentOptions): Promise<void
 
         if (reply.stop !== 'tools') {
             // Una llamada cortada no se ejecuta, pero necesita respuesta para seguir hablando.
-            if (reply.toolCalls.length) session.push({ results: reply.toolCalls.map((c) => outcome(c, 'Not run: the response was cut off', true)) });
+            if (reply.toolCalls.length)
+                session.push({
+                    results: reply.toolCalls.map((c) => outcome(c, 'Not run: the response was cut off', true)),
+                });
             if (reply.stop !== 'end') emit({ type: 'stopped', reason: reply.stop });
             return;
         }
 
         const results: ToolOutcome[] = [];
         for (const call of reply.toolCalls) {
-            results.push(signal.aborted ? outcome(call, 'Cancelled by the person', true) : await runCall(call, options));
+            results.push(
+                signal.aborted ? outcome(call, 'Cancelled by the person', true) : await runCall(call, options)
+            );
         }
         session.push({ results });
         signal.throwIfAborted();
@@ -72,7 +81,8 @@ export async function runTurn(text: string, options: AgentOptions): Promise<void
     emit({ type: 'stopped', reason: 'limit' });
 }
 
-async function runCall(call: ToolCall, { tools, ctx, approve, emit }: AgentOptions): Promise<ToolOutcome> {
+/** Valida, pide permiso y ejecuta una llamada, contándolo con `emit`. También la usa Claude Code. */
+export async function runCall(call: ToolCall, { tools, ctx, approve, emit }: TurnOptions): Promise<ToolOutcome> {
     const fail = (content: string, denied?: boolean) => {
         emit({ type: 'tool-done', id: call.id, ok: false, content, ...(denied && { denied }) });
         return outcome(call, content, true);
@@ -83,7 +93,9 @@ async function runCall(call: ToolCall, { tools, ctx, approve, emit }: AgentOptio
         emit({ type: 'tool-call', id: call.id, name: call.name, title: call.name, input: call.input });
         if (!tool) return fail(`There is no tool "${call.name}". Use only the tools you have.`);
         // Puede venir roto o cortado: se le devuelve tal cual para que lo rehaga.
-        return fail(JSON.stringify({ INVALID_JSON: JSON.stringify(call.input), problems: z.prettifyError(parsed!.error!) }));
+        return fail(
+            JSON.stringify({ INVALID_JSON: JSON.stringify(call.input), problems: z.prettifyError(parsed!.error!) })
+        );
     }
 
     emit({ type: 'tool-call', id: call.id, name: call.name, title: tool.title(parsed.data), input: parsed.data });

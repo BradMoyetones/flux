@@ -198,7 +198,17 @@ export interface GlobalVariable {
   secret: boolean;
 }
 
-export type AiProvider = 'anthropic' | 'openrouter' | 'gemini' | 'local';
+export type AiProvider = 'anthropic' | 'openrouter' | 'gemini' | 'local' | 'claudeCode';
+
+/** El `claude` instalado en el equipo. */
+export interface ClaudeCodeStatus {
+  installed: boolean;
+  version: string | null;
+  loggedIn: boolean;
+  /** `claude.ai` cuando usa la suscripción; otra cosa si usa una key de la API. */
+  authMethod: string | null;
+  subscription: string | null;
+}
 
 /** El asistente de IA. Las keys no están aquí: van en el llavero (`api.ai`). */
 export interface AiConfig {

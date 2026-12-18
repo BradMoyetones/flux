@@ -1,22 +1,35 @@
 import { create } from 'zustand';
-import { api, type AiProvider } from '@flux/api';
+import { api, type AiProvider, type ClaudeCodeStatus } from '@flux/api';
 
-/** Qué proveedores tienen key. La key está en el llavero y nunca llega aquí. */
+/** Qué proveedores tienen key, y si Claude Code está listo. La key está en el llavero y nunca llega aquí. */
 interface KeysState {
     keys: AiProvider[];
     loaded: boolean;
+    /** `undefined` mientras se comprueba. */
+    claudeCode?: ClaudeCodeStatus;
     load: () => Promise<void>;
     save: (provider: AiProvider, key: string) => Promise<void>;
     remove: (provider: AiProvider) => Promise<void>;
+    /** Vuelve a mirar si Claude Code está instalado y con sesión (tarda un segundo: lanza `claude`). */
+    checkClaudeCode: () => Promise<ClaudeCodeStatus>;
 }
 
-export const useKeysStore = create<KeysState>((set) => ({
+export const useKeysStore = create<KeysState>((set, get) => ({
     keys: [],
     loaded: false,
-    load: async () => set({ keys: await api.ai.keys(), loaded: true }),
+    load: async () => {
+        set({ keys: await api.ai.keys(), loaded: true });
+        get().checkClaudeCode().catch(console.error);
+    },
     save: async (provider, key) => set({ keys: await api.ai.saveKey(provider, key) }),
     remove: async (provider) => set({ keys: await api.ai.deleteKey(provider) }),
+    checkClaudeCode: async () => {
+        const claudeCode = await api.ai.claudeCode.status();
+        set({ claudeCode });
+        return claudeCode;
+    },
 }));
 
-/** Puede hablar con este proveedor: tiene key o no la necesita. */
-export const isReady = (provider: AiProvider, keys: AiProvider[]) => provider === 'local' || keys.includes(provider);
+/** Puede hablar con este proveedor: tiene key, no la necesita o (Claude Code) tiene la sesión iniciada. */
+export const isReady = (provider: AiProvider, { keys, claudeCode }: Pick<KeysState, 'keys' | 'claudeCode'>) =>
+    provider === 'local' || (provider === 'claudeCode' ? !!claudeCode?.loggedIn : keys.includes(provider));

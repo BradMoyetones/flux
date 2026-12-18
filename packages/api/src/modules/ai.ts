@@ -1,5 +1,5 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
-import type { AiProvider } from '../types';
+import type { AiProvider, ClaudeCodeStatus } from '../types';
 
 type BodyEvent = { type: 'chunk'; text: string } | { type: 'end' } | { type: 'error'; message: string };
 
@@ -8,11 +8,39 @@ interface Head {
   headers: [string, string][];
 }
 
+/** Una línea de `claude -p --output-format stream-json`, o una herramienta de Flux que pide. */
+export type ClaudeCodeEvent =
+  | { type: 'line'; text: string }
+  | { type: 'toolCall'; callId: string; name: string; input: unknown };
+
+export interface ClaudeCodeRun {
+  id: string;
+  prompt: string;
+  system: string;
+  model?: string;
+  /** La sesión de Claude Code a continuar. */
+  resume?: string;
+  tools: { name: string; description: string; inputSchema: Record<string, unknown> }[];
+}
+
 export const ai = {
   /** Los proveedores con key guardada. La key nunca llega a la interfaz. */
   keys: () => invoke<AiProvider[]>('cmd_ai_keys'),
   saveKey: (provider: AiProvider, key: string) => invoke<AiProvider[]>('cmd_ai_save_key', { provider, key }),
   deleteKey: (provider: AiProvider) => invoke<AiProvider[]>('cmd_ai_delete_key', { provider }),
+  /** Claude Code con la sesión de la persona: no pasa por el proxy ni usa keys de Flux. */
+  claudeCode: {
+    status: () => invoke<ClaudeCodeStatus>('cmd_claude_code_status'),
+    /** Termina cuando Claude Code acaba de responder; lo que va diciendo llega a `onEvent`. */
+    run: (request: ClaudeCodeRun, onEvent: (event: ClaudeCodeEvent) => void) => {
+      const events = new Channel<ClaudeCodeEvent>();
+      events.onmessage = onEvent;
+      return invoke<{ code: number | null; stderr: string }>('cmd_claude_code_run', { request, events });
+    },
+    toolResult: (runId: string, callId: string, content: string, isError: boolean) =>
+      invoke<void>('cmd_claude_code_tool_result', { runId, callId, content, isError }),
+    stop: (runId: string) => invoke<void>('cmd_claude_code_stop', { runId }),
+  },
   /** Un `fetch` para los SDK de IA: la llamada sale desde Rust, que le pone la key del proveedor. */
   fetchFor:
     (provider: AiProvider): typeof fetch =>

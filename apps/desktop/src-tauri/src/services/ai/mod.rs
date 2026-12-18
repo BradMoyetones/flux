@@ -1,6 +1,7 @@
 //! El asistente de IA visto desde Rust: guarda las keys y hace las llamadas al proveedor. La
 //! conversación y las herramientas viven en la interfaz, junto al flujo que se edita.
 
+pub mod claude_code;
 pub mod provider;
 pub mod proxy;
 

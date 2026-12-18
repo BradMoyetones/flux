@@ -1,4 +1,4 @@
-import type { AiConfig } from '@flux/api';
+import { api, type AiConfig } from '@flux/api';
 import { providerInfo } from '../providers';
 import { anthropicModel, anthropicSession } from './anthropic';
 import { openAiModels, openAiSession, type Endpoint } from './openai';
@@ -30,7 +30,10 @@ export async function listModels(config: AiConfig): Promise<ModelOption[]> {
 /** Comprueba que la key y el modelo responden. Devuelve cuánto tardó, en ms. */
 export async function checkConnection(config: AiConfig, model: string): Promise<number> {
     const started = performance.now();
-    if (config.provider === 'anthropic') await anthropicModel(model);
+    // Con Claude Code basta con que tenga la sesión iniciada: probar el modelo gastaría del plan.
+    if (config.provider === 'claudeCode') {
+        if (!(await api.ai.claudeCode.status()).loggedIn) throw new Error('Claude Code no tiene la sesión iniciada.');
+    } else if (config.provider === 'anthropic') await anthropicModel(model);
     else await openAiModels(endpoint(config));
     return Math.round(performance.now() - started);
 }

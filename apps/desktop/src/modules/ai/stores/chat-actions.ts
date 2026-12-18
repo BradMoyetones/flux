@@ -2,13 +2,21 @@ import { api, type AiConfig, type NodeSpec } from '@flux/api';
 import { snapshotOf, type AppNode, type FlowStoreApi } from '@/modules/flows/core/use-flow-store';
 import { useUserStore } from '@/shared/stores/user-store';
 import { errorMessage } from '@/shared/utils/error-message';
-import { runTurn, type AgentEvent, type PermissionRequest } from '../core/agent';
-import { createSession, type ModelSession } from '../core/model';
+import type { AgentEvent, PermissionRequest } from '../core/agent';
+import { createConversation, type Conversation } from '../core/conversation';
 import { systemPrompt } from '../core/prompt';
 import { chosenModel } from '../core/providers';
 import { FLOW_TOOLS, toolSpecs, type ToolContext } from '../core/tools';
 import { nodeView } from '../core/tools/shared';
-import { applyEvent, checkpointItem, endTurn, noticeItem, patchTool, userItem, type ChatItem } from '../core/transcript';
+import {
+    applyEvent,
+    checkpointItem,
+    endTurn,
+    noticeItem,
+    patchTool,
+    userItem,
+    type ChatItem,
+} from '../core/transcript';
 import { chatOf, EMPTY_CHAT, type Chat } from './chat-store';
 
 /** Lo que el chat necesita del editor de su pestaña. */
@@ -31,13 +39,19 @@ export async function send(tabId: string, env: ChatEnv): Promise<void> {
     if (running || !text || !model) return;
 
     const { flow, specs } = env;
-    const session = sessionFor(chat, config, model, specs);
+    const conversation = conversationFor(chat, config, model, specs);
     const nodes = mentions.flatMap((id) => flow.getState().nodes.find((n) => n.id === id) ?? []);
     chat.store.setState((s) => ({
         draft: '',
         mentions: [],
         running: true,
-        items: [...s.items, userItem(text, nodes.map((n) => n.data.name))],
+        items: [
+            ...s.items,
+            userItem(
+                text,
+                nodes.map((n) => n.data.name)
+            ),
+        ],
     }));
 
     clearMarks(flow);
@@ -47,8 +61,7 @@ export async function send(tabId: string, env: ChatEnv): Promise<void> {
     const before = snapshotOf(flow.getState());
     const changes = changeLog(flow, before);
     try {
-        await runTurn(withMentions(text, nodes, specs), {
-            session,
+        await conversation.turn(withMentions(text, nodes, specs), {
             tools: FLOW_TOOLS,
             ctx: { flow, specs, reveal: env.reveal, variables: api.config.listVariables },
             approve: (request) => approve(chat, request),
@@ -120,8 +133,8 @@ export function focusChat(tabId: string) {
 export function clear(tabId: string, flow: FlowStoreApi) {
     const chat = chatOf(tabId);
     if (chat.store.getState().running) return;
-    chat.runtime.session = undefined;
-    chat.runtime.sessionKey = undefined;
+    chat.runtime.conversation = undefined;
+    chat.runtime.conversationKey = undefined;
     chat.store.setState({ ...EMPTY_CHAT });
     clearMarks(flow);
 }
@@ -134,17 +147,21 @@ export function toggleCheckpoint(flow: FlowStoreApi, item: Extract<ChatItem, { k
 }
 
 /** La conversación del modelo. Cambiar de proveedor o de modelo empieza otra. */
-function sessionFor(chat: Chat, config: AiConfig, model: string, specs: NodeSpec[]): ModelSession {
+function conversationFor(chat: Chat, config: AiConfig, model: string, specs: NodeSpec[]): Conversation {
     const key = [config.provider, model, config.provider === 'local' ? config.localUrl : ''].join('|');
     const { runtime } = chat;
-    if (runtime.session && runtime.sessionKey === key) return runtime.session;
-    if (runtime.session) {
+    if (runtime.conversation && runtime.conversationKey === key) return runtime.conversation;
+    if (runtime.conversation) {
         const notice = noticeItem('info', 'Cambiaste de modelo: el nuevo no ve lo que se habló antes.');
         chat.store.setState((s) => ({ items: [...s.items, notice] }));
     }
-    runtime.session = createSession(config, { model, system: systemPrompt(specs), tools: toolSpecs(FLOW_TOOLS) });
-    runtime.sessionKey = key;
-    return runtime.session;
+    runtime.conversation = createConversation(config, {
+        model,
+        system: systemPrompt(specs),
+        tools: toolSpecs(FLOW_TOOLS),
+    });
+    runtime.conversationKey = key;
+    return runtime.conversation;
 }
 
 function approve(chat: Chat, { id, approval }: PermissionRequest): Promise<boolean> {
@@ -158,7 +175,9 @@ function approve(chat: Chat, { id, approval }: PermissionRequest): Promise<boole
             approval,
             resolve: (allowed) => {
                 chat.runtime.pending = undefined;
-                chat.store.setState((s) => ({ items: patchTool(s.items, id, { state: 'running', approval: undefined }) }));
+                chat.store.setState((s) => ({
+                    items: patchTool(s.items, id, { state: 'running', approval: undefined }),
+                }));
                 resolve(allowed);
             },
         };
@@ -190,7 +209,12 @@ function changeLog(flow: FlowStoreApi, before: string) {
 /** El estado de los nodos mencionados va con el mensaje, para que no tenga que buscarlos. */
 function withMentions(text: string, nodes: AppNode[], specs: NodeSpec[]): string {
     if (!nodes.length) return text;
-    const views = nodes.map((node) => nodeView(node, specs.find((s) => s.type === node.type)));
+    const views = nodes.map((node) =>
+        nodeView(
+            node,
+            specs.find((s) => s.type === node.type)
+        )
+    );
     return `${text}\n\n<mentioned_nodes>\n${JSON.stringify(views, null, 2)}\n</mentioned_nodes>`;
 }
 

@@ -32,7 +32,7 @@ export function ChatPanel() {
     const specs = useNodeSpecs();
     const { openNode, toggleChat } = useEditor();
     const config = useUserStore((s) => s.ai);
-    const keys = useKeysStore((s) => s.keys);
+    const ready = useKeysStore((s) => isReady(config.provider, s));
     const keysLoaded = useKeysStore((s) => s.loaded);
     const items = useChat((s) => s.items);
     const running = useChat((s) => s.running);
@@ -48,7 +48,6 @@ export function ChatPanel() {
         if (el) el.scrollTo({ top: el.scrollHeight });
     }, [items]);
 
-    const ready = isReady(config.provider, keys);
     const onSend = () => send(tabId, { flow, specs, reveal: openNode });
 
     return (

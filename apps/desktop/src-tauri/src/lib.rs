@@ -8,6 +8,9 @@ mod storage;
 mod services;
 mod state;
 
+/// Ver `main.rs`: con este argumento la app no abre ventanas, hace de puente para Claude Code.
+pub use services::ai::claude_code::bridge::{run as claude_code_bridge, FLAG as CLAUDE_CODE_BRIDGE};
+
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -167,6 +170,7 @@ pub fn run() {
                 config: Arc::new(storage::config::ConfigService::new(config)),
                 secrets: storage::secrets::Secrets::in_keychain(&app.config().identifier, "variables"),
                 ai: crate::services::ai::Ai::new(storage::secrets::Secrets::in_keychain(&app.config().identifier, "ai")),
+                claude_code: crate::services::ai::claude_code::ClaudeCode::new(app.path().app_data_dir()?.join("claude-code")),
                 db,
                 scheduler: Arc::new(scheduler),
                 registry: Arc::new(crate::plugins::build_registry(app.handle(), &wa_manager)),

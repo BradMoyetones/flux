@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Check, ExternalLink, Eye, EyeOff, KeyRound, Server } from 'lucide-react';
+import { Check, ExternalLink, Eye, EyeOff, KeyRound, RefreshCw, Server, TriangleAlert } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from 'cn';
 import type { AiConfig, AiProvider } from '@flux/api';
@@ -36,7 +36,13 @@ export function AiSection() {
             >
                 <ProviderChoice value={ai.provider} onChange={(provider) => update({ provider })} />
                 <div className="mt-3 grid gap-3 border-t pt-3">
-                    {ai.provider === 'local' ? <LocalServer ai={ai} /> : <KeyField provider={ai.provider} />}
+                    {ai.provider === 'local' ? (
+                        <LocalServer ai={ai} />
+                    ) : ai.provider === 'claudeCode' ? (
+                        <ClaudeCodeField />
+                    ) : (
+                        <KeyField provider={ai.provider} />
+                    )}
                     <ModelRow ai={ai} />
                 </div>
             </SectionCard>
@@ -65,7 +71,7 @@ export function AiSection() {
 }
 
 function ProviderChoice({ value, onChange }: { value: AiProvider; onChange: (provider: AiProvider) => void }) {
-    const keys = useKeysStore((s) => s.keys);
+    const keys = useKeysStore();
     return (
         <div role="radiogroup" aria-label="Proveedor" className="grid grid-cols-2 gap-2">
             {PROVIDERS.map((p) => (
@@ -84,8 +90,8 @@ function ProviderChoice({ value, onChange }: { value: AiProvider; onChange: (pro
                         <ProviderLogo provider={p.id} className="size-5" />
                         <span className="font-medium">{p.label}</span>
                         {p.recommended && <Badge className="ml-auto h-5 px-1.5 text-[11px]">Recomendado</Badge>}
-                        {!p.recommended && keys.includes(p.id) && (
-                            <Check className="ml-auto size-4 text-success" aria-label="Con key" />
+                        {!p.recommended && p.id !== 'local' && isReady(p.id, keys) && (
+                            <Check className="ml-auto size-4 text-success" aria-label="Listo" />
                         )}
                     </span>
                     <span className="text-xs text-muted-foreground">{p.description}</span>
@@ -212,6 +218,81 @@ function KeyField({ provider }: { provider: AiProvider }) {
     );
 }
 
+const CLAUDE_CODE_SETUP = 'https://code.claude.com/docs/en/setup';
+
+/** Claude Code no lleva key: se usa la sesión que tenga iniciada en este equipo. */
+function ClaudeCodeField() {
+    const status = useKeysStore((s) => s.claudeCode);
+    const check = useKeysStore((s) => s.checkClaudeCode);
+    const [busy, setBusy] = useState(false);
+
+    const recheck = async () => {
+        setBusy(true);
+        try {
+            if ((await check()).loggedIn) loadModels(useUserStore.getState().ai);
+        } catch (e) {
+            toast.error('No se pudo comprobar Claude Code', { description: errorMessage(e) });
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const version = status?.version ? `Claude Code ${status.version}` : 'Claude Code';
+    const plan = status?.subscription ? ` ${status.subscription[0].toUpperCase()}${status.subscription.slice(1)}` : '';
+    const message = !status ? (
+        'Comprobando Claude Code…'
+    ) : !status.installed ? (
+        <>
+            No encontramos Claude Code en este equipo.{' '}
+            <a
+                target="_blank"
+                rel="noopener noreferrer"
+                href={CLAUDE_CODE_SETUP}
+                className="text-primary hover:underline"
+            >
+                Cómo instalarlo
+            </a>
+        </>
+    ) : !status.loggedIn ? (
+        <>
+            {version} está instalado, pero sin sesión. En una terminal, ejecuta{' '}
+            <code className="font-mono">claude auth login</code> y vuelve a comprobar.
+        </>
+    ) : status.authMethod === 'claude.ai' ? (
+        `${version} · sesión iniciada con tu plan${plan}.`
+    ) : (
+        `${version} usa una key de la API, no tu suscripción: el uso se cobra a esa cuenta.`
+    );
+    const ok = status?.loggedIn && status.authMethod === 'claude.ai';
+
+    return (
+        <div className="grid gap-1.5">
+            <span className="text-xs font-medium">Sesión</span>
+            <div className="flex items-center gap-2">
+                <p
+                    className={cn(
+                        'flex flex-1 items-start gap-1.5 text-xs text-pretty',
+                        ok ? 'text-foreground' : 'text-muted-foreground'
+                    )}
+                >
+                    {!status ? (
+                        <Spinner className="mt-px size-3.5" />
+                    ) : ok ? (
+                        <Check className="mt-px size-3.5 shrink-0 text-success" />
+                    ) : (
+                        <TriangleAlert className="mt-px size-3.5 shrink-0 text-warning" />
+                    )}
+                    <span>{message}</span>
+                </p>
+                <Button variant="outline" size="xs" disabled={busy || !status} onClick={recheck}>
+                    {busy ? <Spinner /> : <RefreshCw />}
+                    Comprobar otra vez
+                </Button>
+            </div>
+        </div>
+    );
+}
+
 function LocalServer({ ai }: { ai: AiConfig }) {
     const update = useUserStore((s) => s.updateAiConfig);
     const [value, setValue] = useState(ai.localUrl);
@@ -248,18 +329,19 @@ function LocalServer({ ai }: { ai: AiConfig }) {
                 />
             </InputGroup>
             <p className="text-[11px] text-muted-foreground">
-                Ollama o LM Studio tienen que estar abiertos. Los modelos pequeños usan peor las herramientas del editor.
+                Ollama o LM Studio tienen que estar abiertos. Los modelos pequeños usan peor las herramientas del
+                editor.
             </p>
         </div>
     );
 }
 
-type Connection = { state: 'idle' } | { state: 'busy' } | { state: 'ok'; ms: number } | { state: 'error'; message: string };
+type Connection =
+    { state: 'idle' } | { state: 'busy' } | { state: 'ok'; ms: number } | { state: 'error'; message: string };
 
 function ModelRow({ ai }: { ai: AiConfig }) {
     const update = useUserStore((s) => s.updateAiConfig);
-    const keys = useKeysStore((s) => s.keys);
-    const ready = isReady(ai.provider, keys);
+    const ready = useKeysStore((s) => isReady(ai.provider, s));
     const model = chosenModel(ai);
     const { hint } = providerInfo(ai.provider);
     const [connection, setConnection] = useState<Connection>({ state: 'idle' });
@@ -297,12 +379,21 @@ function ModelRow({ ai }: { ai: AiConfig }) {
                     Probar conexión
                 </Button>
             </div>
-            {!ready && <p className="text-[11px] text-muted-foreground">Guarda la key para elegir el modelo.</p>}
+            {!ready && (
+                <p className="text-[11px] text-muted-foreground">
+                    {ai.provider === 'claudeCode'
+                        ? 'Inicia la sesión de Claude Code para elegir el modelo.'
+                        : 'Guarda la key para elegir el modelo.'}
+                </p>
+            )}
             {ready && hint && <p className="text-[11px] text-pretty text-muted-foreground">{hint}</p>}
             {connection.state === 'ok' && (
                 <p className="flex items-center gap-1.5 text-xs text-success">
                     <Check className="size-3.5" />
-                    Conectado · respondió en {(connection.ms / 1000).toLocaleString('es', { maximumFractionDigits: 1 })} s
+                    Conectado · respondió en {(connection.ms / 1000).toLocaleString('es', {
+                        maximumFractionDigits: 1,
+                    })}{' '}
+                    s
                 </p>
             )}
             {connection.state === 'error' && <p className="text-xs text-destructive">{connection.message}</p>}

@@ -1,4 +1,4 @@
-import { SiAnthropic, SiGooglegemini, SiLmstudio, SiOllama, SiOpenrouter } from 'react-icons/si';
+import { SiAnthropic, SiClaude, SiGooglegemini, SiLmstudio, SiOllama, SiOpenrouter } from 'react-icons/si';
 import type { IconType } from 'react-icons';
 import { cn } from 'cn';
 import type { AiProvider } from '@flux/api';
@@ -9,6 +9,7 @@ const LOGOS: Record<AiProvider, { Icon: IconType; color?: string }[]> = {
     openrouter: [{ Icon: SiOpenrouter }],
     gemini: [{ Icon: SiGooglegemini, color: '#8E75B2' }],
     local: [{ Icon: SiOllama }, { Icon: SiLmstudio }],
+    claudeCode: [{ Icon: SiClaude, color: '#D97757' }],
 };
 
 export function ProviderLogo({ provider, className }: { provider: AiProvider; className?: string }) {
