@@ -1,4 +1,4 @@
-import type { AiConfig, AiProvider } from '@flux/api';
+import type { AiConfig, AiEffort, AiProvider } from '@flux/api';
 import type { ModelOption } from './model/types';
 
 export interface ProviderInfo {
@@ -154,4 +154,43 @@ export function visibleSections(
         })
         .filter((section) => section.models.length);
     return { sections: shown, hidden };
+}
+
+export const EFFORT_LABELS: Record<AiEffort, string> = {
+    low: 'Bajo',
+    medium: 'Medio',
+    high: 'Alto',
+    xhigh: 'Muy alto',
+    max: 'Máximo',
+};
+
+/**
+ * Los niveles de esfuerzo que se pueden elegir con ese modelo; vacío si no se puede.
+ * Gemini admite distintos niveles según el modelo: solo se ofrecen los que tienen todos.
+ */
+export function effortLevels(provider: AiProvider, model?: ModelOption): AiEffort[] {
+    switch (provider) {
+        case 'anthropic':
+        case 'claudeCode':
+            return ['low', 'medium', 'high', 'xhigh', 'max'];
+        case 'openrouter':
+            return model?.reasoning ? ['low', 'medium', 'high'] : [];
+        case 'gemini':
+            return ['low', 'high'];
+        default:
+            return [];
+    }
+}
+
+/** El esfuerzo que se pide: el elegido, si ese modelo lo admite. */
+export function chosenEffort(config: AiConfig, model?: ModelOption): AiEffort | undefined {
+    const effort = config.effort?.[config.provider];
+    return effort && effortLevels(config.provider, model).includes(effort) ? effort : undefined;
+}
+
+/** Qué pasa sin elegir nada. */
+export function defaultEffortLabel(provider: AiProvider): string {
+    if (provider === 'anthropic') return 'Predeterminado (medio)';
+    if (provider === 'claudeCode') return 'El de Claude Code';
+    return 'El del modelo';
 }

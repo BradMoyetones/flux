@@ -200,6 +200,9 @@ export interface GlobalVariable {
 
 export type AiProvider = 'anthropic' | 'openrouter' | 'gemini' | 'local' | 'claudeCode';
 
+/** Cuánto piensa el modelo antes de responder. Menos: más rápido y más barato. */
+export type AiEffort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+
 /** El `claude` instalado en el equipo. */
 export interface ClaudeCodeStatus {
   installed: boolean;
@@ -221,6 +224,8 @@ export interface AiConfig {
   confirmRuns: boolean;
   /** Pedir permiso antes de cada cambio en el lienzo. */
   confirmEdits: boolean;
+  /** El esfuerzo elegido en cada proveedor que lo admite. Sin él, el de siempre del modelo. */
+  effort: Partial<Record<AiProvider, AiEffort>>;
 }
 
 export interface AppConfig {

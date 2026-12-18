@@ -5,7 +5,7 @@ import { errorMessage } from '@/shared/utils/error-message';
 import type { AgentEvent, PermissionRequest } from '../core/agent';
 import { createConversation, type Conversation } from '../core/conversation';
 import { systemPrompt } from '../core/prompt';
-import { chosenModel } from '../core/providers';
+import { chosenEffort, chosenModel } from '../core/providers';
 import { FLOW_TOOLS, toolSpecs, type ToolContext } from '../core/tools';
 import { nodeView } from '../core/tools/shared';
 import {
@@ -18,6 +18,7 @@ import {
     type ChatItem,
 } from '../core/transcript';
 import { chatOf, EMPTY_CHAT, type Chat } from './chat-store';
+import { modelsOf } from './models-store';
 
 /** Lo que el chat necesita del editor de su pestaña. */
 export interface ChatEnv {
@@ -159,6 +160,14 @@ function conversationFor(chat: Chat, config: AiConfig, model: string, specs: Nod
         model,
         system: systemPrompt(specs),
         tools: toolSpecs(FLOW_TOOLS),
+        // Se lee en cada petición: cambiarlo no empieza otra conversación.
+        effort: () => {
+            const ai = useUserStore.getState().ai;
+            return chosenEffort(
+                ai,
+                modelsOf(ai).find((m) => m.id === model)
+            );
+        },
     });
     runtime.conversationKey = key;
     return runtime.conversation;

@@ -1,3 +1,5 @@
+import type { AiEffort } from '@flux/api';
+
 /**
  * Lo que el asistente necesita de un modelo, sea del proveedor que sea. Cada proveedor guarda
  * la conversación en su propio formato (ver `anthropic.ts`, `openai.ts`).
@@ -59,6 +61,8 @@ export interface SessionOptions {
     model: string;
     system: string;
     tools: ToolSpec[];
+    /** Se lee en cada petición: cambiarlo no empieza otra conversación. `undefined`: el del modelo. */
+    effort?: () => AiEffort | undefined;
 }
 
 export interface ModelOption {
@@ -68,4 +72,6 @@ export interface ModelOption {
     context?: number;
     /** No cuesta nada usarlo (con el límite que ponga el proveedor). */
     free?: boolean;
+    /** Admite elegir cuánto piensa (OpenRouter lo dice de cada modelo). */
+    reasoning?: boolean;
 }

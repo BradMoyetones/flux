@@ -125,15 +125,15 @@ export function takeStarted(state: StreamState, name: string): string | undefine
 }
 
 /** Una conversación con Claude Code: recuerda su sesión para continuarla en el mensaje siguiente. */
-export function claudeCodeConversation({ model, system, tools }: SessionOptions) {
+export function claudeCodeConversation({ model, system, tools, effort }: SessionOptions) {
     let sessionId: string | undefined;
     return {
         async turn(text: string, options: TurnOptions): Promise<void> {
-            let state = await runOnce({ text, model, system, tools, resume: sessionId }, options);
+            let state = await runOnce({ text, model, system, tools, effort, resume: sessionId }, options);
             // Claude Code ya no la tiene (se borró o caducó): se empieza otra con este mensaje.
             if (state.missingSession && sessionId) {
                 sessionId = undefined;
-                state = await runOnce({ text, model, system, tools }, options);
+                state = await runOnce({ text, model, system, tools, effort }, options);
             }
             sessionId = state.sessionId ?? sessionId;
             if (state.error) throw new Error(state.error);
@@ -176,6 +176,7 @@ async function runOnce(
                 prompt: request.text,
                 system: request.system,
                 model: request.model,
+                effort: request.effort?.(),
                 resume: request.resume,
                 tools: request.tools,
             },

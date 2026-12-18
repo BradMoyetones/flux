@@ -1,4 +1,4 @@
-import { api, type AiProvider } from '@flux/api';
+import { api, type AiEffort, type AiProvider } from '@flux/api';
 import { providerError } from './errors';
 import type { ModelOption, ModelSession, Reply, ReplyHandlers, SessionInput, SessionOptions, ToolCall } from './types';
 
@@ -39,7 +39,7 @@ export interface Endpoint {
     base: string;
 }
 
-export function openAiSession(endpoint: Endpoint, { model, system, tools }: SessionOptions): ModelSession {
+export function openAiSession(endpoint: Endpoint, { model, system, tools, effort }: SessionOptions): ModelSession {
     const messages: Message[] = [{ role: 'system', content: system }];
     const functions = tools.map((t) => ({
         type: 'function',
@@ -67,6 +67,7 @@ export function openAiSession(endpoint: Endpoint, { model, system, tools }: Sess
                 tools: functions,
                 stream: true,
                 stream_options: { include_usage: true },
+                ...effortParam(endpoint.provider, effort?.()),
             });
 
             let text = '';
@@ -93,7 +94,11 @@ export function openAiSession(endpoint: Endpoint, { model, system, tools }: Sess
                     let call = calls[part.index];
                     if (!call) {
                         // Algunos proveedores (Gemini) no dan id a la llamada.
-                        call = { id: part.id || crypto.randomUUID(), type: 'function', function: { name: '', arguments: '' } };
+                        call = {
+                            id: part.id || crypto.randomUUID(),
+                            type: 'function',
+                            function: { name: '', arguments: '' },
+                        };
                         calls[part.index] = call;
                     }
                     call.function.name += part.function?.name ?? '';
@@ -104,9 +109,19 @@ export function openAiSession(endpoint: Endpoint, { model, system, tools }: Sess
 
             const wire = calls.filter(Boolean);
             messages.push({ role: 'assistant', content: text || null, ...(wire.length && { tool_calls: wire }) });
-            const toolCalls: ToolCall[] = wire.map((c) => ({ id: c.id, name: c.function.name, input: parse(c.function.arguments) }));
+            const toolCalls: ToolCall[] = wire.map((c) => ({
+                id: c.id,
+                name: c.function.name,
+                input: parse(c.function.arguments),
+            }));
             const stop =
-                finish === 'length' ? 'cut' : finish === 'content_filter' ? 'refused' : toolCalls.length ? 'tools' : 'end';
+                finish === 'length'
+                    ? 'cut'
+                    : finish === 'content_filter'
+                      ? 'refused'
+                      : toolCalls.length
+                        ? 'tools'
+                        : 'end';
             return { toolCalls, stop, usage };
         },
     };
@@ -121,9 +136,24 @@ export async function openAiModels(endpoint: Endpoint): Promise<ModelOption[]> {
         .map((m) => {
             const id = m.id.replace(/^models\//, '');
             const free = m.pricing && Number(m.pricing.prompt) === 0 && Number(m.pricing.completion) === 0;
-            return { id, label: m.name ?? id, context: m.context_length, ...(free && { free }) };
+            const reasoning = m.supported_parameters?.includes('reasoning');
+            return {
+                id,
+                label: m.name ?? id,
+                context: m.context_length,
+                ...(free && { free }),
+                ...(reasoning && { reasoning }),
+            };
         })
         .sort((a, b) => a.label.localeCompare(b.label));
+}
+
+/** Cada uno lo pide a su manera; Gemini lo traduce a su `thinking_level`. */
+function effortParam(provider: AiProvider, effort: AiEffort | undefined) {
+    if (!effort) return {};
+    if (provider === 'openrouter') return { reasoning: { effort } };
+    if (provider === 'gemini') return { reasoning_effort: effort };
+    return {};
 }
 
 /** Lo que cuenta cada proveedor de un modelo. Solo OpenRouter da precios y parámetros. */

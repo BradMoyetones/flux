@@ -8,6 +8,7 @@ use crate::engine::context::ExecutionContext;
 use crate::engine::registry::PluginRegistry;
 use crate::services::ai::provider::Provider;
 use crate::services::ai::claude_code::ClaudeCode;
+use crate::services::ai::Effort;
 use crate::services::ai::Ai;
 use crate::services::whatsapp_manager::WhatsAppManager;
 use crate::storage::config::ConfigService;
@@ -56,6 +57,8 @@ pub struct AiConfig {
     pub confirm_runs: bool,
     /// Pedir permiso antes de cada cambio en el lienzo. Sin él, se deshacen con ⌘Z.
     pub confirm_edits: bool,
+    /// El esfuerzo elegido en cada proveedor que lo admite. Sin él, el de siempre del modelo.
+    pub effort: BTreeMap<Provider, Effort>,
 }
 
 impl Default for AiConfig {
@@ -66,6 +69,7 @@ impl Default for AiConfig {
             local_url: "http://localhost:11434/v1".to_string(),
             confirm_runs: true,
             confirm_edits: false,
+            effort: BTreeMap::new(),
         }
     }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { modelSections, providerInfo, visibleSections } from './providers';
+import { chosenEffort, effortLevels, modelSections, providerInfo, visibleSections } from './providers';
 
 const ids = (sections: ReturnType<typeof modelSections>) => sections.map((s) => [s.title, s.models.map((m) => m.id)]);
 
@@ -51,5 +51,27 @@ describe('visibleSections', () => {
 
     it('busca por nombre o id, con todas las palabras', () => {
         expect(ids(visibleSections(sections, 'b/ TRES').sections)).toEqual([['Todos los modelos', ['b/tres']]]);
+    });
+});
+
+describe('esfuerzo', () => {
+    it('solo se ofrece con los modelos que lo admiten', () => {
+        expect(effortLevels('claudeCode')).toContain('max');
+        expect(effortLevels('openrouter', { id: 'a', label: 'A' })).toEqual([]);
+        expect(effortLevels('openrouter', { id: 'a', label: 'A', reasoning: true })).toEqual(['low', 'medium', 'high']);
+        expect(effortLevels('local')).toEqual([]);
+    });
+
+    it('no se envía un nivel guardado que el modelo no admite', () => {
+        const config = {
+            provider: 'gemini' as const,
+            models: {},
+            localUrl: '',
+            confirmRuns: true,
+            confirmEdits: false,
+            effort: { gemini: 'max' as const, anthropic: 'low' as const },
+        };
+        expect(chosenEffort(config)).toBeUndefined();
+        expect(chosenEffort({ ...config, provider: 'anthropic' })).toBe('low');
     });
 });
