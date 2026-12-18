@@ -1,3 +1,4 @@
+pub mod ai;
 pub mod autostart;
 pub mod notifications;
 pub mod scheduler;

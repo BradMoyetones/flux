@@ -100,6 +100,8 @@ export interface NodeSpec {
   outputs: { id: string; label: string }[];
   /** El nodo se puede rellenar pegando un texto (`api.nodes.import`). */
   import: { label: string; placeholder: string } | null;
+  /** Hace algo fuera de Flux (llama a una web, envía un mensaje): probarlo tiene efectos. */
+  external: boolean;
   /** Ajustes comunes a todos los nodos. */
   settings: NodeField[];
 }
@@ -196,6 +198,21 @@ export interface GlobalVariable {
   secret: boolean;
 }
 
+export type AiProvider = 'anthropic' | 'openrouter' | 'gemini' | 'local';
+
+/** El asistente de IA. Las keys no están aquí: van en el llavero (`api.ai`). */
+export interface AiConfig {
+  provider: AiProvider;
+  /** El modelo elegido en cada proveedor. */
+  models: Partial<Record<AiProvider, string>>;
+  /** Dónde escucha Ollama o LM Studio. */
+  localUrl: string;
+  /** Pedir permiso antes de probar un nodo con efectos fuera de Flux (HTTP, WhatsApp). */
+  confirmRuns: boolean;
+  /** Pedir permiso antes de cada cambio en el lienzo. */
+  confirmEdits: boolean;
+}
+
 export interface AppConfig {
   isFirstTime: boolean;
   userName: string;
@@ -211,6 +228,7 @@ export interface AppConfig {
   workspaces: string[];
   /** La versión con la que se abrió Flux por última vez: si cambia, se enseñan sus notas. */
   lastVersion: string;
+  ai: AiConfig;
 }
 
 /**
@@ -229,6 +247,7 @@ export type ConfigPatch = Partial<
     | 'timezone'
     | 'notifications'
     | 'lastVersion'
+    | 'ai'
   >
 >;
 

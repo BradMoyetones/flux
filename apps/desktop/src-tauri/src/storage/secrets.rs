@@ -23,11 +23,12 @@ trait Vault: Send + Sync {
 
 struct Keychain {
     service: String,
+    account: String,
 }
 
 impl Keychain {
     fn entry(&self) -> Result<Entry, String> {
-        Entry::new(&self.service, "variables").map_err(|e| e.to_string())
+        Entry::new(&self.service, &self.account).map_err(|e| e.to_string())
     }
 }
 
@@ -59,8 +60,10 @@ pub struct Secrets {
 }
 
 impl Secrets {
-    pub fn in_keychain(service: &str) -> Self {
-        Self { vault: Box::new(Keychain { service: service.to_string() }), cache: Mutex::default() }
+    /// Un elemento del llavero por uso: `account` lo distingue dentro de la app.
+    pub fn in_keychain(service: &str, account: &str) -> Self {
+        let keychain = Keychain { service: service.to_string(), account: account.to_string() };
+        Self { vault: Box::new(keychain), cache: Mutex::default() }
     }
 
     fn load(&self) -> Result<SecretMap, AppError> {

@@ -26,6 +26,7 @@ pub fn spec() -> NodeSpec {
         color: "#22c55e",
         category: MESSAGING,
         summary: &["action", "groupName", "phoneNumber", "message"],
+        external: true,
         fields: vec![
             Field::custom("sessionId", "Cuenta de WhatsApp", "whatsapp-account", DEFAULT_ACCOUNT),
             Field::select(

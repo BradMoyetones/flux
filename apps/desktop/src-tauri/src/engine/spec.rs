@@ -46,6 +46,8 @@ pub struct NodeSpec {
     /// Vacío si el nodo tiene una sola salida.
     pub outputs: &'static [Port],
     pub import: Option<Import>,
+    /// Hace algo fuera de Flux (llama a una web, envía un mensaje): probarlo tiene efectos.
+    pub external: bool,
     /// Ajustes comunes a todos los nodos. Los pone el registro (`settings_for`).
     pub settings: Vec<Field>,
 }

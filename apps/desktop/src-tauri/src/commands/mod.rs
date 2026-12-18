@@ -1,3 +1,4 @@
+pub mod ai;
 pub mod window;
 pub mod workflows;
 pub mod execution;
@@ -57,5 +58,10 @@ pub fn get_handlers() -> impl Fn(tauri::ipc::Invoke) -> bool {
         window::cmd_get_terminal_history,
         window::cmd_preview_html,
         notifications::cmd_test_notification,
+        ai::cmd_ai_keys,
+        ai::cmd_ai_save_key,
+        ai::cmd_ai_delete_key,
+        ai::cmd_ai_fetch,
+        ai::cmd_ai_abort,
     ]
 }
