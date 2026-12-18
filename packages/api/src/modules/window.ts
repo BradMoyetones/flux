@@ -20,6 +20,8 @@ export const window = {
 export const system = {
   platform: () => platform(),
   type: () => type(),
+  /** Abre un enlace en el navegador del sistema. */
+  openUrl: (url: string) => invoke<void>('plugin:opener|open_url', { url }),
   /** Muestra un archivo en el explorador del sistema. */
   reveal: (path: string) => invoke<void>('plugin:opener|reveal_item_in_dir', { paths: [path] }),
 };

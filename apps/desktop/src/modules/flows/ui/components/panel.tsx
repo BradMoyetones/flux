@@ -4,9 +4,10 @@ import { Button } from '@flux/ui/button';
 import { ScrollArea } from '@flux/ui/scroll-area';
 import { useEditor } from '../use-editor';
 
-/** Pestañas con una línea debajo, pegada al borde de la barra. */
+/** Pestañas con una línea debajo, pintada sobre el borde de la barra. La lista va con `LINE_TABS`. */
+export const LINE_TABS = 'h-full py-0';
 export const LINE_TAB =
-    'flex-none px-2 after:!bottom-[-1px] group-data-[variant=line]/tabs-list:data-active:after:bg-primary';
+    'h-full flex-none px-2 after:!bottom-[-1px] group-data-[variant=line]/tabs-list:data-active:after:bg-primary';
 
 /** La cabecera de un panel de la derecha. */
 export function PanelHeader({ children }: { children: ReactNode }) {
