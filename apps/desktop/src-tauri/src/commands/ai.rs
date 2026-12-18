@@ -9,6 +9,7 @@ use crate::services::ai::provider::Provider;
 use crate::services::ai::proxy::{BodyEvent, Head};
 use crate::services::ai::FetchRequest;
 use crate::state::AppState;
+use crate::storage::db::{AiChat, AiChatSummary};
 
 // El llavero puede quedarse esperando a que el usuario dé permiso: no se lee en el hilo principal.
 
@@ -71,4 +72,32 @@ pub fn cmd_claude_code_tool_result(state: State<'_, Arc<AppState>>, run_id: Stri
 #[tauri::command]
 pub fn cmd_claude_code_stop(state: State<'_, Arc<AppState>>, run_id: String) {
     state.claude_code.stop(&run_id);
+}
+
+// ──── conversaciones guardadas ────
+
+/// Las conversaciones de un flujo, la última usada primero, por páginas.
+#[tauri::command]
+pub async fn cmd_ai_chats(
+    state: State<'_, Arc<AppState>>,
+    workflow_id: String,
+    limit: u32,
+    offset: u32,
+) -> Result<Vec<AiChatSummary>, AppError> {
+    state.db.list_chats(&workflow_id, limit.min(100), offset)
+}
+
+#[tauri::command]
+pub async fn cmd_ai_chat(state: State<'_, Arc<AppState>>, id: String) -> Result<Option<AiChat>, AppError> {
+    state.db.get_chat(&id)
+}
+
+#[tauri::command]
+pub async fn cmd_ai_save_chat(state: State<'_, Arc<AppState>>, chat: AiChat) -> Result<(), AppError> {
+    state.db.save_chat(&chat)
+}
+
+#[tauri::command]
+pub async fn cmd_ai_delete_chat(state: State<'_, Arc<AppState>>, id: String) -> Result<(), AppError> {
+    state.db.delete_chat(&id)
 }

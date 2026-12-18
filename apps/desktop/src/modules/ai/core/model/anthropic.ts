@@ -26,9 +26,9 @@ function client() {
     return new Anthropic({ apiKey: 'flux', fetch: api.ai.fetchFor('anthropic'), dangerouslyAllowBrowser: true });
 }
 
-export function anthropicSession({ model, system, tools, effort }: SessionOptions): ModelSession {
+export function anthropicSession({ model, system, tools, effort, history }: SessionOptions): ModelSession {
     const anthropic = client();
-    const messages: BetaMessageParam[] = [];
+    const messages: BetaMessageParam[] = [...((history as BetaMessageParam[] | undefined) ?? [])];
     const params = (): BetaMessageStreamParams => ({
         model,
         max_tokens: 32000,
@@ -48,6 +48,8 @@ export function anthropicSession({ model, system, tools, effort }: SessionOption
     });
 
     return {
+        history: () => messages,
+
         push(input: SessionInput) {
             const content: BetaContentBlockParam[] =
                 'text' in input

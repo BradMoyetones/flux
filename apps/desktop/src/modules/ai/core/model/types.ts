@@ -55,6 +55,8 @@ export interface ModelSession {
     push(input: SessionInput): void;
     /** Pide la siguiente respuesta. Solo entra en la conversación si llega entera. */
     next(handlers: ReplyHandlers, signal: AbortSignal): Promise<Reply>;
+    /** Lo hablado, para guardarlo y seguir otro día con `SessionOptions.history`. */
+    history(): unknown;
 }
 
 export interface SessionOptions {
@@ -63,6 +65,8 @@ export interface SessionOptions {
     tools: ToolSpec[];
     /** Se lee en cada petición: cambiarlo no empieza otra conversación. `undefined`: el del modelo. */
     effort?: () => AiEffort | undefined;
+    /** Lo que devolvió `history()` en una sesión del mismo proveedor y modelo: sigue desde ahí. */
+    history?: unknown;
 }
 
 export interface ModelOption {

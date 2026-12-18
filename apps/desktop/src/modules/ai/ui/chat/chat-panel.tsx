@@ -3,7 +3,7 @@ import { KeyRound, Plus, Sparkles, X } from 'lucide-react';
 import { Button } from '@flux/ui/button';
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@flux/ui/empty';
 import { Tip } from '@/components/tip';
-import { useFlowStoreApi } from '@/modules/flows/core/use-flow-store';
+import { useFlowStore, useFlowStoreApi } from '@/modules/flows/core/use-flow-store';
 import { useNodeSpecs } from '@/modules/flows/plugins/specs';
 import { useEditor } from '@/modules/flows/ui/use-editor';
 import { openSettings } from '@/modules/settings/ui/screens';
@@ -12,9 +12,10 @@ import { useTabId } from '@/shared/state/tab-context';
 import { shortcut } from '@/shared/utils/platform';
 import { providerInfo } from '../../core/providers';
 import { showsProgress } from '../../core/transcript';
-import { clear, send, setDraft, focusChat } from '../../stores/chat-actions';
+import { clear, send, setDraft, focusChat, restoreLatest } from '../../stores/chat-actions';
 import { useChat } from '../../stores/chat-store';
 import { isReady, useKeysStore } from '../../stores/keys-store';
+import { ChatHistory } from './chat-history';
 import { ChatInput } from './chat-input';
 import { ChatEntry } from './chat-items';
 
@@ -36,7 +37,14 @@ export function ChatPanel() {
     const keysLoaded = useKeysStore((s) => s.loaded);
     const items = useChat((s) => s.items);
     const running = useChat((s) => s.running);
+    const title = useChat((s) => s.title);
+    const workflowId = useFlowStore((s) => (s.loaded ? s.workflowId : undefined));
     const scroller = useRef<HTMLDivElement>(null);
+
+    // Al abrir el flujo vuelve su última conversación.
+    useEffect(() => {
+        if (workflowId) void restoreLatest(tabId, workflowId, flow);
+    }, [tabId, workflowId, flow]);
 
     useEffect(() => {
         if (!keysLoaded) useKeysStore.getState().load();
@@ -53,9 +61,11 @@ export function ChatPanel() {
     return (
         <div className="flex h-full flex-col bg-background">
             <div className="flex h-9 shrink-0 items-center gap-1 border-b pr-1 pl-3">
-                <Sparkles className="size-4 text-primary" />
-                <span className="font-medium">Asistente</span>
-                <div className="flex-1" />
+                <Sparkles className="size-4 shrink-0 text-primary" />
+                <span className="min-w-0 flex-1 truncate font-medium" title={title}>
+                    {title ?? 'Asistente'}
+                </span>
+                <ChatHistory />
                 <Tip text="Nueva conversación">
                     <Button
                         variant="ghost"

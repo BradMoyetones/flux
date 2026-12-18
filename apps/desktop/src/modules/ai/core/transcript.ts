@@ -28,7 +28,8 @@ export type ChatItem =
           diff?: FieldDiff[];
       }
     /** Lo que cambió en el lienzo en una vuelta: las huellas de antes y después y qué se hizo. */
-    | { kind: 'checkpoint'; id: string; before: string; after: string; changes: string[] }
+    /** Sin huellas en una conversación reabierta: ya no hay con qué deshacerla desde aquí. */
+    | { kind: 'checkpoint'; id: string; before?: string; after?: string; changes: string[] }
     | { kind: 'notice'; id: string; tone: 'info' | 'error'; text: string };
 
 export type ToolItem = Extract<ChatItem, { kind: 'tool' }>;
