@@ -1,0 +1,98 @@
+import { LanguageDescription } from '@codemirror/language';
+import { languages } from '@codemirror/language-data';
+import beautify from 'js-beautify';
+
+/** Lo que no es ningún lenguaje conocido. Los demás, con el nombre que les da CodeMirror. */
+export const PLAIN = 'Texto';
+
+const byName = (name: string) => LanguageDescription.matchLanguageName(languages, name)?.name;
+
+/** El lenguaje de un texto: lo que dice el servidor, si no la extensión de la URL, si no el propio texto. */
+export function languageOf(text: string, contentType = '', url = ''): string {
+    // `text/x-python` → `python`; `application/ld+json` → `json`.
+    const subtype = contentType.toLowerCase().split(';')[0].split('/')[1]?.trim() ?? '';
+    const fromType = [subtype.split('+')[1], subtype.replace(/^x-/, '')].find((name) => name && byName(name));
+    if (fromType) return byName(fromType)!;
+
+    const file = pathOf(url).split('/').pop();
+    const fromFile = file && LanguageDescription.matchFilename(languages, file)?.name;
+    if (fromFile) return fromFile;
+
+    const start = text.trimStart().slice(0, 200);
+    if (/^[[{]/.test(start) && isJson(text)) return 'JSON';
+    if (start.startsWith('<?xml')) return 'XML';
+    if (start.startsWith('<')) return 'HTML';
+    // `#!/usr/bin/env python3` → `python`; `#!/bin/bash` → `bash`.
+    const interpreter = start.match(/^#!\S*?(?:env\s+)?(\w+?)\d*\s/)?.[1];
+    return (interpreter && byName(interpreter)) || PLAIN;
+}
+
+function pathOf(url: string) {
+    try {
+        return new URL(url).pathname;
+    } catch {
+        return '';
+    }
+}
+
+function isJson(text: string) {
+    try {
+        JSON.parse(text);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+const MARKUP = { indent_size: 2, wrap_line_length: 0, max_preserve_newlines: 1, extra_liners: [] };
+
+/** Los que suelen llegar comprimidos en una línea. Un archivo de código ya viene sangrado por quien lo escribió. */
+const FORMATTERS: Record<string, (text: string) => string> = {
+    JSON: (text) => JSON.stringify(JSON.parse(text), null, 2),
+    'JSON-LD': (text) => JSON.stringify(JSON.parse(text), null, 2),
+    HTML: (text) => beautify.html(text, MARKUP),
+    XML: (text) => beautify.html(text, MARKUP),
+    CSS: (text) => beautify.css(text, { indent_size: 2 }),
+    SCSS: (text) => beautify.css(text, { indent_size: 2 }),
+    LESS: (text) => beautify.css(text, { indent_size: 2 }),
+    JavaScript: (text) => beautify.js(text, { indent_size: 2 }),
+};
+
+export const canFormat = (lang: string) => lang in FORMATTERS;
+
+/** El texto bien sangrado. Si no se puede, tal cual. */
+export function pretty(text: string, lang: string): string {
+    try {
+        return FORMATTERS[lang]?.(text) ?? text;
+    } catch {
+        return text;
+    }
+}
+
+/** Cualquier valor como texto para el visor: los textos tal cual, lo demás como JSON. */
+export function asText(value: unknown, contentType?: string, url?: string): { text: string; lang: string } {
+    if (typeof value === 'string') return { text: value, lang: languageOf(value, contentType, url) };
+    return { text: JSON.stringify(value, null, 2) ?? String(value), lang: 'JSON' };
+}
+
+/** Lo que devuelve un nodo que hace peticiones: se reconoce por la forma, no por el tipo de nodo. */
+export interface Response {
+    statusCode?: number;
+    url?: string;
+    durationMs?: number;
+    headers: Record<string, string>;
+    cookies?: unknown;
+    body: unknown;
+}
+
+export function asResponse(value: unknown): Response | null {
+    if (!value || typeof value !== 'object' || !('body' in value) || !('headers' in value)) return null;
+    return value.headers && typeof value.headers === 'object' ? (value as Response) : null;
+}
+
+export function bytes(text: string): string {
+    const size = new TextEncoder().encode(text).length;
+    if (size < 1024) return `${size} B`;
+    if (size < 1024 * 1024) return `${Math.round(size / 1024)} KB`;
+    return `${(size / 1024 / 1024).toFixed(1).replace('.', ',')} MB`;
+}

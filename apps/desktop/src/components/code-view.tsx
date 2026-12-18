@@ -1,0 +1,235 @@
+import { useEffect, useRef } from 'react';
+import { defaultKeymap } from '@codemirror/commands';
+import {
+    bracketMatching,
+    codeFolding,
+    foldGutter,
+    foldKeymap,
+    HighlightStyle,
+    LanguageDescription,
+    syntaxHighlighting,
+} from '@codemirror/language';
+import { languages } from '@codemirror/language-data';
+import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search';
+import { Compartment, EditorState } from '@codemirror/state';
+import { drawSelection, EditorView, highlightActiveLineGutter, keymap, lineNumbers } from '@codemirror/view';
+import { tags as t } from '@lezer/highlight';
+import { cn } from 'cn';
+
+// Los colores de github-light y github-dark, los mismos de las notas de versión (Shiki).
+// `light-dark()` sigue al tema de la app, que fija `color-scheme`.
+const tone = (light: string, dark: string) => `light-dark(${light}, ${dark})`;
+const KEYWORD = tone('#d73a49', '#f97583');
+const STRING = tone('#032f62', '#9ecbff');
+const COMMENT = tone('#6a737d', '#8b949e');
+const ENTITY = tone('#6f42c1', '#b392f0');
+const CONSTANT = tone('#005cc5', '#79b8ff');
+const TAG = tone('#22863a', '#85e89d');
+const VARIABLE = tone('#e36209', '#ffab70');
+
+const highlight = HighlightStyle.define([
+    {
+        tag: [t.keyword, t.operatorKeyword, t.controlKeyword, t.definitionKeyword, t.moduleKeyword, t.modifier],
+        color: KEYWORD,
+    },
+    { tag: [t.string, t.special(t.string), t.regexp, t.attributeValue, t.url], color: STRING },
+    { tag: [t.comment, t.lineComment, t.blockComment, t.docComment, t.meta, t.documentMeta], color: COMMENT },
+    {
+        tag: [t.function(t.variableName), t.function(t.propertyName), t.className, t.typeName, t.attributeName],
+        color: ENTITY,
+    },
+    { tag: [t.number, t.bool, t.null, t.atom, t.constant(t.variableName), t.propertyName, t.self], color: CONSTANT },
+    { tag: [t.tagName, t.heading], color: TAG },
+    { tag: [t.special(t.variableName), t.labelName], color: VARIABLE },
+    { tag: t.invalid, color: KEYWORD },
+    { tag: t.heading, fontWeight: '600' },
+    { tag: t.strong, fontWeight: '600' },
+    { tag: t.emphasis, fontStyle: 'italic' },
+    { tag: t.link, textDecoration: 'underline' },
+]);
+
+const PRIMARY = (amount: number) => `color-mix(in oklab, var(--primary) ${amount}%, transparent)`;
+
+/** Hecho con los tokens de la app: sin fondo propio, la fuente mono y el color del tema. */
+const theme = EditorView.theme({
+    '&': { height: '100%', fontSize: '12px', color: 'var(--foreground)', backgroundColor: 'transparent' },
+    '&.cm-focused': { outline: 'none' },
+    '.cm-scroller': {
+        fontFamily: 'var(--font-mono)',
+        lineHeight: '1.6',
+        scrollbarWidth: 'thin',
+        scrollbarColor: 'var(--border) transparent',
+    },
+    '.cm-content': { padding: '6px 0', caretColor: 'var(--primary)' },
+    '.cm-line': { padding: '0 12px 0 4px' },
+    '.cm-cursor': { borderLeftColor: 'var(--primary)' },
+    '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground': {
+        backgroundColor: `${PRIMARY(22)} !important`,
+    },
+    '.cm-selectionMatch': { backgroundColor: PRIMARY(12) },
+    '.cm-searchMatch': { backgroundColor: PRIMARY(22), borderRadius: '2px' },
+    '.cm-searchMatch.cm-searchMatch-selected': { backgroundColor: PRIMARY(45) },
+    '&.cm-focused .cm-matchingBracket': { backgroundColor: 'var(--muted)', outline: '1px solid var(--border)' },
+
+    '.cm-gutters': { backgroundColor: 'transparent', border: 'none', color: 'var(--muted-foreground)' },
+    '.cm-lineNumbers .cm-gutterElement': { minWidth: '32px', padding: '0 4px 0 12px', opacity: '0.6' },
+    '.cm-activeLineGutter': { backgroundColor: 'transparent' },
+    '.cm-lineNumbers .cm-activeLineGutter': { opacity: '1', color: 'var(--foreground)' },
+    '.cm-foldGutter .cm-gutterElement': { display: 'flex', alignItems: 'center', justifyContent: 'center', width: '14px' },
+    '.cm-fold': { display: 'flex', cursor: 'pointer', opacity: '0', transition: 'opacity 120ms, transform 120ms' },
+    '.cm-fold[data-open=true]': { transform: 'rotate(90deg)' },
+    '.cm-gutters:hover .cm-fold, .cm-fold[data-open=false]': { opacity: '1' },
+    '.cm-foldPlaceholder': {
+        margin: '0 4px',
+        padding: '0 6px',
+        border: 'none',
+        borderRadius: '4px',
+        backgroundColor: 'var(--muted)',
+        color: 'var(--muted-foreground)',
+        fontFamily: 'var(--font-sans)',
+    },
+
+    // La búsqueda, con la forma de los inputs y botones de la app.
+    '.cm-panels': { backgroundColor: 'var(--background)', color: 'var(--foreground)' },
+    '.cm-panels.cm-panels-top': { borderBottom: '1px solid var(--border)' },
+    '.cm-search': {
+        position: 'relative',
+        display: 'flex',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: '6px',
+        padding: '6px 32px 6px 8px',
+        fontFamily: 'var(--font-sans)',
+        fontSize: '12px',
+    },
+    '.cm-search br': { display: 'none' },
+    '.cm-textfield': {
+        height: '24px',
+        margin: '0',
+        padding: '0 8px',
+        border: '1px solid var(--input)',
+        borderRadius: '6px',
+        backgroundColor: 'transparent',
+        color: 'inherit',
+        fontSize: '12px',
+        outline: 'none',
+    },
+    '.cm-textfield:focus': { borderColor: 'var(--ring)', boxShadow: `0 0 0 3px ${PRIMARY(25)}` },
+    '.cm-button': {
+        height: '24px',
+        margin: '0',
+        padding: '0 8px',
+        border: '1px solid var(--border)',
+        borderRadius: '6px',
+        backgroundColor: 'var(--background)',
+        backgroundImage: 'none',
+        color: 'inherit',
+        fontSize: '12px',
+        cursor: 'pointer',
+    },
+    '.cm-button:hover': { backgroundColor: 'var(--muted)' },
+    '.cm-button:active': { backgroundImage: 'none' },
+    '.cm-search label': { display: 'inline-flex', alignItems: 'center', gap: '4px', color: 'var(--muted-foreground)' },
+    '.cm-search input[type=checkbox]': { margin: '0', accentColor: 'var(--primary)' },
+    '.cm-search button[name=close]': {
+        position: 'absolute',
+        top: '50%',
+        right: '8px',
+        transform: 'translateY(-50%)',
+        padding: '0',
+        color: 'var(--muted-foreground)',
+        fontSize: '16px',
+        cursor: 'pointer',
+    },
+});
+
+const PHRASES = EditorState.phrases.of({
+    Find: 'Buscar',
+    next: 'Siguiente',
+    previous: 'Anterior',
+    all: 'Todas',
+    'match case': 'Mayúsculas',
+    regexp: 'Regex',
+    'by word': 'Palabra completa',
+    close: 'Cerrar',
+    'current match': 'coincidencia actual',
+    'on line': 'en la línea',
+    'Fold line': 'Plegar',
+    'Unfold line': 'Desplegar',
+    'folded code': 'código plegado',
+    unfold: 'desplegar',
+});
+
+const CHEVRON =
+    '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>';
+
+const BASE = [
+    EditorState.readOnly.of(true),
+    PHRASES,
+    lineNumbers(),
+    highlightActiveLineGutter(),
+    codeFolding(),
+    foldGutter({
+        markerDOM: (open) => {
+            const marker = document.createElement('span');
+            marker.className = 'cm-fold';
+            marker.dataset.open = String(open);
+            marker.innerHTML = CHEVRON;
+            return marker;
+        },
+    }),
+    drawSelection(),
+    bracketMatching(),
+    highlightSelectionMatches(),
+    search({ top: true }),
+    keymap.of([...searchKeymap, ...foldKeymap, ...defaultKeymap]),
+    syntaxHighlighting(highlight),
+    theme,
+];
+
+/**
+ * Un texto de solo lectura, coloreado, con plegado y búsqueda (⌘F). Ocupa el alto de su padre y tiene su scroll.
+ * `lang`: un nombre o alias de `@codemirror/language-data`; el lenguaje se carga la primera vez que hace falta.
+ */
+export function CodeView({
+    value,
+    lang,
+    wrap = false,
+    className,
+}: {
+    value: string;
+    lang: string;
+    wrap?: boolean;
+    className?: string;
+}) {
+    const host = useRef<HTMLDivElement>(null);
+    const view = useRef<EditorView | null>(null);
+
+    useEffect(() => {
+        const editor = new EditorView({ parent: host.current! });
+        view.current = editor;
+        return () => editor.destroy();
+    }, []);
+
+    useEffect(() => {
+        const editor = view.current;
+        if (!editor) return;
+        const language = new Compartment();
+        editor.setState(
+            EditorState.create({
+                doc: value,
+                extensions: [BASE, wrap ? EditorView.lineWrapping : [], language.of([])],
+            })
+        );
+        let current = true;
+        LanguageDescription.matchLanguageName(languages, lang)
+            ?.load()
+            .then((support) => current && editor.dispatch({ effects: language.reconfigure(support) }))
+            .catch(console.error);
+        return () => {
+            current = false;
+        };
+    }, [value, lang, wrap]);
+
+    return <div ref={host} className={cn('h-full min-h-0 overflow-hidden select-text', className)} />;
+}

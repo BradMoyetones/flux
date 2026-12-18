@@ -22,7 +22,7 @@ export function NodePanel({ id, tab }: { id: string; tab: NodeTab }) {
     const node = useFlowStore((s) => s.nodes.find((n) => n.id === id));
     const updateNode = useFlowStore((s) => s.updateNode);
     const renameNode = useFlowStore((s) => s.renameNode);
-    const { openNode, test } = useEditor();
+    const { openNode, test, arrange } = useEditor();
     const spec = useNodeSpec(node?.type);
     if (!node) return null;
 
@@ -123,23 +123,24 @@ export function NodePanel({ id, tab }: { id: string; tab: NodeTab }) {
                 </PanelScroll>
             </TabsContent>
 
-            <TabsContent value="result" className="min-h-0">
-                <PanelScroll>
-                    <div className="flex flex-col gap-3 p-3">
-                        {data.status ? (
-                            <p role="status" className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                                <StatusIcon status={data.status} />
-                                {statusText(data.status)}
-                                {data.status === 'success' && data.ms !== undefined && ` en ${duration(data.ms)}`}
-                            </p>
-                        ) : (
-                            <p className="text-xs text-muted-foreground">
-                                Prueba el nodo o ejecuta el flujo para ver su resultado.
-                            </p>
-                        )}
-                        <NodeRunView input={data.input} output={data.output} error={data.error} />
-                    </div>
-                </PanelScroll>
+            <TabsContent value="result" className="flex min-h-0 flex-col">
+                {data.status ? (
+                    <p role="status" className="flex shrink-0 items-center gap-1.5 px-3 pt-3 pb-1 text-xs text-muted-foreground">
+                        <StatusIcon status={data.status} />
+                        {statusText(data.status)}
+                        {data.status === 'success' && data.ms !== undefined && ` en ${duration(data.ms)}`}
+                    </p>
+                ) : (
+                    <p className="p-3 text-xs text-muted-foreground">
+                        Prueba el nodo o ejecuta el flujo para ver su resultado.
+                    </p>
+                )}
+                <NodeRunView
+                    input={data.input}
+                    output={data.output}
+                    error={data.error}
+                    onExpand={() => arrange({ bottom: true, run: null, node: id })}
+                />
             </TabsContent>
         </Tabs>
     );

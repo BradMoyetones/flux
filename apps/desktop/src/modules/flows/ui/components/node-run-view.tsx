@@ -1,52 +1,154 @@
+import { useMemo, useState } from 'react';
+import { Braces, Copy, Maximize2, WrapText } from 'lucide-react';
+import { toast } from 'sonner';
+import { cn } from 'cn';
 import type { NodeRunData } from '@flux/api';
+import { Button } from '@flux/ui/button';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@flux/ui/tabs';
+import { Toggle } from '@flux/ui/toggle';
+import { CodeView } from '@/components/code-view';
+import { Tip } from '@/components/tip';
+import { duration } from '@/shared/utils/time';
+import { asResponse, asText, bytes, canFormat, pretty, type Response } from '../../core/body';
+import { LINE_TAB, LINE_TABS } from './panel';
 
-/** Qué recibió y qué devolvió un nodo. */
+type View = { id: string; label: string } & ({ text: string; lang: string } | { pairs: [string, string][] });
+
+const present = (value: unknown) => value !== null && value !== undefined;
+const pairs = (value: unknown): [string, string][] =>
+    value && typeof value === 'object' ? Object.entries(value).map(([k, v]) => [k, String(v)]) : [];
+
+/** Una respuesta se ve como en las herramientas del navegador; cualquier otra salida, como JSON. */
+function viewsOf(input: unknown, output: unknown, response: Response | null): View[] {
+    const views: View[] = [];
+    if (response) {
+        views.push({ id: 'body', label: 'Respuesta', ...asText(response.body ?? '', response.headers['content-type'], response.url) });
+        views.push({ id: 'headers', label: 'Cabeceras', pairs: pairs(response.headers) });
+        const cookies = pairs(response.cookies);
+        if (cookies.length) views.push({ id: 'cookies', label: 'Cookies', pairs: cookies });
+    } else if (present(output)) {
+        views.push({ id: 'output', label: 'Salida', ...asText(output) });
+    }
+    if (present(input)) views.push({ id: 'input', label: 'Entrada', ...asText(input) });
+    return views;
+}
+
+/** Qué recibió y qué devolvió un nodo. Ocupa el alto de su padre; el texto tiene su propio scroll. */
 export function NodeRunView({
     input,
     output,
     error,
-    wide,
+    onExpand,
 }: Partial<NodeRunData> & {
-    /** Los datos van uno al lado del otro y sin barra propia. */
-    wide?: boolean;
+    /** Si se da, un botón para verlo en grande. */
+    onExpand?: () => void;
 }) {
+    const response = asResponse(output);
+    const views = viewsOf(input, output, response);
+    const [picked, setPicked] = useState<string>();
+    const [formatted, setFormatted] = useState(true);
+    const [wrap, setWrap] = useState(false);
+    const view = views.find((v) => v.id === picked) ?? views[0];
+    const code = view && 'text' in view ? view : null;
+    const shown = useMemo(
+        () => (code && formatted ? pretty(code.text, code.lang) : (code?.text ?? '')),
+        [code?.text, code?.lang, formatted]
+    );
+
+    if (!view && !error) return null;
+
+    const copy = () =>
+        navigator.clipboard.writeText(code ? shown : view && 'pairs' in view ? view.pairs.map((p) => p.join(': ')).join('\n') : '').then(
+            () => toast.success('Copiado'),
+            () => toast.error('No se pudo copiar')
+        );
+
     return (
-        <div
-            className={
-                wide
-                    ? 'grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-2 [&_[role=alert]]:col-span-full [&_dl]:max-h-none'
-                    : 'flex flex-col gap-3'
-            }
-        >
+        <div className="@container flex h-full min-h-0 flex-col">
             {error && (
-                <p role="alert" className="rounded-md bg-destructive/10 p-2 text-xs wrap-break-word text-destructive">
+                <p role="alert" className="m-2 rounded-md bg-destructive/10 p-2 text-xs wrap-break-word text-destructive">
                     {error}
                 </p>
             )}
-            <Data title="Devolvió" value={output} />
-            <Data title="Recibió" value={input} />
+            {view && (
+                <Tabs value={view.id} onValueChange={setPicked} className="min-h-0 flex-1 gap-0">
+                    <div className="flex h-8 shrink-0 items-center gap-1 border-b pr-1 pl-2">
+                        <TabsList variant="line" className={LINE_TABS}>
+                            {views.map((v) => (
+                                <TabsTrigger key={v.id} value={v.id} className={LINE_TAB}>
+                                    {v.label}
+                                </TabsTrigger>
+                            ))}
+                        </TabsList>
+                        <div className="flex-1" />
+                        {response && <Summary response={response} lang={view.id === 'body' ? code?.lang : undefined} text={view.id === 'body' ? code?.text : undefined} />}
+                        {code && canFormat(code.lang) && (
+                            <Tip text={formatted ? 'Ver tal cual llegó' : 'Sangrar'}>
+                                <Toggle size="xs" pressed={formatted} onPressedChange={setFormatted} aria-label="Sangrar">
+                                    <Braces />
+                                </Toggle>
+                            </Tip>
+                        )}
+                        {code && (
+                            <Tip text="Ajustar las líneas largas">
+                                <Toggle size="xs" pressed={wrap} onPressedChange={setWrap} aria-label="Ajustar las líneas">
+                                    <WrapText />
+                                </Toggle>
+                            </Tip>
+                        )}
+                        <Tip text="Copiar">
+                            <Button variant="ghost" size="icon-xs" aria-label="Copiar" onClick={copy}>
+                                <Copy />
+                            </Button>
+                        </Tip>
+                        {onExpand && (
+                            <Tip text="Ver en grande">
+                                <Button variant="ghost" size="icon-xs" aria-label="Ver en grande" onClick={onExpand}>
+                                    <Maximize2 />
+                                </Button>
+                            </Tip>
+                        )}
+                    </div>
+                    {views.map((v) => (
+                        <TabsContent key={v.id} value={v.id} className="min-h-0">
+                            {'pairs' in v ? <Pairs pairs={v.pairs} /> : <CodeView value={shown} lang={v.lang} wrap={wrap} />}
+                        </TabsContent>
+                    ))}
+                </Tabs>
+            )}
         </div>
     );
 }
 
-function Data({ title, value }: { title: string; value: unknown }) {
-    if (value === null || value === undefined) return null;
-    const entries: [string, unknown][] =
-        typeof value === 'object' && !Array.isArray(value) ? Object.entries(value) : [['', value]];
+/** Estado, tiempo, tipo y tamaño. Se esconde si el panel es estrecho. */
+function Summary({ response, lang, text }: { response: Response; lang?: string; text?: string }) {
+    const status = response.statusCode;
+    const parts = [
+        response.durationMs !== undefined && duration(response.durationMs),
+        lang,
+        text !== undefined && bytes(text),
+    ].filter(Boolean);
     return (
-        <section aria-label={title}>
-            <h4 className="mb-1 text-xs font-semibold">{title}</h4>
-            <dl className="flex max-h-96 flex-col gap-2 overflow-auto rounded-md bg-muted p-2 font-mono text-[11px] select-text">
-                {entries.map(([key, item]) => (
-                    <div key={key}>
-                        {key && <dt className="text-muted-foreground">{key}</dt>}
-                        {/* Un texto se muestra tal cual: una página dentro de un JSON no se puede leer. */}
-                        <dd className="wrap-anywhere whitespace-pre-wrap">
-                            {typeof item === 'string' ? item || '(vacío)' : JSON.stringify(item, null, 2)}
-                        </dd>
-                    </div>
-                ))}
-            </dl>
-        </section>
+        <Tip text={response.url ?? ''}>
+            <span className="mr-1 hidden min-w-0 items-center gap-1.5 truncate text-xs text-muted-foreground tabular-nums @lg:flex">
+                {status !== undefined && (
+                    <span className={cn('font-medium', status < 400 ? 'text-success' : 'text-destructive')}>{status}</span>
+                )}
+                {parts.join(' · ')}
+            </span>
+        </Tip>
+    );
+}
+
+function Pairs({ pairs }: { pairs: [string, string][] }) {
+    return (
+        <dl className="grid h-full grid-cols-[minmax(8rem,max-content)_minmax(0,1fr)] content-start gap-x-4 overflow-auto px-3 py-2 font-mono text-xs leading-relaxed select-text">
+            {pairs.map(([name, value]) => (
+                <div key={name} className="contents">
+                    <dt className="text-muted-foreground">{name}</dt>
+                    <dd className="wrap-anywhere">{value}</dd>
+                </div>
+            ))}
+        </dl>
     );
 }
