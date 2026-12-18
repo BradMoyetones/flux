@@ -127,6 +127,7 @@ pub fn load_config(app: &AppHandle) -> Result<AppConfig, AppError> {
         notifications: read_field(&store, "notifications", &mut corrupt).unwrap_or(defaults.notifications),
         variables: read_field(&store, "variables", &mut corrupt).unwrap_or(defaults.variables),
         workspaces: read_field(&store, "workspaces", &mut corrupt).unwrap_or(defaults.workspaces),
+        last_version: read_field(&store, "lastVersion", &mut corrupt).unwrap_or(defaults.last_version),
     };
 
     if corrupt {
@@ -147,6 +148,7 @@ pub fn save_config(app: &AppHandle, config: &AppConfig) -> Result<(), AppError> 
     store.set("notifications", json!(config.notifications));
     store.set("variables", json!(config.variables));
     store.set("workspaces", json!(config.workspaces));
+    store.set("lastVersion", json!(config.last_version));
     store.save().map_err(|e| AppError::Storage(e.to_string()))
 }
 

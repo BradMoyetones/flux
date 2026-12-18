@@ -67,6 +67,8 @@ pub struct AppConfig {
     pub notifications: NotificationConfig,
     pub variables: Vec<GlobalVariable>,
     pub workspaces: Vec<String>,
+    /// La versión con la que se abrió Flux por última vez: si cambia, se enseñan sus notas.
+    pub last_version: String,
 }
 
 impl Default for AppConfig {
@@ -82,6 +84,7 @@ impl Default for AppConfig {
             notifications: NotificationConfig::default(),
             variables: Vec::new(),
             workspaces: Vec::new(),
+            last_version: String::new(),
         }
     }
 }
@@ -100,6 +103,7 @@ pub struct ConfigPatch {
     pub autostart: Option<bool>,
     pub timezone: Option<String>,
     pub notifications: Option<NotificationConfig>,
+    pub last_version: Option<String>,
 }
 
 /// Una ejecución en curso (manual o programada).

@@ -10,6 +10,9 @@ import { longDate, parseNotes, slug } from '../../lib/notes';
 import { CodeBlock } from '../components/code-block';
 import { Toc } from '../components/toc';
 
+// Fuera del componente: una función estable solo se llama al montar, no en cada render.
+const focusOnMount = (element: HTMLElement | null) => element?.focus({ preventScroll: true });
+
 /** Cada tipo de cambio, con su color. Las notas se escriben en inglés. */
 const KIND: Record<string, string> = {
     new: 'bg-success',
@@ -75,7 +78,12 @@ export function ReleaseNotes() {
     const notes = useMemo(() => parseNotes(raw), [raw]);
 
     return (
-        <div className="@container h-full overflow-y-auto bg-background motion-safe:scroll-smooth">
+        // Con el foco dentro se lee con las flechas y la barra espaciadora nada más abrirse.
+        <div
+            ref={focusOnMount}
+            tabIndex={-1}
+            className="@container h-full overflow-y-auto bg-background outline-none motion-safe:scroll-smooth"
+        >
             <div className="mx-auto flex max-w-4xl justify-center gap-10 px-6 pt-10 pb-16">
                 <article className="max-w-2xl min-w-0 flex-1">
                     <p className="text-xs font-medium text-muted-foreground">
