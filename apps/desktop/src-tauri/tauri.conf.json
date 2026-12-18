@@ -91,7 +91,15 @@
         ],
         "externalBin": [
             "binaries/whatsapp-sidecar"
-        ]
+        ],
+        "macOS": {
+            "dmg": {
+                "background": "dmg/background.tiff",
+                "windowSize": { "width": 660, "height": 420 },
+                "appPosition": { "x": 170, "y": 214 },
+                "applicationFolderPosition": { "x": 490, "y": 214 }
+            }
+        }
     },
     "plugins": {
         "updater": {
