@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use petgraph::algo::toposort;
@@ -28,8 +28,8 @@ pub struct NodeReport {
 pub enum RunEvent {
     Started,
     Node { node_id: String, status: NodeStatus, report: NodeReport },
-    /// Siempre el último, también si la ejecución se cancela.
-    Finished { status: NodeStatus, error: Option<String> },
+    /// Siempre el último, también si la ejecución se cancela. `node_id`: el nodo que detuvo el flujo.
+    Finished { status: NodeStatus, error: Option<String>, node_id: Option<String> },
 }
 
 /// Origen de los mensajes en la consola de la app.
@@ -74,6 +74,8 @@ struct Run {
     emit: Sink,
     statuses: Mutex<HashMap<String, NodeStatus>>,
     finished: AtomicBool,
+    /// El primer nodo cuyo fallo detuvo el flujo. Uno que falla y sigue no cuenta.
+    failed: OnceLock<String>,
 }
 
 impl Run {
@@ -92,6 +94,7 @@ impl Run {
             emit,
             statuses: Mutex::new(node_ids.map(|id| (id.to_string(), NodeStatus::Pending)).collect()),
             finished: AtomicBool::new(false),
+            failed: OnceLock::new(),
         }
     }
 
@@ -117,7 +120,7 @@ impl Run {
 
     fn finish(&self, status: NodeStatus, error: Option<String>) {
         self.finished.store(true, Ordering::SeqCst);
-        (self.emit)(RunEvent::Finished { status, error });
+        (self.emit)(RunEvent::Finished { status, error, node_id: self.failed.get().cloned() });
     }
 
     /// Espera a los nodos anteriores. Se ejecuta si el flujo llega por alguna de las
@@ -181,6 +184,7 @@ impl Run {
                 let output = failure.output.as_ref().map(|o| self.ctx.for_display(o));
                 self.node(&node.id, NodeStatus::Error, NodeReport { output, error: Some(error.clone()), input: None });
                 if !tolerant {
+                    let _ = self.failed.set(node.id.clone());
                     return Err(format!("Falló «{}»: {error}", node.label));
                 }
                 let mut value = failure.output.filter(Value::is_object).unwrap_or_else(|| json!({}));
@@ -392,6 +396,8 @@ mod tests {
         /// Estado y resultado (o error) de cada nodo.
         nodes: HashMap<String, (NodeStatus, Option<Value>)>,
         finished: Vec<(NodeStatus, Option<String>)>,
+        /// El nodo que detuvo el flujo.
+        culprit: Option<String>,
     }
 
     fn recorder() -> (Arc<Mutex<Log>>, Sink) {
@@ -404,7 +410,10 @@ mod tests {
                     assert!(log.finished.is_empty(), "un nodo cambió después de terminar");
                     log.nodes.insert(node_id, (status, report.output));
                 }
-                RunEvent::Finished { status, error } => log.finished.push((status, error)),
+                RunEvent::Finished { status, error, node_id } => {
+                    log.finished.push((status, error));
+                    log.culprit = node_id;
+                }
                 RunEvent::Started => {}
             }
         }))
@@ -534,6 +543,14 @@ mod tests {
         assert_eq!(log.nodes["a"], (NodeStatus::Error, Some(json!({ "estado": 404 }))));
         assert_eq!(log.nodes["b"].1, Some(json!({ "texto": "404: no existe" })));
         assert_eq!(log.nodes["d"].1, Some(json!({ "texto": "[]" })));
+    }
+
+    #[tokio::test]
+    async fn the_failure_that_stops_the_flow_is_not_the_tolerated_one() {
+        let mut workflow = flow(&[("a", "falla"), ("b", "falla"), ("c", "x")], &[("a", "b"), ("b", "c")]);
+        workflow.nodes[0].settings = json!({ "onError": "continue" });
+        assert_eq!(run(workflow).await.culprit.as_deref(), Some("b"));
+        assert_eq!(run(flow(&[("a", "x")], &[])).await.culprit, None);
     }
 
     #[tokio::test]

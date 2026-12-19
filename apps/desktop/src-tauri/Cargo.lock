@@ -13,6 +13,7 @@ dependencies = [
  "dom_query",
  "ignore",
  "keyring",
+ "objc2-foundation",
  "petgraph",
  "regex",
  "reqwest 0.12.28",

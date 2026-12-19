@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useTheme } from 'next-themes';
-import { api } from '@flux/api';
+import { api, NOTIFICATION_OPEN_EVENT, type NotificationTarget } from '@flux/api';
 import { closeTabs, TopBar } from '@/components/layout/top-bar';
 import { Workspace } from '@/components/layout/workspace';
 import { setupFlowListeners } from '@/modules/flows/core/use-flow-store';
+import { openRun } from '@/modules/flows/ui/use-editor';
 import { startHome, useHomeStore } from '@/modules/home/stores/home-store';
+import { openSettings } from '@/modules/settings/ui/screens';
 import { AccountsDialog } from '@/modules/whatsapp/accounts-dialog';
 import { HOME_TAB, tabActions } from '@/shared/state/tabs';
 import { isMac } from '@/shared/utils/platform';
@@ -40,6 +42,13 @@ export default function App() {
         startHome();
         window.addEventListener('keydown', onKeyDown);
         return () => window.removeEventListener('keydown', onKeyDown);
+    }, []);
+
+    useEffect(() => {
+        const listening = api.events.listen<NotificationTarget>(NOTIFICATION_OPEN_EVENT, ({ payload }) =>
+            payload.kind === 'run' ? openRun(payload) : openSettings('whatsapp')
+        );
+        return () => void listening.then((stop) => stop());
     }, []);
 
     // El material translúcido lo pinta el sistema: tiene que saber si la app está en claro o en oscuro.

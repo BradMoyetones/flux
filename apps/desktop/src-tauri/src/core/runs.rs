@@ -12,7 +12,8 @@ use crate::engine::run::{execute, execute_one, NodeReport, RunEvent, Sink};
 use crate::errors::AppError;
 use crate::models::runtime::{NodeExecutionEvent, NodeStatus, WorkflowExecutionEvent};
 use crate::models::workflow::Workflow;
-use crate::services::{notifications, variables};
+use crate::services::notifications::{self, Target};
+use crate::services::variables;
 use crate::state::{ActiveRun, AppState};
 use crate::storage::db::Db;
 use crate::storage::file_scanner::touch_workflow_metadata;
@@ -74,7 +75,7 @@ fn report(app: &AppHandle, state: Arc<AppState>, workflow: &Workflow, run_id: St
                 emit_node(&app, &id, node_id, status, report);
                 saved
             }
-            RunEvent::Finished { status, error } => {
+            RunEvent::Finished { status, error, node_id } => {
                 let saved = state.db.run_finished(&run_id, status.as_str(), error.as_deref()).and_then(|()| prune_history(&state.db));
                 let outcome = match &status {
                     NodeStatus::Success => "completada",
@@ -82,9 +83,10 @@ fn report(app: &AppHandle, state: Arc<AppState>, workflow: &Workflow, run_id: St
                     _ => "cancelada",
                 };
                 tracing::info!("{name}: {outcome} en {}", format!("{:.1} s", began.elapsed().as_secs_f32()).replace('.', ","));
+                let target = path.clone().map(|path| Target::Run { path, run_id: run_id.clone(), node_id });
                 let _ = match &status {
-                    NodeStatus::Success => notifications::notify_flow_success(&app, &name),
-                    NodeStatus::Error => notifications::notify_flow_error(&app, &name, error.as_deref().unwrap_or_default()),
+                    NodeStatus::Success => notifications::notify_flow_success(&app, &name, target),
+                    NodeStatus::Error => notifications::notify_flow_error(&app, &name, error.as_deref().unwrap_or_default(), target),
                     _ => Ok(()),
                 };
                 status_changed(status);

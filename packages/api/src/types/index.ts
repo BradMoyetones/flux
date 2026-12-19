@@ -126,6 +126,11 @@ export interface WorkflowExecutionEvent {
   status: NodeStatus;
 }
 
+/** A qué se refiere un aviso. `nodeId`: el nodo que detuvo el flujo, si falló. */
+export type NotificationTarget =
+  | { kind: 'run'; path: string; runId: string; nodeId: string | null }
+  | { kind: 'whatsApp' };
+
 export type WhatsAppAccountState =
   | 'stopped'
   | 'starting'
