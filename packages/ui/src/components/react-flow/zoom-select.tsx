@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback } from "react";
-import { Panel, useReactFlow, useStore, type PanelProps } from "@xyflow/react";
+import { Panel, useOptionsStore, useReactFlow, useShallow, type PanelProps } from "@xyflow/react";
 
 import {
   Select,
@@ -32,7 +32,7 @@ export function ZoomSelect({
     [fitView, zoomTo],
   );
 
-  const zoomLevels = useStore((state) => {
+  const zoomLevels = useOptionsStore(useShallow((state) => {
     const { minZoom, maxZoom } = state;
     const levels = [];
     const zoomIncrement = 50;
@@ -46,7 +46,7 @@ export function ZoomSelect({
     }
 
     return levels;
-  });
+  }));
 
   return (
     <Panel

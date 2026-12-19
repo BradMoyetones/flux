@@ -5,7 +5,7 @@ import { Maximize, Minus, Plus } from "lucide-react";
 import {
   Panel,
   useViewport,
-  useStore,
+  useOptionsStore,
   useReactFlow,
   type PanelProps,
 } from "@xyflow/react";
@@ -23,8 +23,8 @@ export function ZoomSlider({
 }) {
   const { zoom } = useViewport();
   const { zoomTo, zoomIn, zoomOut, fitView } = useReactFlow();
-  const minZoom = useStore((state) => state.minZoom);
-  const maxZoom = useStore((state) => state.maxZoom);
+  const minZoom = useOptionsStore((state) => state.minZoom);
+  const maxZoom = useOptionsStore((state) => state.maxZoom);
 
   return (
     <Panel

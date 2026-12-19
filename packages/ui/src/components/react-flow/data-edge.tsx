@@ -6,7 +6,7 @@ import {
   getSmoothStepPath,
   getStraightPath,
   Position,
-  useStore,
+  useNode,
   type Edge,
   type EdgeProps,
   type Node,
@@ -44,7 +44,7 @@ export function DataEdge({
   targetX,
   targetY,
 }: EdgeProps<DataEdge>) {
-  const nodeData = useStore((state) => state.nodeLookup.get(source)?.data);
+  const nodeData = useNode(source)?.data;
   const [edgePath, labelX, labelY] = getPath({
     type: data.path ?? "bezier",
     sourceX,
