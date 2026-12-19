@@ -80,13 +80,7 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .manage(crate::core::preview::Previews::default())
         .register_uri_scheme_protocol(crate::core::preview::SCHEME, crate::core::preview::handle)
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.show();
-                let _ = window.unminimize();
-                let _ = window.set_focus();
-            }
-        }));
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| commands::window::show_main(app)));
 
     #[cfg(desktop)]
     let builder = builder.plugin(tauri_plugin_autostart::init(
@@ -123,6 +117,9 @@ pub fn run() {
             if !start_minimized {
                 create_window(app, "splashscreen", false)?;
             }
+
+            // Antes de que se pueda mandar el primer aviso: los anteriores no responden al clic.
+            services::notifications::open_on_click(app.handle())?;
 
             // Config: dueño único en Rust (ConfigService).
             let config = storage::config::load_config(app.handle()).unwrap_or_else(|e| {
@@ -242,11 +239,7 @@ pub fn run() {
             // macOS: Reopen event when user clicks the dock icon
             #[cfg(target_os = "macos")]
             if let RunEvent::Reopen { .. } = &_event {
-                if let Some(window) = _app_handle.get_webview_window("main") {
-                    let _ = window.show();
-                    let _ = window.unminimize();
-                    let _ = window.set_focus();
-                }
+                commands::window::show_main(_app_handle);
             }
         });
 }

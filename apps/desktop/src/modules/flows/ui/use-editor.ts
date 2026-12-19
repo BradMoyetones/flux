@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { useAtomValue, useSetAtom } from 'jotai';
+import { getDefaultStore, useAtomValue, useSetAtom } from 'jotai';
 import type { Viewport } from '@xyflow/react';
 import { toast } from 'sonner';
 import type { NodeSpec } from '@flux/api';
@@ -33,6 +33,22 @@ interface EditorLayout {
 const layoutScope = tabScopedAtom<EditorLayout>({ left: true, right: null, chat: false, run: null });
 
 export const useEditorLayout = () => useAtomValue(layoutScope.family(useTabId()));
+
+/**
+ * Abre el flujo (o vuelve a su pestaña) en esa ejecución. Con `nodeId`, el nodo que la detuvo
+ * queda elegido y con sus ajustes a la vista.
+ */
+export function openRun({ path, runId, nodeId }: { path: string; runId: string; nodeId: string | null }) {
+    const tabId = tabActions.open(flowTabPath(path));
+    if (!tabId) return;
+    getDefaultStore().set(layoutScope.family(tabId), (layout) => ({
+        ...layout,
+        bottom: true,
+        run: runId,
+        node: nodeId ?? undefined,
+        right: nodeId ? { kind: 'node', id: nodeId, tab: 'config' } : layout.right,
+    }));
+}
 
 /** Lo que se puede hacer en el editor, desde sus botones, sus menús y el teclado. */
 export function useEditor() {

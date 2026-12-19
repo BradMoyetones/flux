@@ -1,6 +1,32 @@
-use tauri::{AppHandle, Manager};
-use tauri_plugin_notification::NotificationExt;
 use chrono::Local;
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager};
+use tauri_plugin_notification::NotificationExt;
+
+/// Lo que se abre al hacer clic en un aviso. La interfaz lo recibe con `OPEN_EVENT`.
+#[derive(Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum Target {
+    /// Una ejecución guardada y, si falló, el nodo que la detuvo.
+    Run { path: String, run_id: String, node_id: Option<String> },
+    WhatsApp,
+}
+
+const OPEN_EVENT: &str = "notification://open";
+/// Dónde va el `Target` dentro del aviso.
+const TARGET: &str = "target";
+
+/// Al hacer clic en un aviso, muestra Flux y abre a lo que se refiere. En Windows solo llega
+/// mientras el aviso está en pantalla, no desde el centro de notificaciones.
+pub fn open_on_click(app: &AppHandle) -> Result<(), tauri_plugin_notification::Error> {
+    let handle = app.clone();
+    app.notification().on_action(move |action| {
+        crate::commands::window::show_main(&handle);
+        if let Some(target) = action.notification().and_then(|n| n.extra().get(TARGET)) {
+            let _ = handle.emit_to("main", OPEN_EVENT, target);
+        }
+    })
+}
 
 #[derive(Debug, Clone, Copy)]
 pub enum NotificationType {
@@ -15,6 +41,7 @@ fn evaluate_and_send(
     notif_type: NotificationType,
     title: &str,
     body: &str,
+    target: Option<Target>,
 ) -> Result<(), String> {
     let config = crate::storage::config::get_notification_config(app);
 
@@ -48,7 +75,7 @@ fn evaluate_and_send(
         }
     }
 
-    send(app, title, body, config.sound)
+    send(app, title, body, config.sound, target)
 }
 
 /// El sonido normal de avisos, que cada sistema llama de una forma.
@@ -60,29 +87,56 @@ const SOUND: &str = if cfg!(target_os = "macos") {
     "message-new-instant"
 };
 
-fn send(app: &AppHandle, title: &str, body: &str, sound: bool) -> Result<(), String> {
+fn send(app: &AppHandle, title: &str, body: &str, sound: bool, target: Option<Target>) -> Result<(), String> {
     let mut notification = app.notification().builder().title(title).body(body);
     if sound {
         notification = notification.sound(SOUND);
     }
-    notification.show().map_err(|e| e.to_string())
+    if let Some(target) = target {
+        notification = notification.extra(TARGET, target);
+    }
+    notification.show().map_err(|e| e.to_string())?;
+    #[cfg(target_os = "macos")]
+    forget_old(app);
+    Ok(())
 }
 
-pub fn notify_flow_success(app: &AppHandle, flow_name: &str) -> Result<(), String> {
+/// macOS guarda los avisos hasta que alguien los borra, y por cada uno el plugin ocupa un hilo y
+/// pregunta al sistema dos veces por segundo si le hicieron clic. Se quedan los últimos.
+#[cfg(target_os = "macos")]
+#[allow(deprecated)] // La misma API que usa el plugin.
+fn forget_old(app: &AppHandle) {
+    use objc2_foundation::{NSUserNotification, NSUserNotificationCenter};
+
+    const KEEP: usize = 10;
+    let delivered = |n: &NSUserNotification| n.actualDeliveryDate().map_or(0.0, |d| d.timeIntervalSinceReferenceDate());
+    let _ = app.run_on_main_thread(move || {
+        let center = NSUserNotificationCenter::defaultUserNotificationCenter();
+        let mut shown = center.deliveredNotifications().to_vec();
+        shown.sort_by(|a, b| delivered(b).total_cmp(&delivered(a)));
+        for old in shown.iter().skip(KEEP) {
+            center.removeDeliveredNotification(old);
+        }
+    });
+}
+
+pub fn notify_flow_success(app: &AppHandle, flow_name: &str, target: Option<Target>) -> Result<(), String> {
     evaluate_and_send(
         app,
         NotificationType::FlowSuccess,
         "Flujo Completado",
         &format!("El flujo '{}' ha finalizado con éxito.", flow_name),
+        target,
     )
 }
 
-pub fn notify_flow_error(app: &AppHandle, flow_name: &str, error_message: &str) -> Result<(), String> {
+pub fn notify_flow_error(app: &AppHandle, flow_name: &str, error_message: &str, target: Option<Target>) -> Result<(), String> {
     evaluate_and_send(
         app,
         NotificationType::FlowError,
         "Error en Flujo",
         &format!("Fallo en '{}': {}", flow_name, error_message),
+        target,
     )
 }
 
@@ -92,6 +146,7 @@ pub fn notify_session_disconnect(app: &AppHandle, account: &str, reason: &str) -
         NotificationType::SessionDisconnect,
         &format!("WhatsApp: {account} dejó de funcionar"),
         reason,
+        Some(Target::WhatsApp),
     )
 }
 
@@ -102,5 +157,5 @@ pub fn notify_test(app: &AppHandle) -> Result<(), String> {
         return Ok(());
     }
 
-    send(app, "Flux", "Así se ven los avisos.", config.sound)
+    send(app, "Flux", "Así se ven los avisos.", config.sound, None)
 }

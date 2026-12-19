@@ -31,6 +31,15 @@ pub async fn toggle_fullscreen(window: Window) -> Result<(), AppError> {
     Ok(())
 }
 
+/// Trae la ventana principal al frente, esté oculta, minimizada o detrás de otra.
+pub fn show_main(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
 /// Transición splash → ventana principal. Idempotente: solo la primera llamada
 /// muestra la ventana principal (así el timeout de seguridad no la vuelve a mostrar
 /// si el usuario ya la ocultó en el tray). Si la app arrancó con `--minimized`

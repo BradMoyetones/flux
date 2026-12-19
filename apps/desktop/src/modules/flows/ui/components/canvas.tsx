@@ -57,6 +57,14 @@ export function Canvas() {
         return () => clearTimeout(timer);
     }, [ready, picked, flow, flowToScreenPosition, setCenter, getZoom]);
 
+    // El panel también se abre sin tocar el lienzo (desde un aviso del sistema): ahí se marca el nodo.
+    useEffect(() => {
+        if (!ready || !picked) return;
+        const { nodes, onNodesChange } = flow.getState();
+        if (nodes.some((node) => node.id === picked && !node.selected))
+            onNodesChange(nodes.map(({ id }) => ({ id, type: 'select', selected: id === picked })));
+    }, [ready, picked, flow]);
+
     const running = new Set(nodes.filter((node) => node.data.status === 'running').map((node) => node.id));
 
     const onDrop = (event: DragEvent) => {
