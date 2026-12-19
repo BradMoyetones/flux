@@ -9,7 +9,7 @@ import { useNodeSpecs } from '../../plugins/specs';
 import { useEditor, useEditorLayout } from '../use-editor';
 import { NODE_DRAG } from './palette';
 
-const FIT = { maxZoom: 1, padding: 0.12 };
+const FIT = { maxZoom: 1, padding: '6%' } as const;
 const DELETE_KEYS = ['Backspace', 'Delete'];
 
 export function Canvas() {
@@ -60,9 +60,9 @@ export function Canvas() {
     // El panel también se abre sin tocar el lienzo (desde un aviso del sistema): ahí se marca el nodo.
     useEffect(() => {
         if (!ready || !picked) return;
-        const { nodes, onNodesChange } = flow.getState();
+        const { nodes, setNodes } = flow.getState();
         if (nodes.some((node) => node.id === picked && !node.selected))
-            onNodesChange(nodes.map(({ id }) => ({ id, type: 'select', selected: id === picked })));
+            setNodes(nodes.map((node) => ({ ...node, selected: node.id === picked })));
     }, [ready, picked, flow]);
 
     const running = new Set(nodes.filter((node) => node.data.status === 'running').map((node) => node.id));

@@ -4,15 +4,11 @@ import { getDefaultStore } from 'jotai';
 import {
   Connection,
   Edge,
-  EdgeChange,
   Node,
-  NodeChange,
   addEdge,
   OnNodesChange,
   OnEdgesChange,
   OnConnect,
-  applyNodeChanges,
-  applyEdgeChanges,
 } from '@xyflow/react';
 import { toast } from 'sonner';
 import {
@@ -431,17 +427,9 @@ function createFlowStore(enableDrafts: boolean): { store: FlowStoreApi; dispose:
       }
     },
 
-    onNodesChange: (changes: NodeChange<AppNode>[]) => {
-      set({
-        nodes: applyNodeChanges(changes, get().nodes),
-      });
-    },
+    onNodesChange: (changes) => set({ nodes: changes.applyTo(get().nodes) }),
 
-    onEdgesChange: (changes: EdgeChange[]) => {
-      set({
-        edges: applyEdgeChanges(changes, get().edges),
-      });
-    },
+    onEdgesChange: (changes) => set({ edges: changes.applyTo(get().edges) }),
 
     onConnect: (connection: Connection) => {
       set({
