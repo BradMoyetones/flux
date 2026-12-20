@@ -4,12 +4,12 @@ import { cn } from 'cn';
 import type { NodeSpec } from '@flux/api';
 import { BaseHandle } from '@flux/ui/react-flow/base-handle';
 import { LabeledHandle } from '@flux/ui/react-flow/labeled-handle';
-import { ANYWHERE, handleId, SIDES, type Side } from '../core/sides';
+import { ANYWHERE, handleId, HEADER_DOT, SIDES, type Side } from '../core/sides';
 
 type Outputs = NodeSpec['outputs'];
 
 /** A la altura de la cabecera, para que las conexiones salgan rectas aunque un nodo crezca. */
-const AT_HEADER = { top: 28 };
+const AT_HEADER = { top: HEADER_DOT };
 const PLACE: Partial<Record<Side, CSSProperties>> = { left: AT_HEADER, right: AT_HEADER };
 
 const DOT =
@@ -55,6 +55,7 @@ export function NodeHandles({ id, outputs }: { id: string; outputs: Outputs }) {
                     type="source"
                     position={side as Position}
                     isConnectableStart={startsFrom(side)}
+                    title={startsFrom(side) ? 'Arrastra para conectar. Un clic añade el nodo que sigue' : undefined}
                     style={PLACE[side]}
                     className={cn(
                         DOT,

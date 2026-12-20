@@ -6,21 +6,22 @@ import {
     ReactFlow,
     useNodesInitialized,
     useReactFlow,
-    useViewport,
     type AriaLabelConfig,
 } from '@xyflow/react';
-import { Maximize, Minus, Plus, Workflow } from 'lucide-react';
-import { Button } from '@flux/ui/button';
+import { Workflow } from 'lucide-react';
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@flux/ui/empty';
 import { useFlowStore, useFlowStoreApi } from '../../core/use-flow-store';
 import { FlowNode } from '../../plugins/flow-node';
 import { useNodeSpecs } from '../../plugins/specs';
 import { useConnections } from '../use-connections';
 import { useEditor, useEditorLayout } from '../use-editor';
+import { useNextNode } from '../use-next-node';
+import { CanvasTools, FIT } from './canvas-tools';
 import { FlowEdge } from './flow-edge';
+import { NextNodePicker } from './next-node';
+import { Overview } from './overview';
 import { NODE_DRAG } from './palette';
 
-const FIT = { maxZoom: 1, padding: '6%' } as const;
 const DELETE_KEYS = ['Backspace', 'Delete'];
 const EDGE_TYPES = { flow: FlowEdge };
 const DIRECTIONS: Record<string, string> = { up: 'arriba', down: 'abajo', left: 'la izquierda', right: 'la derecha' };
@@ -32,11 +33,13 @@ const ARIA_LABELS: Partial<AriaLabelConfig> = {
         `El nodo se movió hacia ${DIRECTIONS[direction] ?? direction}. Ahora está en ${x}, ${y}`,
     'edge.a11yDescription.default': 'Enter o Espacio elige la conexión. Suprimir la elimina y Escape cancela.',
     'handle.ariaLabel': 'Punto de conexión',
+    'minimap.ariaLabel': 'Mapa del flujo',
 };
 
 export function Canvas() {
     const { nodes, onNodesChange, onEdgesChange } = useFlowStore();
-    const connections = useConnections();
+    const { next, dropped, clicked, close } = useNextNode();
+    const connections = useConnections(dropped);
     const flow = useFlowStoreApi();
     const specs = useNodeSpecs();
     const { right, viewport } = useEditorLayout();
@@ -44,6 +47,8 @@ export function Canvas() {
     const { screenToFlowPosition, flowToScreenPosition, fitView, setCenter, getZoom, setViewport } = useReactFlow();
     const ready = useNodesInitialized();
     const box = useRef<HTMLDivElement>(null);
+    const settling = useRef<ReturnType<typeof setTimeout>>(undefined);
+    useEffect(() => () => clearTimeout(settling.current), []);
 
     // `default` dibuja los nodos de un tipo que esta versión no conoce.
     const nodeTypes = useMemo(
@@ -113,11 +118,15 @@ export function Canvas() {
                     deleteKeyCode={DELETE_KEYS}
                     onNodesChange={onNodesChange}
                     onEdgesChange={onEdgesChange}
+                    onMove={() => clearTimeout(settling.current)}
                     onMoveEnd={(_, next) => {
-                        // Entre dos píxeles el texto se ve borroso: al soltar, el lienzo cae en uno entero.
-                        const snapped = { ...next, x: Math.round(next.x), y: Math.round(next.y) };
-                        if (snapped.x !== next.x || snapped.y !== next.y) setViewport(snapped);
-                        arrange({ viewport: snapped });
+                        arrange({ viewport: next });
+                        // Entre dos píxeles el texto se ve borroso: al parar, el lienzo cae en uno entero.
+                        // Solo al parar: si ya empezó otro movimiento, lo cortaría.
+                        settling.current = setTimeout(() => {
+                            const snapped = { ...next, x: Math.round(next.x), y: Math.round(next.y) };
+                            if (snapped.x !== next.x || snapped.y !== next.y) setViewport(snapped);
+                        }, 100);
                     }}
                     // Lo mismo con los nodos: se mueven de píxel en píxel.
                     snapToGrid
@@ -127,11 +136,15 @@ export function Canvas() {
                         event.dataTransfer.dropEffect = 'move';
                     }}
                     onDrop={onDrop}
-                    onNodeClick={(_, node) => openNode(node.id)}
+                    // Un clic en un punto pone el nodo que sigue; en el resto del nodo, abre sus ajustes.
+                    connectOnClick={false}
+                    onNodeClick={(event, node) => clicked(event, node.id) || openNode(node.id)}
                     onPaneClick={() => arrange({ right: null })}
                 >
                     <Background color="color-mix(in srgb, var(--muted-foreground) 45%, transparent)" />
-                    <Zoom />
+                    <CanvasTools />
+                    <Overview />
+                    {next && <NextNodePicker next={next} onClose={close} />}
                     {!nodes.length && (
                         <Panel
                             position="top-center"
@@ -156,38 +169,4 @@ export function Canvas() {
     );
 }
 
-const SMOOTH = { duration: 200 };
 const SNAP: [number, number] = [1, 1];
-
-function Zoom() {
-    const { zoom } = useViewport();
-    const { zoomIn, zoomOut, zoomTo, fitView } = useReactFlow();
-    return (
-        <Panel position="bottom-left" className="!m-2 flex items-center rounded-md border bg-card p-0.5">
-            <Button variant="ghost" size="icon-xs" aria-label="Alejar" onClick={() => zoomOut(SMOOTH)}>
-                <Minus />
-            </Button>
-            <Button
-                variant="ghost"
-                size="xs"
-                className="w-11 px-0 font-normal tabular-nums"
-                title="Volver al 100 %"
-                onClick={() => zoomTo(1, SMOOTH)}
-            >
-                {Math.round(zoom * 100)} %
-            </Button>
-            <Button variant="ghost" size="icon-xs" aria-label="Acercar" onClick={() => zoomIn(SMOOTH)}>
-                <Plus />
-            </Button>
-            <Button
-                variant="ghost"
-                size="icon-xs"
-                aria-label="Ver todo el flujo"
-                title="Ver todo el flujo"
-                onClick={() => fitView({ ...FIT, ...SMOOTH })}
-            >
-                <Maximize />
-            </Button>
-        </Panel>
-    );
-}

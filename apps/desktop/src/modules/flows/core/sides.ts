@@ -4,6 +4,9 @@ export type Side = (typeof SIDES)[number];
 
 export const isSide = (value: unknown): value is Side => SIDES.includes(value as Side);
 
+/** A qué altura del nodo están los puntos de los lados: la de la cabecera. */
+export const HEADER_DOT = 28;
+
 /** Soltar aquí una conexión es soltarla en el nodo, sin elegir lado. */
 export const ANYWHERE = 'anywhere';
 

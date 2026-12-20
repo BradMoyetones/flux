@@ -64,6 +64,8 @@
     --xy-edge-stroke-selected: var(--primary);
     --xy-connectionline-stroke: var(--primary);
     --xy-connectionline-stroke-width: 1.5;
+    --xy-minimap-background-color: var(--card);
+    --xy-minimap-mask-background-color: color-mix(in srgb, var(--muted-foreground) 25%, transparent);
 }
 .react-flow__edge:hover:not(.selected) .react-flow__edge-path {
     stroke: var(--muted-foreground);

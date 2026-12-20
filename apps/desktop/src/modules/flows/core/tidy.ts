@@ -1,0 +1,59 @@
+import dagre from '@dagrejs/dagre';
+import { boxOf, reaches } from './connections';
+import type { AppEdge, AppNode } from './flow-document';
+import { HEADER_DOT } from './sides';
+
+/** Hacia dónde se lee el flujo. */
+export type Direction = 'right' | 'down';
+
+/**
+ * Coloca el flujo entero, sin líneas que se crucen si se puede evitar. Quien va después queda más
+ * a la derecha (o más abajo) y las salidas de un nodo conservan su orden. El flujo empieza donde estaba.
+ */
+export function tidyNodes(
+    nodes: AppNode[],
+    edges: AppEdge[],
+    direction: Direction,
+    portsOf: (node: AppNode) => string[]
+): AppNode[] {
+    const graph = new dagre.graphlib.Graph();
+    graph.setDefaultEdgeLabel(() => ({}));
+    graph.setGraph(
+        direction === 'right'
+            ? { rankdir: 'LR', nodesep: 40, ranksep: 64 }
+            : { rankdir: 'TB', nodesep: 48, ranksep: 64 }
+    );
+
+    for (const node of nodes) {
+        const { width, height } = boxOf(node);
+        // dagre alinea los centros y las líneas salen de la cabecera: con ella en el centro, van rectas.
+        const reach = 2 * Math.max(HEADER_DOT, height - HEADER_DOT);
+        graph.setNode(node.id, { width, height: direction === 'right' ? reach : height });
+    }
+    for (const { source, target } of edges) graph.setEdge(source, target);
+
+    // «Sí» va antes que «No». Dos órdenes que se contradicen no tienen solución: vale el primero.
+    const order: { source: string; target: string }[] = [];
+    for (const node of nodes) {
+        const children = portsOf(node).flatMap((port) =>
+            edges.filter((e) => e.source === node.id && e.sourceHandle === port).map((e) => e.target)
+        );
+        children.slice(1).forEach((target, i) => {
+            if (!reaches(order, target, children[i])) order.push({ source: children[i], target });
+        });
+    }
+    dagre.layout(graph, { constraints: order.map(({ source, target }) => ({ left: source, right: target })) });
+
+    const corners = nodes.map((node) => {
+        const { width, height } = boxOf(node);
+        const { x, y } = graph.node(node.id) as { x: number; y: number };
+        return { x: x - width / 2, y: y - (direction === 'right' ? HEADER_DOT : height / 2) };
+    });
+    const shift = (axis: 'x' | 'y') =>
+        Math.min(...nodes.map((n) => n.position[axis])) - Math.min(...corners.map((c) => c[axis]));
+    const [dx, dy] = [shift('x'), shift('y')];
+    return nodes.map((node, i) => ({
+        ...node,
+        position: { x: Math.round(corners[i].x + dx), y: Math.round(corners[i].y + dy) },
+    }));
+}
