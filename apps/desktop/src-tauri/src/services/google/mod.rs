@@ -3,31 +3,27 @@
 //!
 //! Cada cuenta tiene un solo permiso para todos sus servicios: Google los retira todos a la vez.
 
-mod loopback;
 mod oauth;
 mod session;
 
 use std::collections::{BTreeSet, HashMap};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
-use tauri_plugin_opener::OpenerExt;
 
 use crate::errors::AppError;
+use crate::services::browser::{self, Loopback, Attempt};
 use crate::services::mcp::Server;
 use crate::services::notifications::notify_session_disconnect;
 use crate::state::{GoogleAccount, GoogleConfig};
 use crate::storage::config::ConfigService;
 use crate::storage::secrets::Secrets;
-use loopback::Loopback;
 use oauth::{App, Grant, Refused, Request};
 pub use session::{read, related, Session};
 
-/// Lo que se espera a que la persona acepte en el navegador.
-const PATIENCE: Duration = Duration::from_secs(300);
 /// Un token se cambia un poco antes de que caduque.
 const MARGIN: Duration = Duration::from_secs(60);
 /// Dónde queda en el llavero el secreto de la app. No puede coincidir con un correo.
@@ -94,7 +90,7 @@ pub struct Google {
     /// Los de acceso duran una hora: no se guardan.
     tokens: tokio::sync::Mutex<HashMap<String, (String, Instant)>>,
     /// La conexión que espera a la persona en el navegador.
-    attempt: Mutex<Option<tokio::task::AbortHandle>>,
+    attempt: Attempt,
 }
 
 impl Google {
@@ -127,21 +123,11 @@ impl Google {
     /// Devuelve el correo. Un intento nuevo sustituye al anterior.
     pub async fn connect(self: &Arc<Self>, services: BTreeSet<Service>, account: Option<String>) -> Result<String, AppError> {
         let google = Arc::clone(self);
-        let task = tokio::spawn(async move {
-            let late = |_| AppError::Google("Pasaron cinco minutos sin respuesta del navegador: vuelve a intentarlo".into());
-            tokio::time::timeout(PATIENCE, google.ask(services, account)).await.map_err(late)?
-        });
-        if let Some(before) = self.attempt().replace(task.abort_handle()) {
-            before.abort();
-        }
-        let cancelled = |_| AppError::Google("Se canceló la conexión con Google".into());
-        task.await.map_err(cancelled)?
+        self.attempt.run(async move { google.ask(services, account).await }).await
     }
 
     pub fn cancel(&self) {
-        if let Some(attempt) = self.attempt().take() {
-            attempt.abort();
-        }
+        self.attempt.cancel();
     }
 
     /// Deja de usar un servicio. Con el último, le devuelve a Google todos los permisos de la cuenta.
@@ -224,17 +210,17 @@ impl Google {
         let mut services = services;
         services.extend(account.as_deref().and_then(|email| self.account(email)).into_iter().flat_map(|a| a.services));
 
-        let loopback = Loopback::open().await.map_err(AppError::Google)?;
+        let loopback = Loopback::open().await.map_err(AppError::Connection)?;
         let (request, redirect) = (Request::new(), loopback.url.clone());
         let scopes: Vec<_> = ["openid", "email"].into_iter().chain(services.iter().flat_map(|s| s.scopes().iter().copied())).collect();
         let url = request.consent_url(&app, &redirect, &scopes.join(" "), account.as_deref());
-        self.app.opener().open_url(url, None::<&str>).map_err(|e| AppError::Google(format!("No se pudo abrir el navegador: {e}")))?;
+        browser::open(&self.app, &url).map_err(AppError::Connection)?;
         let answer = loopback.answer(&request.state).await;
         crate::commands::window::show_main(&self.app);
 
         let refused = |refused| match refused {
-            Refused::Expired => AppError::Google("El permiso caducó antes de usarlo: vuelve a intentarlo".into()),
-            Refused::Because(reason) => AppError::Google(reason),
+            Refused::Expired => AppError::Connection("El permiso caducó antes de usarlo: vuelve a intentarlo".into()),
+            Refused::Because(reason) => AppError::Connection(reason),
         };
         let Some(code) = answer.get("code") else {
             let of = |key: &str| answer.get(key).map(String::as_str).unwrap_or_default();
@@ -246,7 +232,7 @@ impl Google {
 
     /// Guarda la cuenta que acaba de aceptar.
     async fn welcome(&self, grant: &Grant, asked: &BTreeSet<Service>) -> Result<String, AppError> {
-        let problem = |text: String| Err(AppError::Google(text));
+        let problem = |text: String| Err(AppError::Connection(text));
         let (Some(email), Some(refresh)) = (grant.email(), grant.refresh_token.as_deref()) else {
             return problem("Google no mandó los datos de la cuenta: vuelve a intentarlo".into());
         };
@@ -272,7 +258,7 @@ impl Google {
     fn client(&self) -> Result<App, AppError> {
         let id = self.config.read(|c| c.google.client_id.clone());
         let secret = self.secrets.get(APP_SECRET)?.filter(|_| !id.is_empty());
-        let secret = secret.ok_or_else(|| AppError::Google("Falta la app de Google Cloud. Créala en Ajustes › Conexiones".into()))?;
+        let secret = secret.ok_or_else(|| AppError::Connection("Falta la app de Google Cloud. Créala en Ajustes › Conexiones".into()))?;
         Ok(App { id, secret })
     }
 
@@ -294,9 +280,6 @@ impl Google {
         })
     }
 
-    fn attempt(&self) -> std::sync::MutexGuard<'_, Option<tokio::task::AbortHandle>> {
-        self.attempt.lock().unwrap_or_else(|e| e.into_inner())
-    }
 }
 
 fn expired(email: &str) -> String {

@@ -20,6 +20,28 @@ export interface ConnectedAccount {
     detail?: string;
 }
 
+/** Cómo se llama lo que se conecta: «cuenta», «servidor»… */
+export interface Noun {
+    one: string;
+    many: string;
+    masculine?: boolean;
+}
+
+/** Las frases que nombran lo que se conecta. */
+export function wordsFor({ one, many, masculine }: Noun = { one: 'cuenta', many: 'cuentas' }) {
+    const o = masculine ? 'o' : 'a';
+    return {
+        many,
+        Many: many[0].toUpperCase() + many.slice(1),
+        several: `Puedes tener vari${o}s y elegir un${masculine ? '' : 'a'} en cada nodo.`,
+        connect: `Conectar ${masculine ? 'un' : 'una'} ${one}`,
+        choose: `Elegir ${one}`,
+        none: `Ningun${o} conectad${o}`,
+        missing: `Est${masculine ? 'e' : 'a'} ${one} no está conectad${o} aquí: elige otr${o} o conéctal${o}`,
+        pick: (name: string) => `Elige ${masculine ? 'el' : 'la'} ${one} de ${name}`,
+    };
+}
+
 /** Un servicio con cuentas. Los nodos que lo usan dicen su `id` en Rust (`NodeSpec.connector`). */
 export interface Connector {
     id: string;
@@ -28,6 +50,8 @@ export interface Connector {
     /** Otras palabras con las que se puede buscar. */
     keywords: string;
     logo: { Icon: IconType; color?: string };
+    /** Sin él, «cuenta». */
+    noun?: Noun;
     /** Lo que hay que saber antes de conectarlo. */
     notice?: string;
     /** Sus cuentas: como hook, y una vez. */
@@ -53,11 +77,12 @@ export function useConnectorUsers(connector: string): ConnectorUse[] | null {
 }
 
 /** Para avisar antes de quitar una cuenta: qué flujos dejan de funcionar. Vacío si ninguno la usa. */
-export function whoUses(users: ConnectorUse[], account: string): string {
+export function whoUses(users: ConnectorUse[], account: string, masculine = false): string {
+    const it = masculine ? 'lo' : 'la';
     const names = users.filter((u) => u.accounts.includes(account)).map((u) => `«${u.name}»`);
     if (!names.length) return '';
     const shown = names.slice(0, 3).join(', ') + (names.length > 3 ? ` y ${names.length - 3} más` : '');
     return names.length === 1
-        ? `El flujo ${shown} la usa y dejará de funcionar.`
-        : `Los flujos ${shown} la usan y dejarán de funcionar.`;
+        ? `El flujo ${shown} ${it} usa y dejará de funcionar.`
+        : `Los flujos ${shown} ${it} usan y dejarán de funcionar.`;
 }

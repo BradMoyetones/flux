@@ -355,6 +355,40 @@ export interface GoogleConfig {
   accounts: GoogleAccount[];
 }
 
+/** Cómo entra Flux en un servidor MCP. La clave o el permiso van en el llavero. */
+export type McpAccess = 'open' | 'key' | 'login';
+
+/** Lo que la persona decidió sobre una herramienta. Sin decidir, un agente pide permiso si puede cambiar algo. */
+export type McpPermission = 'allow' | 'ask' | 'block';
+
+export interface McpServer {
+  name: string;
+  url: string;
+  access: McpAccess;
+  /** Dónde va la clave, si tiene. */
+  header: string;
+  tools: Record<string, McpPermission>;
+  /** Ya no acepta la clave o el permiso: hay que conectarlo otra vez. */
+  expired: boolean;
+}
+
+export interface McpTool {
+  name: string;
+  description: string;
+  /** Puede cambiar algo, según el servidor. */
+  acts: boolean;
+  permission: McpPermission | null;
+}
+
+export interface NewMcpServer {
+  name: string;
+  url: string;
+  /** Vacío: Authorization. */
+  header: string;
+  /** Vacío: sin clave, o con una cuenta si el servidor la pide. */
+  key: string;
+}
+
 export interface AppConfig {
   isFirstTime: boolean;
   userName: string;
@@ -372,6 +406,7 @@ export interface AppConfig {
   lastVersion: string;
   ai: AiConfig;
   google: GoogleConfig;
+  mcp: McpServer[];
 }
 
 /**

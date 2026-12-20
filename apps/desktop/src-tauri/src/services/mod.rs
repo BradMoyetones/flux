@@ -1,6 +1,7 @@
 pub mod ai;
 pub mod approvals;
 pub mod autostart;
+pub mod browser;
 pub mod folder;
 pub mod google;
 pub mod mcp;

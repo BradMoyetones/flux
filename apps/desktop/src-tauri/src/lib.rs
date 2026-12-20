@@ -166,6 +166,8 @@ pub fn run() {
             let google_secrets = storage::secrets::Secrets::in_keychain(&app.config().identifier, "google");
             let google = Arc::new(services::google::Google::new(app.handle().clone(), Arc::clone(&config), google_secrets));
 
+            let mcp = Arc::new(services::mcp::connections::Connections::new(app.handle().clone(), Arc::clone(&config)));
+
             let app_state = Arc::new(crate::state::AppState {
                 wa_manager: Arc::clone(&wa_manager),
                 config,
@@ -176,8 +178,9 @@ pub fn run() {
                 library: storage::library::Library::new(Arc::clone(&db)),
                 db,
                 scheduler: Arc::new(scheduler),
-                registry: Arc::new(crate::plugins::build_registry(app.handle(), &wa_manager, &google)),
+                registry: Arc::new(crate::plugins::build_registry(app.handle(), &wa_manager, &google, &mcp)),
                 google,
+                mcp,
                 turns: Default::default(),
                 last_contexts: Default::default(),
                 tests: Default::default(),

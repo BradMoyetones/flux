@@ -1,5 +1,8 @@
 //! Un servidor MCP: otro programa, remoto o en este equipo, que ofrece herramientas por HTTP.
 
+pub mod connections;
+mod login;
+
 use std::collections::HashMap;
 use std::future::Future;
 use std::time::Duration;
@@ -68,7 +71,7 @@ impl Server {
 /// Lo que le sirve a la persona de un fallo de `rmcp`, que lo envuelve en sus propios tipos.
 fn reason(error: &str) -> String {
     if ["HTTP 401", "HTTP 403", "Auth required", "Insufficient scope"].iter().any(|sign| error.contains(sign)) {
-        return format!("{REJECTED}: revisa las cabeceras");
+        return format!("{REJECTED}: revisa la clave");
     }
     if error.contains("error sending request") {
         return "Nadie responde en esa dirección: comprueba que está bien escrita y que el servidor está encendido".into();
@@ -102,7 +105,7 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}/mcp", listener.local_addr().unwrap());
         let server = Server { url, headers: vec![] };
-        for (status, expected) in [("401 Unauthorized", "revisa las cabeceras"), ("404 Not Found", "404")] {
+        for (status, expected) in [("401 Unauthorized", "revisa la clave"), ("404 Not Found", "404")] {
             let reply = async {
                 let (mut socket, _) = listener.accept().await.unwrap();
                 let _ = socket.read(&mut [0; 4096]).await;

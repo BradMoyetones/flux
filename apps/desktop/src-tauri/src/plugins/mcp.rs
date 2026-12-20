@@ -1,13 +1,17 @@
-//! Usa las herramientas de un servidor MCP: una en concreto, o todas si cuelga de un agente.
+//! Usa las herramientas de un servidor MCP conectado: una en concreto, o todas si cuelga de un agente.
+
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use serde_json::{json, Map, Value};
 
+use crate::engine::interpolate::to_text;
 use crate::engine::registry::{Call, Failure, NodePlugin, Offer, Output};
-use crate::engine::spec::{Field, NodeSpec, NETWORK};
-use crate::services::mcp::Server;
+use crate::engine::spec::{Connector, Field, NodeSpec, NETWORK};
+use crate::services::mcp::connections::{changes, Connections, Known};
+use crate::state::McpPermission;
 
-pub struct McpPlugin;
+pub struct McpPlugin(pub Arc<Connections>);
 
 pub fn spec() -> NodeSpec {
     NodeSpec {
@@ -17,12 +21,11 @@ pub fn spec() -> NodeSpec {
         icon: "Plug",
         color: "#3b82f6",
         category: NETWORK,
-        summary: &["url", "tool"],
+        summary: &["server", "tool"],
         external: true,
+        connector: Some(Connector { id: "mcp", account: "server" }),
         fields: vec![
-            Field::text("url", "Dirección").required().placeholder("https://mcp.ejemplo.com/mcp"),
-            Field::key_value("headers", "Cabeceras")
-                .help("Si pide una clave, suele ir en Authorization, como Bearer {{vars.MI_CLAVE}}."),
+            Field::custom("server", "Servidor", "mcp-account", "").required(),
             Field::select("use", "Herramientas", &[("all", "Las elige un agente"), ("one", "Una en concreto")])
                 .help("Para que las elija un agente, conéctalo a su salida «Herramientas». Con «Probar» ves cuáles hay."),
             Field::text("only", "Solo estas")
@@ -36,17 +39,14 @@ pub fn spec() -> NodeSpec {
     }
 }
 
-fn server(config: &Value) -> Server {
-    let text = |value: &Value| crate::engine::interpolate::to_text(value);
-    let headers = config["headers"].as_array().into_iter().flatten().map(|row| (text(&row["key"]), text(&row["value"]))).collect();
-    Server { url: text(&config["url"]).trim().to_string(), headers }
+fn server(config: &Value) -> String {
+    to_text(&config["server"]).trim().to_string()
 }
 
 pub fn offer(tool: rmcp::model::Tool) -> Offer {
     Offer {
         description: tool.description.clone().unwrap_or_default().into_owned(),
-        // Lo dice el propio servidor: vale porque es uno que la persona eligió.
-        acts: tool.annotations.as_ref().and_then(|a| a.read_only_hint) != Some(true),
+        acts: changes(&tool),
         input: Value::Object((*tool.input_schema).clone()),
         name: tool.name.into_owned(),
     }
@@ -84,11 +84,13 @@ impl NodePlugin for McpPlugin {
 
     async fn offers(&self, config: &Value) -> Result<Vec<Offer>, String> {
         let only: Vec<&str> = config["only"].as_str().unwrap_or_default().split(',').map(str::trim).filter(|name| !name.is_empty()).collect();
-        let tools = server(config).tools().await?;
+        let tools = self.0.tools(&server(config)).await?;
         if let Some(unknown) = only.iter().find(|name| !tools.iter().any(|t| t.name == **name)) {
             return Err(format!("El servidor MCP no tiene la herramienta «{unknown}»"));
         }
-        Ok(tools.into_iter().filter(|t| only.is_empty() || only.contains(&t.name.as_ref())).map(offer).collect())
+        let wanted = |t: &&Known| only.is_empty() || only.contains(&t.name.as_str());
+        let usable = tools.iter().filter(wanted).filter(|t| t.permission != Some(McpPermission::Block));
+        Ok(usable.map(|t| Offer { name: t.name.clone(), description: t.description.clone(), input: t.input.clone(), acts: t.asks() }).collect())
     }
 
     async fn execute(&self, Call { config, given, .. }: Call<'_>) -> Result<Output, Failure> {
@@ -98,7 +100,7 @@ impl NodePlugin for McpPlugin {
             None => (&config["tool"], &config["arguments"]),
         };
         let input = arguments(input).map_err(Failure::permanent)?;
-        Ok(server(config).call(tool.as_str().unwrap_or_default().trim(), input).await?.into())
+        Ok(self.0.call(&server(config), tool.as_str().unwrap_or_default().trim(), input).await?.into())
     }
 }
 

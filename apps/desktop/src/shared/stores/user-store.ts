@@ -23,6 +23,7 @@ type ConfigFields = Pick<
     | 'notifications'
     | 'ai'
     | 'google'
+    | 'mcp'
 >;
 
 const pickFields = (c: AppConfig): ConfigFields => ({
@@ -36,6 +37,7 @@ const pickFields = (c: AppConfig): ConfigFields => ({
     notifications: c.notifications,
     ai: c.ai,
     google: c.google,
+    mcp: c.mcp,
 });
 
 const DEFAULT_NOTIFICATIONS: NotificationConfig = {
@@ -104,6 +106,7 @@ export const useUserStore = create<UserState>((set, get) => {
         notifications: { ...DEFAULT_NOTIFICATIONS },
         ai: DEFAULT_AI,
         google: { clientId: '', accounts: [] },
+        mcp: [],
 
         finishOnboarding: false,
         setFinishOnboarding: (val) => set({ finishOnboarding: val }),

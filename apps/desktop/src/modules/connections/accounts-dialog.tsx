@@ -1,9 +1,9 @@
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@flux/ui/dialog';
-import type { Connector } from './connector';
+import { wordsFor, type Connector } from './connector';
 
 /** Las cuentas de un conector sin salir del flujo. */
 export function AccountsDialog({
-    connector: { name, Accounts },
+    connector: { name, noun, Accounts },
     ...props
 }: {
     connector: Connector;
@@ -14,7 +14,9 @@ export function AccountsDialog({
         <Dialog {...props}>
             <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
                 <DialogHeader>
-                    <DialogTitle>Cuentas de {name}</DialogTitle>
+                    <DialogTitle>
+                        {wordsFor(noun).Many} de {name}
+                    </DialogTitle>
                     <DialogDescription>
                         Las comparten todos los flujos. También están en Ajustes › Conexiones.
                     </DialogDescription>

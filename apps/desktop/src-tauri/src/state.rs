@@ -12,6 +12,7 @@ use crate::services::ai::Effort;
 use crate::services::ai::Ai;
 use crate::services::approvals::Approvals;
 use crate::services::google::{Google, Service};
+use crate::services::mcp::connections::Connections;
 use crate::services::whatsapp_manager::WhatsAppManager;
 use crate::storage::config::ConfigService;
 use crate::storage::db::Db;
@@ -94,6 +95,43 @@ pub struct GoogleAccount {
     pub expired: bool,
 }
 
+/// Un servidor MCP conectado. Su clave o su permiso van en el llavero (ver `services::mcp::connections`).
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct McpServer {
+    /// Con el que lo eligen los nodos.
+    pub name: String,
+    pub url: String,
+    pub access: McpAccess,
+    /// Dónde va la clave, si tiene.
+    #[serde(default)]
+    pub header: String,
+    /// Lo que la persona decidió sobre cada herramienta. Las demás, según lo que diga el servidor.
+    #[serde(default)]
+    pub tools: BTreeMap<String, McpPermission>,
+    /// Ya no acepta la clave o el permiso: hay que conectarlo otra vez.
+    #[serde(default)]
+    pub expired: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum McpAccess {
+    Open,
+    Key,
+    /// Con una cuenta, en el navegador.
+    Login,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum McpPermission {
+    Allow,
+    /// Un agente pide permiso antes.
+    Ask,
+    Block,
+}
+
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct GlobalVariable {
@@ -125,6 +163,7 @@ pub struct AppConfig {
     pub last_version: String,
     pub ai: AiConfig,
     pub google: GoogleConfig,
+    pub mcp: Vec<McpServer>,
 }
 
 impl Default for AppConfig {
@@ -143,6 +182,7 @@ impl Default for AppConfig {
             last_version: String::new(),
             ai: AiConfig::default(),
             google: GoogleConfig::default(),
+            mcp: Vec::new(),
         }
     }
 }
@@ -180,6 +220,7 @@ pub struct AppState {
     pub ai: Ai,
     pub claude_code: ClaudeCode,
     pub google: Arc<Google>,
+    pub mcp: Arc<Connections>,
     /// Lo que un agente espera que la persona apruebe.
     pub approvals: Approvals,
     /// SQLite: índice de workflows e historial de ejecuciones.

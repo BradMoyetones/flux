@@ -4,7 +4,7 @@ import { cn } from 'cn';
 import { Button } from '@flux/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@flux/ui/select';
 import { AccountsDialog } from './accounts-dialog';
-import { TONE_DOT, type Connector } from './connector';
+import { TONE_DOT, wordsFor, type Connector } from './connector';
 
 /** Elige en un nodo con qué cuenta trabaja, y las gestiona sin salir del flujo. */
 export function AccountField({
@@ -21,14 +21,15 @@ export function AccountField({
     const accounts = connector.useAccounts();
     const account = accounts.find((a) => a.id === value);
     const [managing, setManaging] = useState(false);
-    const manage = accounts.length ? 'Gestionar cuentas' : 'Conectar una cuenta';
+    const words = wordsFor(connector.noun);
+    const manage = accounts.length ? `Gestionar ${words.many}` : words.connect;
 
     return (
         <>
             <div className="flex gap-1.5">
                 <Select value={value} onValueChange={onChange}>
                     <SelectTrigger id={id} className="min-w-0 flex-1 text-xs">
-                        <SelectValue placeholder={accounts.length ? 'Elegir cuenta' : 'Ninguna conectada'} />
+                        <SelectValue placeholder={accounts.length ? words.choose : words.none} />
                     </SelectTrigger>
                     <SelectContent>
                         {value && !account && (
@@ -43,7 +44,7 @@ export function AccountField({
                         ))}
                         {!value && !accounts.length && (
                             <SelectItem value="none" disabled className="text-xs">
-                                Conecta una con el botón de al lado
+                                {words.connect} con el botón de al lado
                             </SelectItem>
                         )}
                     </SelectContent>
@@ -67,8 +68,8 @@ export function AccountField({
                 {account
                     ? [account.status, account.detail].filter(Boolean).join(' · ')
                     : value
-                      ? 'Esta cuenta no está conectada aquí: elige otra o conéctala'
-                      : `Elige la cuenta de ${connector.name}`}
+                      ? words.missing
+                      : words.pick(connector.name)}
             </div>
         </>
     );
