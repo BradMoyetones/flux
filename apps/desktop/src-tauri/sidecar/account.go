@@ -179,6 +179,8 @@ func (a *account) onEvent(cli *whatsmeow.Client, evt any) {
 		return
 	}
 	switch evt := evt.(type) {
+	case *events.Message:
+		a.onMessage(cli, evt)
 	case *events.Connected, *events.KeepAliveRestored, *events.PushNameSetting:
 		if cli.IsLoggedIn() && cli.Store.ID != nil {
 			a.m.out.write(stateEvent{

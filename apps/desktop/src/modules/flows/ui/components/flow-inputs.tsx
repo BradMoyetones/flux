@@ -118,7 +118,7 @@ function KeyInput({ value, autoFocus, onChange }: { value: string; autoFocus: bo
     );
 }
 
-/** Los datos con los que corre un horario: no hay nadie delante para darlos. */
+/** Los datos con los que corre un disparador que empieza solo: no hay nadie delante para darlos. */
 export function TriggerInputs({ id }: { id: string }) {
     const inputs = useFlowStore((s) => s.inputs);
     const node = useFlowStore((s) => s.nodes.find((n) => n.id === id));

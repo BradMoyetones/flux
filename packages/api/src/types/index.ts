@@ -243,7 +243,7 @@ export interface WorkflowSummary {
   workspace: string;
   lastStatus: RunStatus | null;
   lastRun: string | null;
-  /** Empieza solo: por un horario o por una carpeta. */
+  /** Empieza solo: por un horario, una carpeta o un mensaje. */
   active: boolean;
   /** Solo si tiene un horario activo. */
   nextRun: string | null;
@@ -375,7 +375,7 @@ export interface ActiveWorkflows {
 
 
 export type RunStatus = 'running' | 'success' | 'error' | 'cancelled' | 'interrupted';
-export type RunTrigger = 'manual' | 'cron' | 'folder' | 'workflow' | (string & {});
+export type RunTrigger = 'manual' | 'cron' | 'folder' | 'whatsapp' | 'workflow' | (string & {});
 
 /** Una ejecución del historial (SQLite). */
 export interface RunRecord {

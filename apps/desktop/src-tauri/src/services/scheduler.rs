@@ -1,5 +1,6 @@
-//! Lanza los flujos que empiezan solos: a la hora que dicen sus nodos «Horario» o cuando pasa algo en
-//! la carpeta de un nodo «Carpeta» (`services::folder`). Cada nodo va por su cuenta.
+//! Lanza los flujos que empiezan solos: a la hora que dicen sus nodos «Horario», cuando pasa algo en la
+//! carpeta de un nodo «Carpeta» (`services::folder`) o cuando llega lo que espera un nodo «Mensaje de
+//! WhatsApp» (`services::messages`). Cada nodo va por su cuenta.
 //!
 //! Reglas de los campos opcionales de un horario (vacío o 0 = sin restricción):
 //!
@@ -40,9 +41,11 @@ use crate::engine::context::ExecutionContext;
 use crate::engine::interpolate::resolve_fields;
 use crate::engine::spec::Field;
 use crate::errors::AppError;
-use crate::models::workflow::{Given, Node, Overlap, Workflow, FOLDER, MIGRATED_SCHEDULE, SCHEDULE};
-use crate::plugins::{folder, trigger};
+use crate::models::workflow::{Given, Node, Overlap, Workflow, FOLDER, MESSAGE, MIGRATED_SCHEDULE, SCHEDULE};
+use crate::plugins::{folder, trigger, whatsapp};
 use crate::services::folder::{self as watched, Watch};
+use crate::services::messages::{self, Listen};
+use crate::state::AppState;
 use crate::storage::file_scanner::write_atomic;
 
 pub const STATE_FILE: &str = "scheduler-state.json";
@@ -60,7 +63,7 @@ enum ScheduleStatus {
     Completed,
 }
 
-/// Un nodo «Horario» o «Carpeta» de un flujo activo.
+/// Un disparador de un flujo activo.
 #[derive(Serialize, Deserialize, Clone)]
 struct ScheduleEntry {
     #[serde(deserialize_with = "read_workflow")]
@@ -88,8 +91,8 @@ impl ScheduleEntry {
         self.workflow.nodes.iter().find(|n| n.id == self.node_id)
     }
 
-    fn is_folder(&self) -> bool {
-        self.node().is_some_and(|n| n.node_type == FOLDER)
+    fn is(&self, node_type: &str) -> bool {
+        self.node().is_some_and(|n| n.node_type == node_type)
     }
 
     fn config(&self) -> &serde_json::Value {
@@ -126,7 +129,7 @@ impl StateFile {
     /// se ejecuten; los demás quedan al día.
     fn lost(&mut self, default_tz: &str, now: DateTime<Utc>) -> Vec<String> {
         let mut lost = Vec::new();
-        for (key, entry) in self.entries.iter_mut().filter(|(_, e)| e.status == ScheduleStatus::Active && !e.is_folder()) {
+        for (key, entry) in self.entries.iter_mut().filter(|(_, e)| e.status == ScheduleStatus::Active && e.is(SCHEDULE)) {
             let Ok(schedule) = parse_schedule(entry.config(), default_tz) else { continue };
             if let Some(missed) = entry.seen.and_then(|seen| missed(&schedule, seen, now)) {
                 let what = if schedule.catch_up { "se recupera" } else { "se omite" };
@@ -233,6 +236,11 @@ fn parse_folder(config: &serde_json::Value) -> Result<Watch, AppError> {
     Watch::new(&resolve(&folder::spec().fields, config)?).map_err(AppError::InvalidConfig)
 }
 
+/// `config` es la de un nodo «Mensaje de WhatsApp».
+fn parse_message(config: &serde_json::Value) -> Result<Listen, AppError> {
+    Listen::new(&resolve(&whatsapp::message::spec().fields, config)?).map_err(AppError::InvalidConfig)
+}
+
 /// `config` es la de un nodo «Horario».
 fn parse_schedule(config: &serde_json::Value, default_tz: &str) -> Result<ParsedSchedule, AppError> {
     let config = resolve(&trigger::schedule().fields, config)?;
@@ -295,11 +303,12 @@ fn entries_for(
     now: DateTime<Utc>,
 ) -> Result<Vec<ScheduleEntry>, AppError> {
     let saving_again = state.is_active(&workflow.id);
-    let nodes = workflow.nodes.iter().filter(|n| [SCHEDULE, FOLDER].contains(&n.node_type.as_str()));
+    let nodes = workflow.nodes.iter().filter(|n| [SCHEDULE, FOLDER, MESSAGE].contains(&n.node_type.as_str()));
     nodes
         .map(|node| {
             let expires_at = match node.node_type.as_str() {
                 FOLDER => parse_folder(&node.config).and_then(|w| w.check().map_err(AppError::InvalidConfig)).map(|_| None),
+                MESSAGE => parse_message(&node.config).map(|_| None),
                 _ => parse_schedule(&node.config, default_tz).and_then(|s| next_run(&s, now).map(|_| s.expires_at)),
             };
             let expires_at = expires_at.map_err(|e| AppError::InvalidConfig(format!("«{}»: {e}", node.label)))?;
@@ -346,7 +355,8 @@ struct SchedulerStatusEvent {
 /// Lo que hace saltar a un disparador.
 enum Watcher {
     Cron(Uuid),
-    Folder(AbortHandle),
+    /// Vigila una carpeta o espera mensajes.
+    Task(AbortHandle),
 }
 
 struct Inner {
@@ -495,7 +505,7 @@ impl SchedulerService {
         self.active_entries()
             .into_iter()
             .filter_map(|mut entries| {
-                let next_run = entries.iter().filter(|e| !e.is_folder()).filter_map(|e| preview(e.config(), &default_tz).ok().flatten()).min();
+                let next_run = entries.iter().filter(|e| e.is(SCHEDULE)).filter_map(|e| preview(e.config(), &default_tz).ok().flatten()).min();
                 let workflow = entries.pop()?.workflow;
                 Some(Scheduled { next_run, workflow_id: workflow.id, path: workflow.path })
             })
@@ -557,7 +567,7 @@ impl Inner {
                     .await
                     .map_err(|e| AppError::Scheduler(format!("Failed to remove job: {e}")))?;
             }
-            Some(Watcher::Folder(watching)) => watching.abort(),
+            Some(Watcher::Task(task)) => task.abort(),
             None => {}
         }
         Ok(())
@@ -565,7 +575,13 @@ impl Inner {
 
     /// Crea el job (sin tocar el estado persistido).
     async fn register_job(self: &Arc<Self>, entry: &ScheduleEntry) -> Result<(), AppError> {
-        let job = if entry.is_folder() { self.watch_folder(entry)? } else { Watcher::Cron(self.add_cron(entry).await?) };
+        let job = if entry.is(FOLDER) {
+            self.watch_folder(entry)?
+        } else if entry.is(MESSAGE) {
+            self.listen(entry)?
+        } else {
+            Watcher::Cron(self.add_cron(entry).await?)
+        };
         self.jobs.lock().await.insert(entry.key(), job);
         Ok(())
     }
@@ -573,8 +589,20 @@ impl Inner {
     fn watch_folder(self: &Arc<Self>, entry: &ScheduleEntry) -> Result<Watcher, AppError> {
         let watch = parse_folder(entry.config())?;
         let (inner, key) = (Arc::clone(self), entry.key());
-        let watching = tauri::async_runtime::spawn(watched::run(watch, move |file| inner.on_file(&key, file)));
-        Ok(Watcher::Folder(watching.inner().abort_handle()))
+        let watching = tauri::async_runtime::spawn(watched::run(watch, move |file| {
+            inner.on_event(&key, runs::Trigger::File(file.clone()))
+        }));
+        Ok(Watcher::Task(watching.inner().abort_handle()))
+    }
+
+    fn listen(self: &Arc<Self>, entry: &ScheduleEntry) -> Result<Watcher, AppError> {
+        let listen = parse_message(entry.config())?;
+        let incoming = self.app.state::<Arc<AppState>>().wa_manager.listen(&listen.account)?;
+        let (inner, key) = (Arc::clone(self), entry.key());
+        let listening = tauri::async_runtime::spawn(messages::run(listen, incoming, Utc::now(), move |message| {
+            inner.on_event(&key, runs::Trigger::Message(message.clone()))
+        }));
+        Ok(Watcher::Task(listening.inner().abort_handle()))
     }
 
     async fn add_cron(self: &Arc<Self>, entry: &ScheduleEntry) -> Result<Uuid, AppError> {
@@ -603,15 +631,15 @@ impl Inner {
         }
     }
 
-    /// Lanza el flujo por un archivo. Devuelve `false` si ya hay demasiadas ejecuciones esperando.
-    fn on_file(&self, key: &str, file: &serde_json::Value) -> bool {
+    /// Lanza el flujo por un archivo o un mensaje. Devuelve `false` si ya hay demasiadas ejecuciones esperando.
+    fn on_event(&self, key: &str, trigger: runs::Trigger) -> bool {
         let Some(entry) = self.entry(key).map(ScheduleEntry::waiting_its_turn) else { return true };
         let name = entry.workflow.name.clone();
-        let given = entry.given();
-        match runs::start_run(&self.app, entry.workflow, Some(&entry.node_id), given, runs::Trigger::File(file.clone())) {
+        let (given, why) = (entry.given(), trigger.label());
+        match runs::start_run(&self.app, entry.workflow, Some(&entry.node_id), given, trigger) {
             Err(AppError::TooManyRuns(..)) => false,
             Err(e) => {
-                tracing::error!("Scheduler: no se pudo lanzar '{name}' por {}: {e}", file["path"]);
+                tracing::error!("Scheduler: no se pudo lanzar '{name}' {why}: {e}");
                 true
             }
             Ok(()) => true,
@@ -845,7 +873,7 @@ mod tests {
         let now = at("2030-01-01T12:00:00Z");
         let mut state = StateFile::default();
         let entry = entries_for(&flow, &state, "UTC", now).unwrap().remove(0);
-        assert!(entry.is_folder() && entry.status == ScheduleStatus::Active);
+        assert!(entry.is(FOLDER) && entry.status == ScheduleStatus::Active);
         state.entries.insert(entry.key(), entry);
         assert!(state.lost("UTC", at("2031-01-01T12:00:00Z")).is_empty(), "no tiene horas que perder");
 

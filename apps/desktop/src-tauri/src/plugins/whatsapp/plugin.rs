@@ -7,7 +7,7 @@ use tauri::AppHandle;
 use super::config::{WhatsAppAction, WhatsAppNodeConfig, DEFAULT_ACCOUNT};
 use crate::engine::registry::{Call, Failure, NodePlugin, Output};
 use crate::engine::spec::{Field, NodeSpec, MESSAGING};
-use crate::models::workflow::Workflow;
+use crate::models::workflow::{Workflow, MESSAGE};
 use crate::services::whatsapp_manager::WhatsAppManager;
 
 pub struct WhatsAppPlugin {
@@ -45,7 +45,7 @@ pub fn spec() -> NodeSpec {
                 .required()
                 .when("action", SEND)
                 .unless("sendToGroup", [true])
-                .help("Con el código de país. También admite variables: {{nodo.data.body.phone}}"),
+                .help("Con el código de país. Para contestar a un mensaje que llegó: {{nombre_del_nodo.chat}}"),
             Field::multiline("message", "Mensaje")
                 .required()
                 .when("action", ["send_message"])
@@ -66,7 +66,7 @@ pub fn accounts_used(workflow: &Workflow) -> Vec<String> {
     let mut accounts: Vec<String> = workflow
         .nodes
         .iter()
-        .filter(|node| node.node_type == "whatsapp")
+        .filter(|node| ["whatsapp", MESSAGE].contains(&node.node_type.as_str()))
         .map(|node| node.config["sessionId"].as_str().unwrap_or(DEFAULT_ACCOUNT).to_string())
         .collect();
     accounts.sort();
@@ -117,7 +117,7 @@ mod tests {
             "id": "w", "name": "w", "edges": [],
             "nodes": [
                 { "id": "1", "type": "whatsapp", "label": "", "config": { "sessionId": "trabajo" } },
-                { "id": "2", "type": "whatsapp", "label": "", "config": {} },
+                { "id": "2", "type": "whatsapp_message", "label": "", "config": {} },
                 { "id": "3", "type": "whatsapp", "label": "", "config": { "sessionId": "trabajo" } },
                 { "id": "4", "type": "http", "label": "", "config": { "sessionId": "otra" } },
             ],

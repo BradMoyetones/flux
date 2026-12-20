@@ -6,6 +6,7 @@ import {
     FolderSearch,
     Hand,
     Maximize2,
+    MessageCircle,
     Minimize2,
     PanelBottom,
     Trash2,
@@ -175,6 +176,7 @@ const TRIGGERS: Record<string, { icon: LucideIcon; label: string }> = {
     manual: { icon: Hand, label: 'Manual' },
     cron: { icon: Clock, label: 'Programada' },
     folder: { icon: FolderSearch, label: 'Por un archivo' },
+    whatsapp: { icon: MessageCircle, label: 'Por un mensaje' },
     workflow: { icon: Workflow, label: 'Desde otro flujo' },
 };
 

@@ -18,6 +18,7 @@ pub const MANUAL: &str = "manual";
 /// El tipo del nodo que lanza el flujo a unas horas.
 pub const SCHEDULE: &str = "schedule";
 pub const FOLDER: &str = "folder";
+pub const MESSAGE: &str = "whatsapp_message";
 
 /// El id que recibe el horario de un flujo anterior a la v3. Es fijo: el archivo se vuelve a
 /// convertir cada vez que se abre, hasta que se guarda.

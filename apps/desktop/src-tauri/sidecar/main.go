@@ -5,6 +5,7 @@
 //	in:  {"id":1,"method":"start","account":"work","params":{"pair":true}}
 //	out: {"id":1,"result":...}  or  {"id":1,"error":"..."}
 //	out: {"event":"state","account":"work","state":"awaiting_qr","qr":"..."}
+//	out: {"event":"message","account":"work","message":{"chat":"...","text":"..."}}
 //
 // It exits when stdin closes, so it never outlives the app.
 package main
