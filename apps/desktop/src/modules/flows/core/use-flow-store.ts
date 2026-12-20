@@ -40,7 +40,7 @@ import { givenBy, inputValue, keepGiven } from './inputs';
 import { groupMover, isNote, newNote, toAppNote, toCanvasNote, type AppNote, type CanvasNode } from './notes';
 import { nodeNameError, renameReferences, uniqueNodeName } from './node-names';
 import type { Box } from './sides';
-import { hasSchedule } from './triggers';
+import { runsAlone } from './triggers';
 
 export interface FlowState {
   workflowId: string;
@@ -65,7 +65,7 @@ export interface FlowState {
   answers?: { from?: string; given: Given };
   /** Hay resultados de «Probar» que no son de una ejecución guardada. */
   tested: boolean;
-  /** Si está programado y activo, cuándo toca. */
+  /** Si empieza solo y está activo, cuándo toca. */
   schedule: Scheduled | null;
   /** El historial, con la más reciente primero. */
   runs: RunRecord[];
@@ -76,8 +76,8 @@ export interface FlowState {
   loadError?: string;
   /** Huella del documento tal como está en disco. `snapshotOf(estado) !== savedSnapshot` ⇒ hay cambios sin guardar. */
   savedSnapshot: string;
-  /** El archivo tiene algún horario, y al guardarlo se pudo programar. */
-  savedWithSchedule: boolean;
+  /** El archivo tiene un disparador que empieza solo, y al guardarlo se pudo activar. */
+  savedRunningAlone: boolean;
   /** Huellas para deshacer (la última, la más reciente) y para rehacer. */
   past: string[];
   future: string[];
@@ -260,7 +260,7 @@ function createFlowStore(enableDrafts: boolean): { store: FlowStoreApi; dispose:
     runs: [],
     loaded: false,
     savedSnapshot: '',
-    savedWithSchedule: false,
+    savedRunningAlone: false,
     past: [],
     future: [],
 
@@ -339,7 +339,7 @@ function createFlowStore(enableDrafts: boolean): { store: FlowStoreApi; dispose:
           workflowPath: filePath,
           originalWorkflowName: doc.name,
           metadata: workflow.metadata,
-          savedWithSchedule: hasSchedule(doc.nodes),
+          savedRunningAlone: runsAlone(doc.nodes),
           loaded: true,
         });
         if (workflow.problems?.length) {
@@ -543,7 +543,7 @@ function createFlowStore(enableDrafts: boolean): { store: FlowStoreApi; dispose:
         else await api.scheduler.unscheduleWorkflow(state.workflowId);
       } catch (err) {
         done = false;
-        toast.error(active ? 'No se pudo programar el flujo' : 'No se pudo pausar el flujo', { description: errorMessage(err) });
+        toast.error(active ? 'No se pudo activar el flujo' : 'No se pudo pausar el flujo', { description: errorMessage(err) });
       }
       await get().hydrateExecutionState();
       return done;
@@ -600,17 +600,17 @@ function createFlowStore(enableDrafts: boolean): { store: FlowStoreApi; dispose:
       removeDraft(startPath);
       removeDraft(pathToSave);
       // Lo que se haya cambiado mientras se guardaba sigue sin guardar.
-      set({ workflowPath: pathToSave, savedSnapshot: snapshotOf(state), savedWithSchedule: hasSchedule(state.nodes) });
+      set({ workflowPath: pathToSave, savedSnapshot: snapshotOf(state), savedRunningAlone: runsAlone(state.nodes) });
 
-      // Programar un flujo lo activa; uno en pausa sigue en pausa.
-      const wasScheduled = state.schedule !== null;
-      if (hasSchedule(state.nodes)) {
-        if (wasScheduled || !state.savedWithSchedule) {
+      // Guardar un flujo que empieza solo lo activa; uno en pausa sigue en pausa.
+      const wasActive = state.schedule !== null;
+      if (runsAlone(state.nodes)) {
+        if (wasActive || !state.savedRunningAlone) {
           // Si no se pudo, no está en pausa: se vuelve a intentar al guardar lo corregido.
           const done = await get().setActive(true);
-          if (!done && !wasScheduled) set({ savedWithSchedule: false });
+          if (!done && !wasActive) set({ savedRunningAlone: false });
         }
-      } else if (wasScheduled) {
+      } else if (wasActive) {
         await get().setActive(false);
       }
       return pathToSave;

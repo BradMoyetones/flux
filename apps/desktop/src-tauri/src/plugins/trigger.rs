@@ -1,8 +1,9 @@
 //! Los nodos por los que empieza un flujo. Cuando uno salta, se ejecuta lo que cuelga de él.
 
 use async_trait::async_trait;
-use serde_json::json;
+use serde_json::{json, Value};
 
+use crate::engine::context::ExecutionContext;
 use crate::engine::registry::{Call, Failure, NodePlugin, Output};
 use crate::engine::spec::{Field, NodeSpec, START};
 use crate::models::workflow::{MANUAL, SCHEDULE};
@@ -42,8 +43,18 @@ pub fn schedule() -> NodeSpec {
     }
 }
 
-fn base() -> NodeSpec {
+pub fn base() -> NodeSpec {
     NodeSpec { color: "#10b981", category: START, trigger: true, ..Default::default() }
+}
+
+/// Lo que deja un disparador: a qué hora empezó y con qué datos, además de lo suyo.
+pub fn started(ctx: &ExecutionContext, mut result: Value) -> Value {
+    result["startedAt"] = json!(chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, false));
+    let inputs = ctx.inputs();
+    if !inputs.is_empty() {
+        result["input"] = inputs.into();
+    }
+    result
 }
 
 #[async_trait]
@@ -53,11 +64,6 @@ impl NodePlugin for TriggerPlugin {
     }
 
     async fn execute(&self, call: Call<'_>) -> Result<Output, Failure> {
-        let mut result = json!({ "startedAt": chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, false) });
-        let inputs = call.ctx.inputs();
-        if !inputs.is_empty() {
-            result["input"] = inputs.into();
-        }
-        Ok(result.into())
+        Ok(started(call.ctx, json!({})).into())
     }
 }

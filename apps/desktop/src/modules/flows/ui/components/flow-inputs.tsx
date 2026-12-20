@@ -119,7 +119,7 @@ function KeyInput({ value, autoFocus, onChange }: { value: string; autoFocus: bo
 }
 
 /** Los datos con los que corre un horario: no hay nadie delante para darlos. */
-export function ScheduleInputs({ id }: { id: string }) {
+export function TriggerInputs({ id }: { id: string }) {
     const inputs = useFlowStore((s) => s.inputs);
     const node = useFlowStore((s) => s.nodes.find((n) => n.id === id));
     const { configure } = useEditor();
@@ -148,7 +148,7 @@ export function ScheduleInputs({ id }: { id: string }) {
                 );
             })}
             <p className="text-[11px] leading-snug text-muted-foreground">
-                Con qué valores se ejecuta a esta hora. Vacío usa el valor por defecto.
+                Con qué valores se ejecuta cuando empieza por aquí. Vacío usa el valor por defecto.
             </p>
         </div>
     );

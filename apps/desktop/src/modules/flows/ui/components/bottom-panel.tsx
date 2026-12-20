@@ -3,6 +3,7 @@ import {
     ChevronDown,
     ChevronUp,
     Clock,
+    FolderSearch,
     Hand,
     Maximize2,
     Minimize2,
@@ -173,6 +174,7 @@ const NOT_RUN: Partial<Record<NodeStatus, string>> = {
 const TRIGGERS: Record<string, { icon: LucideIcon; label: string }> = {
     manual: { icon: Hand, label: 'Manual' },
     cron: { icon: Clock, label: 'Programada' },
+    folder: { icon: FolderSearch, label: 'Por un archivo' },
     workflow: { icon: Workflow, label: 'Desde otro flujo' },
 };
 

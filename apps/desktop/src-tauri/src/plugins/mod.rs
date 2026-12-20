@@ -1,6 +1,7 @@
 mod assign;
 mod condition;
 mod extract;
+pub mod folder;
 mod http;
 mod repeat;
 mod subflow;
@@ -22,6 +23,7 @@ pub fn build_registry(app: &AppHandle, wa: &Arc<WhatsAppManager>) -> PluginRegis
     let mut registry = PluginRegistry::default();
     registry.register(trigger::TriggerPlugin(trigger::manual));
     registry.register(trigger::TriggerPlugin(trigger::schedule));
+    registry.register(folder::FolderPlugin);
     registry.register(http::plugin::HttpPlugin);
     registry.register(extract::ExtractPlugin);
     registry.register(assign::AssignPlugin);
@@ -63,6 +65,7 @@ mod tests {
         let specs = [
             trigger::manual(),
             trigger::schedule(),
+            folder::spec(),
             http::plugin::spec(),
             extract::spec(),
             assign::spec(),

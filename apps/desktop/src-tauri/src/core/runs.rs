@@ -41,28 +41,32 @@ pub fn prune_history(db: &Db) -> Result<usize, AppError> {
 }
 
 /// Quién lanzó una ejecución. Queda en el historial.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(PartialEq)]
 pub enum Trigger {
     Manual,
     Schedule,
+    /// Lo que pasó en la carpeta que vigila el nodo: es lo que recibe el flujo.
+    File(Value),
     /// La lanzó el nodo «Ejecutar otro flujo» de otro.
     Workflow,
 }
 
 impl Trigger {
     /// Como se guarda en el historial.
-    fn as_str(self) -> &'static str {
+    fn as_str(&self) -> &'static str {
         match self {
             Self::Manual => "manual",
             Self::Schedule => "cron",
+            Self::File(_) => "folder",
             Self::Workflow => "workflow",
         }
     }
 
-    fn label(self) -> &'static str {
+    fn label(&self) -> &'static str {
         match self {
             Self::Manual => "manual",
             Self::Schedule => "programada",
+            Self::File(_) => "por un archivo",
             Self::Workflow => "desde otro flujo",
         }
     }
@@ -264,6 +268,10 @@ fn launch(
     let (app, turns) = (app.clone(), Arc::clone(&state.turns));
     let (workflow_id, run_id) = (workflow.id.clone(), uuid::Uuid::new_v4().to_string());
     let ctx = new_context(&state, &workflow, caller);
+    if let (Some(node), Trigger::File(file)) = (from, &trigger) {
+        // Como resultado y no en la configuración: un `{{ }}` en el nombre del archivo no se interpreta.
+        ctx.set_result(node, file.clone());
+    }
     let run = Reported { run_id: run_id.clone(), from: from.map(String::from), trigger };
     let (tell, outcome) = oneshot::channel();
 

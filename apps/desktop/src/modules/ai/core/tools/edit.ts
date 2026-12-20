@@ -7,7 +7,7 @@ import { arrangeNodes } from '@/modules/flows/core/layout';
 import { mixedLoop } from '@/modules/flows/core/loops';
 import { configureNode, nodeOutputs } from '@/modules/flows/core/outputs';
 import { nodeNameError } from '@/modules/flows/core/node-names';
-import { leadWith, SCHEDULE } from '@/modules/flows/core/triggers';
+import { isAutomatic, leadWith, SCHEDULE } from '@/modules/flows/core/triggers';
 import { defaultConfig } from '@/modules/flows/plugins/specs';
 import { errorMessage } from '@/shared/utils/error-message';
 import { applyConfig } from './config';
@@ -78,7 +78,7 @@ export const updateNode = defineTool({
         inputs: z
             .record(z.string(), z.unknown())
             .optional()
-            .describe('Only for a schedule node: the values it gives to the inputs of the flow. null goes back to the default.'),
+            .describe('Only for a schedule or folder node: the values it gives to the inputs of the flow. null goes back to the default.'),
     }),
     approval: edit,
     title: ({ node }) => `Cambiar ${node}`,
@@ -210,10 +210,10 @@ async function nextRun(type: string, config: Record<string, unknown>): Promise<{
     return { nextRun: next };
 }
 
-/** Los datos de entrada que da un horario, con los cambios de `patch`. */
+/** Los datos de entrada que da un disparador que empieza solo, con los cambios de `patch`. */
 function withInputs(ctx: ToolContext, node: AppNode, patch: Record<string, unknown> | undefined) {
     if (!patch) return undefined;
-    if (node.type !== SCHEDULE) throw new ToolError('Only a schedule node gives values to the inputs of the flow');
+    if (!isAutomatic(node)) throw new ToolError('Only a schedule or folder node gives values to the inputs of the flow');
     const keys = ctx.flow.getState().inputs.map((i) => i.key);
     const unknown = Object.keys(patch).find((key) => !keys.includes(key));
     if (unknown) throw new ToolError(`The flow has no input "${unknown}". Its inputs are: ${keys.join(', ') || 'none'}`);

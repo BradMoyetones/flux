@@ -212,7 +212,7 @@ describe('store de flujo por tab', () => {
         await store.getState().saveWorkflow();
         await store.getState().saveWorkflow();
         expect(schedulerMock.scheduleWorkflow).toHaveBeenCalledTimes(2);
-        expect(store.getState().savedWithSchedule).toBe(true);
+        expect(store.getState().savedRunningAlone).toBe(true);
     });
 
     it('un borrador de una versión anterior se convierte al formato del archivo', async () => {

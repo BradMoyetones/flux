@@ -7,7 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@flux/ui/switch';
 import { Textarea } from '@flux/ui/textarea';
 import { useTabId } from '@/shared/state/tab-context';
-import { hasSchedule, SCHEDULE, triggersOf } from '../../core/triggers';
+import { isAutomatic, runsAlone, triggersOf } from '../../core/triggers';
 import { useFlowDirty, useFlowStore } from '../../core/use-flow-store';
 import { nodeIcon, useNodeSpecs } from '../../plugins/specs';
 import { useEditor } from '../use-editor';
@@ -18,7 +18,7 @@ import { PanelHeader, PanelScroll } from './panel';
 export function FlowPanel() {
     const description = useFlowStore((s) => s.description);
     const setDescription = useFlowStore((s) => s.setDescription);
-    const scheduled = useFlowStore((s) => hasSchedule(s.nodes));
+    const automatic = useFlowStore((s) => runsAlone(s.nodes));
 
     return (
         <div className="flex h-full flex-col bg-background">
@@ -40,7 +40,7 @@ export function FlowPanel() {
                     <Field label="Cuándo se ejecuta">
                         <Triggers />
                     </Field>
-                    {scheduled && <ActiveRow />}
+                    {automatic && <ActiveRow />}
                     <OverlapRow />
                     <FlowInputs />
                 </div>
@@ -55,7 +55,6 @@ function Triggers() {
     const nodes = useFlowStore((s) => s.nodes);
     const { add, openNode } = useEditor();
     const triggers = triggersOf(nodes, specs);
-    const schedule = specs.find((s) => s.type === SCHEDULE);
 
     return (
         <div className="flex flex-col items-start gap-1">
@@ -72,29 +71,33 @@ function Triggers() {
                     >
                         <Icon style={{ color: spec?.color }} />
                         <span className="flex-1 truncate text-left">{data.label}</span>
-                        <span className="font-mono text-xs text-muted-foreground">{data.config.expression}</span>
+                        <span className="max-w-1/2 truncate font-mono text-xs text-muted-foreground">
+                            {data.config[spec?.summary[0] ?? '']}
+                        </span>
                         <ChevronRight className="text-muted-foreground" />
                     </Button>
                 );
             })}
             {!triggers.length && <p>Solo cuando pulsas «Ejecutar».</p>}
-            {schedule && (
-                <Button variant="ghost" size="xs" className="-ml-2" onClick={() => add(schedule)}>
-                    <Plus />
-                    Añadir un horario
-                </Button>
-            )}
+            <div className="-ml-2 flex flex-wrap">
+                {specs.filter(isAutomatic).map((spec) => (
+                    <Button key={spec.type} variant="ghost" size="xs" onClick={() => add(spec)}>
+                        <Plus />
+                        {spec.label}
+                    </Button>
+                ))}
+            </div>
         </div>
     );
 }
 
 const OVERLAPS: Record<Overlap, { label: string; help: string }> = {
-    skip: { label: 'No ejecutar', help: 'La nueva no empieza.' },
+    skip: { label: 'No ejecutar', help: 'La nueva no empieza. Si es por un archivo, espera.' },
     queue: { label: 'Hacer cola', help: 'La nueva empieza cuando acabe la que está en marcha.' },
     parallel: { label: 'A la vez', help: 'La nueva empieza ya. En el lienzo se ve la última.' },
 };
 
-/** Qué pasa si un horario u otro flujo lo lanza antes de que acabe. */
+/** Qué pasa si un disparador u otro flujo lo lanza antes de que acabe. */
 function OverlapRow() {
     const overlap = useFlowStore((s) => s.overlap);
     const setOverlap = useFlowStore((s) => s.setOverlap);
@@ -118,16 +121,16 @@ function OverlapRow() {
                 </Select>
             </div>
             <p className="text-[11px] leading-snug text-muted-foreground">
-                Cuando lo lanza un horario u otro flujo. {OVERLAPS[overlap].help}
+                Cuando empieza solo o lo lanza otro flujo. {OVERLAPS[overlap].help}
             </p>
         </div>
     );
 }
 
-/** Pausar un flujo programado sin perder sus horarios. */
+/** Pausar un flujo que empieza solo sin quitarle los disparadores. */
 function ActiveRow() {
     const dirty = useFlowDirty(useTabId());
-    const saved = useFlowStore((s) => s.savedWithSchedule);
+    const saved = useFlowStore((s) => s.savedRunningAlone);
     const active = useFlowStore((s) => s.schedule !== null);
     const setActive = useFlowStore((s) => s.setActive);
     return (

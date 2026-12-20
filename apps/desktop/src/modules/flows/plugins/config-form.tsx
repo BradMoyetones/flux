@@ -10,6 +10,7 @@ import { CasesField } from '../ui/components/cases-field';
 import { KeyValueBuilder } from '../ui/components/key-value-builder';
 import { activeFields, fieldChoices, fieldValue } from './specs';
 import { DateTimeField } from './date-time-field';
+import { FolderField } from './folder-field';
 import { CronField, TimezoneField } from './schedule-fields';
 import { SecretField } from './secret-field';
 import { WorkflowField, WorkflowInputsField } from './subflow-fields';
@@ -28,6 +29,7 @@ export interface CustomFieldProps {
 /** Campos que no se pueden dibujar solo con su descripción. */
 const CUSTOM_FIELDS: Record<string, React.ComponentType<CustomFieldProps>> = {
     cron: CronField,
+    folder: FolderField,
     timezone: TimezoneField,
     workflow: WorkflowField,
     'whatsapp-account': WhatsAppAccountField,
