@@ -420,3 +420,17 @@ export interface NodeRoundRecord extends NodeRunData {
 export interface RunDetail extends RunRecord {
   nodes: NodeRunRecord[];
 }
+
+/** Lo que un agente quiere hacer fuera de Flux y espera que la persona apruebe. */
+export interface Approval {
+  id: string;
+  flow: string;
+  agent: string;
+  tool: string;
+  /** Los nodos que actúan fuera, si no es solo la propia herramienta. */
+  acts: string[];
+  /** Lo que rellenó el agente. */
+  input: Record<string, unknown> | null;
+  /** Sin respuesta en este tiempo, cuenta como un no. */
+  minutes: number;
+}

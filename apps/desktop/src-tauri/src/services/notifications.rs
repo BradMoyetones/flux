@@ -33,6 +33,8 @@ pub enum NotificationType {
     FlowSuccess,
     FlowError,
     SessionDisconnect,
+    /// Un flujo está parado hasta que la persona responda.
+    Approval,
 }
 
 /// Motor interno: Filtra y decide si una notificación realmente debe llegar al Sistema Operativo
@@ -61,6 +63,7 @@ fn evaluate_and_send(
         NotificationType::FlowSuccess => config.on_flow_success,
         NotificationType::FlowError => config.on_flow_error,
         NotificationType::SessionDisconnect => config.on_session_disconnect,
+        NotificationType::Approval => true,
     };
 
     if !should_fire {
@@ -148,6 +151,11 @@ pub fn notify_session_disconnect(app: &AppHandle, account: &str, reason: &str) -
         reason,
         Some(Target::WhatsApp),
     )
+}
+
+pub fn notify_approval(app: &AppHandle, agent: &str, tool: &str) -> Result<(), String> {
+    let body = format!("Quiere usar «{tool}». Ábrelo para decidir.");
+    evaluate_and_send(app, NotificationType::Approval, &format!("«{agent}» te pide permiso"), &body, None)
 }
 
 pub fn notify_test(app: &AppHandle) -> Result<(), String> {

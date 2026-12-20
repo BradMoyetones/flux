@@ -10,6 +10,7 @@ use crate::services::ai::provider::Provider;
 use crate::services::ai::claude_code::ClaudeCode;
 use crate::services::ai::Effort;
 use crate::services::ai::Ai;
+use crate::services::approvals::Approvals;
 use crate::services::whatsapp_manager::WhatsAppManager;
 use crate::storage::config::ConfigService;
 use crate::storage::db::Db;
@@ -157,6 +158,8 @@ pub struct AppState {
     pub secrets: Secrets,
     pub ai: Ai,
     pub claude_code: ClaudeCode,
+    /// Lo que un agente espera que la persona apruebe.
+    pub approvals: Approvals,
     /// SQLite: índice de workflows e historial de ejecuciones.
     pub db: Arc<Db>,
     pub library: crate::storage::library::Library,

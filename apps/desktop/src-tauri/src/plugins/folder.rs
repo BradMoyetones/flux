@@ -40,7 +40,7 @@ impl NodePlugin for FolderPlugin {
         spec()
     }
 
-    async fn execute(&self, Call { ctx, node_id, config }: Call<'_>) -> Result<Output, Failure> {
+    async fn execute(&self, Call { ctx, node_id, config, .. }: Call<'_>) -> Result<Output, Failure> {
         // El archivo lo deja quien lanza el flujo. A mano no hay ninguno: se usa el último que se tocó.
         let file = match ctx.result(node_id) {
             Some(file) => file,

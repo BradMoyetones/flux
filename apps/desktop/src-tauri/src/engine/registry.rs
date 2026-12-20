@@ -2,6 +2,7 @@ use serde_json::Value;
 
 use super::context::ExecutionContext;
 use super::spec::{settings_for, NodeSpec};
+use super::tools::Toolbox;
 
 /// Lo que recibe un nodo al ejecutarse.
 pub struct Call<'a> {
@@ -10,6 +11,8 @@ pub struct Call<'a> {
     /// Con los `{{ }}` resueltos, los valores por defecto puestos y sin los campos que no se
     /// aplican (ver `resolve_fields`).
     pub config: &'a Value,
+    /// Lo que cuelga de su salida `EACH`, si tiene una (`NodeSpec::repeats`).
+    pub tools: Option<&'a Toolbox>,
 }
 
 /// El resultado de un nodo.
@@ -55,6 +58,11 @@ pub trait NodePlugin: Send + Sync {
     fn spec(&self) -> NodeSpec;
 
     async fn execute(&self, call: Call<'_>) -> Result<Output, Failure>;
+
+    /// ¿Con esta configuración, sin resolver, cambia algo fuera de Flux? Un agente pide permiso antes.
+    fn acts(&self, _config: &Value) -> bool {
+        self.spec().external
+    }
 
     /// Configuración a partir de un texto pegado, si `spec().import` lo ofrece.
     fn import(&self, _text: &str) -> Result<Value, String> {

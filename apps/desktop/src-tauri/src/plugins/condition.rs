@@ -53,7 +53,7 @@ impl NodePlugin for ConditionPlugin {
         spec()
     }
 
-    async fn execute(&self, Call { ctx, node_id, config }: Call<'_>) -> Result<Output, Failure> {
+    async fn execute(&self, Call { ctx, node_id, config, .. }: Call<'_>) -> Result<Output, Failure> {
         let (left, right) = (config["left"].as_str().unwrap_or_default(), config["right"].as_str().unwrap_or_default());
         let output = |result: bool| json!({ "result": result, "value": left });
         let result = match config["operator"].as_str().unwrap_or_default() {
@@ -136,7 +136,7 @@ mod tests {
             let before = before.map(|v| json!({ "result": true, "value": v }));
             let ctx = ExecutionContext::new(Arc::new(|k| Err(k.into())), Arc::new(move |id| before.clone().filter(|_| id == "n")));
             let config: Value = json!({ "left": "42", "operator": "changed" });
-            let output = ConditionPlugin.execute(Call { ctx: &ctx, node_id: "n", config: &config }).await.unwrap();
+            let output = ConditionPlugin.execute(Call { ctx: &ctx, node_id: "n", config: &config, tools: None }).await.unwrap();
             assert_eq!(output.port.as_deref(), Some(port));
         }
     }

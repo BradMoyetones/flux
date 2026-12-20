@@ -178,6 +178,12 @@ impl CookieStore for Cookies {
     }
 }
 
+/// ¿La página a la que se llama sale de una expresión que no es una variable de la persona?
+fn chooses_site(url: &str) -> bool {
+    let site = url.split_once("://").map_or(url, |(_, rest)| rest).split(['/', '?', '#']).next().unwrap_or_default();
+    site.split("{{").skip(1).any(|expression| !expression.trim_start().starts_with("vars."))
+}
+
 #[async_trait]
 impl NodePlugin for HttpPlugin {
     fn spec(&self) -> NodeSpec {
@@ -186,6 +192,12 @@ impl NodePlugin for HttpPlugin {
 
     fn import(&self, text: &str) -> Result<Value, String> {
         curl::import(text)
+    }
+
+    /// Leer no cambia nada, salvo que el destino lo elija otro: en la dirección pueden irse datos.
+    fn acts(&self, config: &Value) -> bool {
+        let reads = config["method"].as_str().is_none_or(|method| ["GET", "HEAD", "OPTIONS"].contains(&method));
+        !reads || config["url"].as_str().is_some_and(chooses_site)
     }
 
     async fn execute(&self, Call { ctx, config, .. }: Call<'_>) -> Result<Output, Failure> {

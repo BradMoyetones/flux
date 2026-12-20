@@ -8,3 +8,4 @@ pub mod registry;
 mod repeat;
 pub mod run;
 pub mod spec;
+pub mod tools;

@@ -80,6 +80,10 @@ impl NodePlugin for WhatsAppPlugin {
         spec()
     }
 
+    fn acts(&self, config: &Value) -> bool {
+        config["action"] != "check_session"
+    }
+
     async fn execute(&self, Call { config, .. }: Call<'_>) -> Result<Output, Failure> {
         let cfg: WhatsAppNodeConfig = serde_json::from_value(config.clone())
             .map_err(|e| Failure::permanent(format!("La configuración del nodo de WhatsApp no es válida: {e}")))?;

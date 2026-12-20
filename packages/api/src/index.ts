@@ -12,6 +12,7 @@ import { profile } from './modules/profile';
 import { path } from './modules/path';
 import { notifications } from './modules/notifications';
 import { ai } from './modules/ai';
+import { approvals } from './modules/approvals';
 
 export const api = {
   workflows,
@@ -29,8 +30,10 @@ export const api = {
   path,
   notifications,
   ai,
+  approvals,
 };
 
+export { APPROVALS_EVENT } from './modules/approvals';
 export { CONFIG_CHANGED_EVENT } from './modules/config';
 export { LOG_EVENT } from './modules/window';
 export { NOTIFICATION_OPEN_EVENT } from './modules/notifications';
