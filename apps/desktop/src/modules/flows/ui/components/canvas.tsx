@@ -10,12 +10,14 @@ import {
 } from '@xyflow/react';
 import { Workflow } from 'lucide-react';
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@flux/ui/empty';
+import { isNote, stack, type CanvasNode } from '../../core/notes';
 import { useFlowStore, useFlowStoreApi } from '../../core/use-flow-store';
 import { FlowNode } from '../../plugins/flow-node';
 import { useNodeSpecs } from '../../plugins/specs';
-import { useConnections } from '../use-connections';
+import { useConnections, type CanvasEdge } from '../use-connections';
 import { useEditor, useEditorLayout } from '../use-editor';
 import { useNextNode } from '../use-next-node';
+import { GroupNode, NoteNode } from './canvas-notes';
 import { CanvasTools, FIT } from './canvas-tools';
 import { FlowEdge } from './flow-edge';
 import { NextNodePicker } from './next-node';
@@ -37,7 +39,8 @@ const ARIA_LABELS: Partial<AriaLabelConfig> = {
 };
 
 export function Canvas() {
-    const { nodes, onNodesChange, onEdgesChange } = useFlowStore();
+    const { nodes, notes, onNodesChange, onEdgesChange } = useFlowStore();
+    const shown = useMemo(() => stack(notes, nodes), [notes, nodes]);
     const { next, dropped, clicked, close } = useNextNode();
     const connections = useConnections(dropped);
     const flow = useFlowStoreApi();
@@ -52,7 +55,11 @@ export function Canvas() {
 
     // `default` dibuja los nodos de un tipo que esta versión no conoce.
     const nodeTypes = useMemo(
-        () => Object.fromEntries([...specs.map((s) => s.type), 'default'].map((type) => [type, FlowNode])),
+        () => ({
+            ...Object.fromEntries([...specs.map((s) => s.type), 'default'].map((type) => [type, FlowNode])),
+            'canvas-note': NoteNode,
+            'canvas-group': GroupNode,
+        }),
         [specs]
     );
 
@@ -86,8 +93,12 @@ export function Canvas() {
     }, [ready, picked, flow, flowToScreenPosition, setCenter, getZoom]);
 
     // El panel también se abre sin tocar el lienzo (desde un aviso del sistema): ahí se marca el nodo.
+    // Solo al abrirse: después se puede elegir otra cosa sin cerrarlo.
+    const marked = useRef<string | null>(null);
     useEffect(() => {
-        if (!ready || !picked) return;
+        if (!ready || marked.current === picked) return;
+        marked.current = picked;
+        if (!picked) return;
         const { nodes, setNodes } = flow.getState();
         if (nodes.some((node) => node.id === picked && !node.selected))
             setNodes(nodes.map((node) => ({ ...node, selected: node.id === picked })));
@@ -103,8 +114,8 @@ export function Canvas() {
         <div ref={box} className="h-full bg-background">
             {/* Sin los tipos de nodo todavía no hay salidas a las que unir las conexiones. */}
             {specs.length > 0 && (
-                <ReactFlow
-                    nodes={nodes}
+                <ReactFlow<CanvasNode, CanvasEdge>
+                    nodes={shown}
                     nodeTypes={nodeTypes}
                     edgeTypes={EDGE_TYPES}
                     ariaLabelConfig={ARIA_LABELS}
@@ -138,14 +149,14 @@ export function Canvas() {
                     onDrop={onDrop}
                     // Un clic en un punto pone el nodo que sigue; en el resto del nodo, abre sus ajustes.
                     connectOnClick={false}
-                    onNodeClick={(event, node) => clicked(event, node.id) || openNode(node.id)}
+                    onNodeClick={(event, node) => isNote(node) || clicked(event, node.id) || openNode(node.id)}
                     onPaneClick={() => arrange({ right: null })}
                 >
                     <Background color="color-mix(in srgb, var(--muted-foreground) 45%, transparent)" />
                     <CanvasTools />
                     <Overview />
                     {next && <NextNodePicker next={next} onClose={close} />}
-                    {!nodes.length && (
+                    {!shown.length && (
                         <Panel
                             position="top-center"
                             className="pointer-events-none !inset-0 !m-0 flex !transform-none items-center"

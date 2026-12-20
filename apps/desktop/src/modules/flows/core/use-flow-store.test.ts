@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { NodeChangeset } from '@xyflow/react';
 import { flowTabPath } from '@/shared/router/route-meta';
 
 const workflow = {
@@ -283,14 +284,84 @@ describe('store de flujo por tab', () => {
         const { store, flow } = await setup();
         await flow.setupFlowListeners();
         await store.getState().loadWorkflow(FILE);
-        const emit = (status: string) => listeners.get('workflow://status')!({ payload: { workflow_id: 'wf-1', status } });
+        const emit = (status: string) =>
+            listeners.get('workflow://status')!({ payload: { workflow_id: 'wf-1', run_id: 'r1', status, from: null, others: false } });
 
         emit('running');
         expect(store.getState().isExecuting).toBe(true);
+        expect(store.getState().nodes[0].data.status).toBe('pending');
         runsMock.list.mockResolvedValue([{ id: 'r1' }]);
         emit('success');
         await vi.waitFor(() => expect(store.getState().isExecuting).toBe(false));
         expect(store.getState().runs).toEqual([{ id: 'r1' }]);
+    });
+
+    it('con varias ejecuciones a la vez se sigue la última, hasta que acaban todas', async () => {
+        const { store, flow } = await setup();
+        await flow.setupFlowListeners();
+        await store.getState().loadWorkflow(FILE);
+        runsMock.list.mockResolvedValue([]);
+        const emit = (name: string, payload: object) => listeners.get(`workflow://${name}`)!({ payload: { workflow_id: 'wf-1', ...payload } });
+        const data = () => store.getState().nodes[0].data;
+
+        emit('status', { run_id: 'a', status: 'running', from: null, others: false });
+        emit('node-progress', { run_id: 'a', node_id: 'n1', done: 1, total: 5 });
+        expect(data().progress).toEqual({ done: 1, total: 5 });
+        emit('status', { run_id: 'b', status: 'running', from: null, others: true });
+        expect(data().progress).toBeUndefined();
+        emit('node-status', { run_id: 'a', node_id: 'n1', status: 'error', error: 'de la otra' });
+        expect(data().status).toBe('pending');
+        emit('node-status', { run_id: 'b', node_id: 'n1', status: 'running' });
+        expect(data().status).toBe('running');
+
+        executionMock.getActiveWorkflows.mockResolvedValue({ executing: ['wf-1'], scheduled: [] });
+        emit('status', { run_id: 'b', status: 'success', from: null, others: true });
+        await new Promise((resolve) => setTimeout(resolve));
+        expect(store.getState().isExecuting).toBe(true);
+        emit('status', { run_id: 'a', status: 'success', from: null, others: false });
+        await vi.waitFor(() => expect(store.getState().isExecuting).toBe(false));
+    });
+
+    it('un nodo que se repite conserva lo que tardó su última vuelta cuando llega el resultado en conjunto', async () => {
+        vi.useFakeTimers();
+        const { store } = await setup();
+        await store.getState().loadWorkflow(FILE);
+        const tell = (status: 'running' | 'success') => store.getState().updateNodeStatus({ node_id: 'n1', status });
+        tell('running');
+        vi.advanceTimersByTime(20);
+        tell('success');
+        vi.advanceTimersByTime(5000);
+        tell('success');
+        expect(store.getState().nodes[0].data.ms).toBe(20);
+    });
+
+    it('las notas van aparte de los nodos, se guardan y se deshacen', async () => {
+        vi.useFakeTimers();
+        const { store, flow, tabId } = await setup();
+        const { getState } = store;
+        await getState().loadWorkflow(FILE);
+        getState().addNote('group', { x: 0, y: 0, width: 500, height: 300 });
+        const [group] = getState().notes;
+        expect(flow.isFlowTabDirty(tabId)).toBe(true);
+        vi.advanceTimersByTime(600);
+
+        getState().onNodesChange(new NodeChangeset([{ type: 'position', id: group.id, position: { x: 100, y: 0 }, dragging: false }]));
+        expect(getState().nodes.map((n) => n.position)).toEqual([{ x: 110, y: 20 }]);
+        getState().updateNote(group.id, { text: 'Avisos' });
+        expect(getState().notes[0]).toMatchObject({ selected: true, ariaLabel: 'Grupo: Avisos', data: { text: 'Avisos' } });
+        await getState().saveWorkflow();
+        expect(apiMock.saveWorkflow.mock.lastCall![1].notes).toEqual([expect.objectContaining({ kind: 'group', text: 'Avisos' })]);
+        vi.advanceTimersByTime(600);
+
+        // Quitar el grupo deja lo que tenía dentro.
+        const { nodes } = getState();
+        getState().onNodesChange(new NodeChangeset([{ type: 'remove', id: group.id }]));
+        expect(getState().notes).toEqual([]);
+        expect(getState().nodes).toBe(nodes);
+        getState().undo();
+        expect(getState().notes[0].data.text).toBe('Avisos');
+        getState().undo();
+        expect(getState().nodes[0].position).toEqual({ x: 10, y: 20 });
     });
 
     it('duplicar copia la configuración con otro nombre, y quitar un nodo quita sus conexiones', async () => {

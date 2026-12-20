@@ -80,7 +80,8 @@ function coerce(field: NodeField, raw: unknown): { value: unknown } | { problem:
                 ? { value: raw }
                 : { problem: `"${field.key}" must be one of: ${valid.join(', ')}` };
         }
-        case 'keyValue': {
+        case 'keyValue':
+        case 'workflowInputs': {
             const rows = toRows(raw);
             return rows ? { value: rows } : expected('a list of {key, value}');
         }

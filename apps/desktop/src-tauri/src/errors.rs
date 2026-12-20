@@ -22,6 +22,9 @@ pub enum AppError {
     #[error("El flujo ya se está ejecutando: {0}")]
     AlreadyRunning(String),
 
+    #[error("Ya hay {1} ejecuciones de «{0}» entre las que corren y las que esperan")]
+    TooManyRuns(String, usize),
+
     #[error("{0}")]
     Ai(String),
 
@@ -43,6 +46,7 @@ impl Serialize for AppError {
             AppError::Storage(_) => ("STORAGE", "storage"),
             AppError::Sidecar(_) => ("SIDECAR", "sidecar"),
             AppError::AlreadyRunning(_) => ("ALREADY_RUNNING", "execution"),
+            AppError::TooManyRuns(..) => ("TOO_MANY_RUNS", "execution"),
             AppError::Ai(_) => ("AI", "ai"),
             AppError::Internal(_) => ("INTERNAL", "system"),
         };

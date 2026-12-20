@@ -12,6 +12,9 @@ pub const SCHEMA_VERSION: u64 = 3;
 /// `MIGRATIONS[n]` lleva un archivo de la versión `n` a la `n + 1`.
 const MIGRATIONS: [fn(&mut Value); SCHEMA_VERSION as usize] = [v0_to_v1, v1_to_v2, v2_to_v3];
 
+/// El tipo del nodo que lanza el flujo a mano.
+pub const MANUAL: &str = "manual";
+
 /// El tipo del nodo que lanza el flujo a unas horas.
 pub const SCHEDULE: &str = "schedule";
 
@@ -48,12 +51,55 @@ pub struct Workflow {
     /// Lo que el flujo pide al empezar.
     #[serde(default)]
     pub inputs: Vec<FlowInput>,
+    #[serde(default)]
+    pub overlap: Overlap,
     pub nodes: Vec<Node>,
     pub edges: Vec<Edge>,
+    /// Las notas y los grupos del lienzo. Solo los usa el editor, que sabe lo que llevan.
+    #[serde(default)]
+    pub notes: Vec<Value>,
+}
+
+/// Qué pasa al lanzar un flujo que ya está en marcha.
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub enum Overlap {
+    /// Espera a que termine.
+    Queue,
+    /// Corren a la vez.
+    Parallel,
+    /// No se lanza.
+    #[default]
+    #[serde(other)]
+    Skip,
 }
 
 /// Los valores que da quien lanza un flujo, por la clave de cada dato.
-pub type Given = Map<String, Value>;
+#[derive(Debug, Deserialize, Clone, Default)]
+#[serde(transparent)]
+pub struct Given {
+    values: Map<String, Value>,
+    /// Son datos, no algo escrito para Flux: un `{{ }}` que traigan no se interpreta. Si no, quien
+    /// los manda podría leer las variables.
+    #[serde(skip)]
+    literal: bool,
+}
+
+impl Given {
+    pub fn literal(values: Map<String, Value>) -> Self {
+        Self { values, literal: true }
+    }
+
+    fn get(&self, key: &str) -> Option<&Value> {
+        self.values.get(key).filter(|v| !v.is_null())
+    }
+}
+
+impl From<Map<String, Value>> for Given {
+    fn from(values: Map<String, Value>) -> Self {
+        Self { values, literal: false }
+    }
+}
 
 /// Un dato que el flujo pide al empezar. Los nodos lo leen con `{{input.clave}}`.
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -77,7 +123,12 @@ pub enum InputKind {
 
 impl FlowInput {
     pub fn value<'a>(&'a self, given: &'a Given) -> &'a Value {
-        given.get(&self.key).filter(|v| !v.is_null()).unwrap_or(&self.default)
+        given.get(&self.key).unwrap_or(&self.default)
+    }
+
+    /// ¿Hay que resolver las expresiones de su valor?
+    pub fn is_template(&self, given: &Given) -> bool {
+        !given.literal || given.get(&self.key).is_none()
     }
 
     /// Un texto puede ir vacío; un número no.
@@ -287,11 +338,22 @@ impl Workflow {
             _ => take_readable(&mut file, "inputs", "dato", &mut problems),
         };
 
+        if !file["notes"].is_array() {
+            file["notes"] = json!([]);
+        }
+
         for key in ["nodes", "edges", "inputs"] {
             file[key] = json!([]);
         }
         let workflow = Self { nodes, edges, inputs, ..serde_json::from_value(file)? };
         Ok((workflow, problems))
+    }
+
+    /// Por dónde empieza cuando lo lanza otro flujo: por su «Manual» o, si no tiene, por su primer
+    /// disparador. Sin ninguno se ejecuta entero.
+    pub fn entry(&self, is_trigger: impl Fn(&str) -> bool) -> Option<&str> {
+        let manual = self.nodes.iter().find(|n| n.node_type == MANUAL);
+        manual.or_else(|| self.nodes.iter().find(|n| is_trigger(&n.node_type))).map(|n| n.id.as_str())
     }
 
     /// Solo ese nodo y lo que cuelga de él. `None` si no está en el flujo.
@@ -502,5 +564,32 @@ mod tests {
         assert_eq!(saved["nodes"][0]["config"], json!({}), "lo que el usuario borra no vuelve");
         assert!(saved.get("path").is_none());
         assert!(saved["edges"][0].get("source_handle").is_none());
+    }
+
+    #[test]
+    fn the_canvas_notes_and_the_overlap_survive_a_round_trip() {
+        let mut file = old_file();
+        file["overlap"] = json!("queue");
+        file["notes"] = json!([{ "id": "n", "kind": "group", "text": "Avisos", "delFuturo": 1 }]);
+        let (mut flow, problems) = Workflow::from_saved(file.clone()).unwrap();
+        assert!(problems.is_empty() && flow.overlap == Overlap::Queue);
+        assert_eq!(flow.to_saved(None).unwrap()["notes"], file["notes"]);
+
+        // Quitarlos también se guarda: no vuelven desde lo que había en el disco.
+        (flow.overlap, flow.notes) = (Overlap::Skip, vec![]);
+        let saved = flow.to_saved(Some(file)).unwrap();
+        assert_eq!((&saved["overlap"], &saved["notes"]), (&json!("skip"), &json!([])));
+    }
+
+    #[test]
+    fn another_flow_starts_it_by_its_manual_trigger_if_it_has_one() {
+        let flow = |types: &[&str]| -> Workflow {
+            let nodes: Vec<_> = types.iter().map(|t| json!({ "id": t, "type": t })).collect();
+            serde_json::from_value(json!({ "nodes": nodes, "edges": [] })).unwrap()
+        };
+        let is_trigger = |node_type: &str| [MANUAL, SCHEDULE].contains(&node_type);
+        assert_eq!(flow(&["http", SCHEDULE, MANUAL]).entry(is_trigger), Some(MANUAL));
+        assert_eq!(flow(&["http", SCHEDULE]).entry(is_trigger), Some(SCHEDULE));
+        assert_eq!(flow(&["http"]).entry(is_trigger), None);
     }
 }

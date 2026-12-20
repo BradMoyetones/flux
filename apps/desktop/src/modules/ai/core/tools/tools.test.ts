@@ -38,6 +38,7 @@ const spec = (type: string, fields: NodeField[], extra: Partial<NodeSpec> = {}):
     import: null,
     external: false,
     trigger: false,
+    repeats: false,
     settings: [
         { ...base, key: 'retries', kind: 'number', min: 0, default: 0 },
         {
@@ -68,6 +69,16 @@ const specs = [
         [{ ...base, key: 'expression', label: 'Cron', kind: 'custom', component: 'cron', default: '0 * * * *' }],
         { trigger: true, settings: [] }
     ),
+    spec('repeat', [], { repeats: true, outputs: [{ id: 'each', label: 'Cada uno' }, { id: 'done', label: 'Al terminar' }] }),
+    spec('subflow', [
+        { ...base, key: 'workflowId', kind: 'custom', component: 'workflow', default: '' },
+        { ...base, key: 'workflowName', kind: 'hidden', default: null },
+        { ...base, key: 'inputs', kind: 'workflowInputs', workflow: 'workflowId', default: [] },
+    ]),
+];
+const workflows = [
+    { id: 'wf-1', name: 'Precios', path: '', inputs: [] },
+    { id: 'wf-2', name: 'Avisar', path: '', inputs: [{ key: 'cliente', type: 'text' as const }] },
 ];
 
 async function setup() {
@@ -78,7 +89,7 @@ async function setup() {
     const flow = getFlowStore(tabActions.open(flowTabPath('/ws/precios.flux'))!);
     await flow.getState().loadWorkflow('/ws/precios.flux');
     const reveal = vi.fn();
-    const ctx = { flow, specs, reveal, variables: async () => [] };
+    const ctx = { flow, specs, reveal, variables: async () => [], workflows: async () => workflows };
     const call = async (name: string, input: unknown) => {
         const tool = tools.FLOW_TOOLS.find((t) => t.name === name)!;
         return tool.run(tool.input.parse(input), ctx);
@@ -118,7 +129,7 @@ describe('herramientas del asistente sobre el flujo', () => {
 
     it('no inventa: un tipo o un campo que no existen fallan sin tocar el flujo', async () => {
         const { call, flow } = await setup();
-        await expect(call('add_node', { type: 'gmail' })).rejects.toThrow('The types are: http, if, schedule');
+        await expect(call('add_node', { type: 'gmail' })).rejects.toThrow('The types are: http, if, schedule, repeat, subflow');
         await expect(call('update_node', { node: 'pedir', config: { method: 'GET' } })).rejects.toThrow('Its fields are: url, token');
         await expect(call('update_node', { node: 'nadie' })).rejects.toThrow('The nodes are: pedir, decidir');
         expect(flow.getState().nodes).toHaveLength(2);
@@ -163,6 +174,30 @@ describe('herramientas del asistente sobre el flujo', () => {
         const { content } = await call('remove_node', { node: 'pedir' });
         expect(content).toEqual({ removed: 'pedir', stillUsedBy: ['decidir'] });
         expect(flow.getState().edges).toEqual([]);
+    });
+
+    it('lo que se repite no se mezcla con lo de fuera', async () => {
+        const { call } = await setup();
+        await call('add_node', { type: 'repeat', after: 'pedir' });
+        const { content } = await call('add_node', { type: 'http', after: 'repeat_1', port: 'each' });
+        const { name } = content as { name: string };
+        await expect(call('connect', { from: 'decidir', to: name, port: 'yes' })).rejects.toThrow('from port "done"');
+        await call('connect', { from: 'repeat_1', to: 'decidir', port: 'done' });
+    });
+
+    it('elige otro flujo por su nombre y comprueba los datos que pide', async () => {
+        const { call, flow } = await setup();
+        expect((await call('list_workflows', {})).content).toEqual([{ id: 'wf-2', name: 'Avisar', inputs: [{ key: 'cliente', type: 'text' }] }]);
+        const add = (config: object) => call('add_node', { type: 'subflow', config });
+        await expect(add({ workflowId: 'Precios' })).rejects.toThrow('The flows are: Avisar');
+        await expect(add({ workflowId: 'Avisar', inputs: { total: 1 } })).rejects.toThrow('Its inputs are: cliente');
+        expect(flow.getState().nodes).toHaveLength(2);
+        await add({ workflowId: 'Avisar', inputs: { cliente: '{{pedir.nombre}}' } });
+        expect(flow.getState().nodes[2].data.config).toMatchObject({
+            workflowId: 'wf-2',
+            workflowName: 'Avisar',
+            inputs: [{ key: 'cliente', value: '{{pedir.nombre}}' }],
+        });
     });
 
     it('programa con un cron válido y rechaza uno que el motor no entiende', async () => {

@@ -1,7 +1,9 @@
 import type { ReactNode } from 'react';
 import { ChevronRight, Plus, Settings2 } from 'lucide-react';
+import type { Overlap } from '@flux/api';
 import { Button } from '@flux/ui/button';
 import { Label } from '@flux/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@flux/ui/select';
 import { Switch } from '@flux/ui/switch';
 import { Textarea } from '@flux/ui/textarea';
 import { useTabId } from '@/shared/state/tab-context';
@@ -39,6 +41,7 @@ export function FlowPanel() {
                         <Triggers />
                     </Field>
                     {scheduled && <ActiveRow />}
+                    <OverlapRow />
                     <FlowInputs />
                 </div>
             </PanelScroll>
@@ -81,6 +84,42 @@ function Triggers() {
                     Añadir un horario
                 </Button>
             )}
+        </div>
+    );
+}
+
+const OVERLAPS: Record<Overlap, { label: string; help: string }> = {
+    skip: { label: 'No ejecutar', help: 'La nueva no empieza.' },
+    queue: { label: 'Hacer cola', help: 'La nueva empieza cuando acabe la que está en marcha.' },
+    parallel: { label: 'A la vez', help: 'La nueva empieza ya. En el lienzo se ve la última.' },
+};
+
+/** Qué pasa si un horario u otro flujo lo lanza antes de que acabe. */
+function OverlapRow() {
+    const overlap = useFlowStore((s) => s.overlap);
+    const setOverlap = useFlowStore((s) => s.setOverlap);
+    return (
+        <div className="space-y-1">
+            <div className="flex min-h-7 items-center justify-between gap-3">
+                <Label htmlFor="overlap" className="text-[13px] font-normal text-muted-foreground">
+                    Si ya está en marcha
+                </Label>
+                <Select value={overlap} onValueChange={(value) => setOverlap(value as Overlap)}>
+                    <SelectTrigger id="overlap" className="w-36">
+                        <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                        {Object.entries(OVERLAPS).map(([value, { label }]) => (
+                            <SelectItem key={value} value={value}>
+                                {label}
+                            </SelectItem>
+                        ))}
+                    </SelectContent>
+                </Select>
+            </div>
+            <p className="text-[11px] leading-snug text-muted-foreground">
+                Cuando lo lanza un horario u otro flujo. {OVERLAPS[overlap].help}
+            </p>
         </div>
     );
 }

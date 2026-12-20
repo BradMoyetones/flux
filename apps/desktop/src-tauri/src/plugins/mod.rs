@@ -2,6 +2,8 @@ mod assign;
 mod condition;
 mod extract;
 mod http;
+mod repeat;
+mod subflow;
 mod switch;
 pub mod trigger;
 mod wait;
@@ -25,7 +27,9 @@ pub fn build_registry(app: &AppHandle, wa: &Arc<WhatsAppManager>) -> PluginRegis
     registry.register(assign::AssignPlugin);
     registry.register(condition::ConditionPlugin);
     registry.register(switch::SwitchPlugin);
+    registry.register(repeat::RepeatPlugin);
     registry.register(wait::WaitPlugin);
+    registry.register(subflow::SubflowPlugin { app: app.clone() });
     registry.register(whatsapp::plugin::WhatsAppPlugin { app: app.clone(), wa: Arc::clone(wa) });
     registry
 }
@@ -64,7 +68,9 @@ mod tests {
             assign::spec(),
             condition::spec(),
             switch::spec(),
+            repeat::spec(),
             wait::spec(),
+            subflow::spec(),
             whatsapp::plugin::spec(),
         ];
         for spec in specs {

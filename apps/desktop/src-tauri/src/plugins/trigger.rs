@@ -5,14 +5,14 @@ use serde_json::json;
 
 use crate::engine::registry::{Call, Failure, NodePlugin, Output};
 use crate::engine::spec::{Field, NodeSpec, START};
-use crate::models::workflow::SCHEDULE;
+use crate::models::workflow::{MANUAL, SCHEDULE};
 
 /// Un disparador ya hizo su trabajo cuando el flujo empieza: solo cuenta a qué hora fue y con qué datos.
 pub struct TriggerPlugin(pub fn() -> NodeSpec);
 
 pub fn manual() -> NodeSpec {
     NodeSpec {
-        node_type: "manual",
+        node_type: MANUAL,
         label: "Manual",
         description: "Empieza cuando pulsas «Ejecutar».",
         icon: "Hand",

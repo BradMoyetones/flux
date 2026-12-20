@@ -41,6 +41,21 @@ export interface FlowInput {
 /** Los valores que da quien lanza un flujo, por la clave de cada dato. */
 export type Given = Record<string, unknown>;
 
+/** Qué pasa al lanzar un flujo que ya está en marcha: no se lanza, espera su turno o corren a la vez. */
+export type Overlap = 'skip' | 'queue' | 'parallel';
+
+/** Una nota o un grupo del lienzo. No se ejecutan: son para quien lee el flujo. */
+export interface CanvasNote {
+  id: string;
+  kind: 'note' | 'group';
+  /** El texto de la nota o el nombre del grupo. */
+  text: string;
+  color: string;
+  position: XYPosition;
+  width: number;
+  height: number;
+}
+
 export interface Workflow {
   /** El formato del flujo. Solo viene al leerlo. */
   schemaVersion?: number;
@@ -50,8 +65,19 @@ export interface Workflow {
   path?: string;
   metadata?: WorkflowMetadata;
   inputs?: FlowInput[];
+  overlap?: Overlap;
   nodes: Node[];
   edges: Edge[];
+  notes?: CanvasNote[];
+}
+
+/** Un flujo que se puede elegir para ejecutarlo desde otro. */
+export interface WorkflowChoice {
+  id: string;
+  name: string;
+  path: string;
+  /** Lo que pide al empezar. */
+  inputs: FlowInput[];
 }
 
 /** Un flujo leído del disco. `problems` describe lo que estaba dañado y no se pudo abrir. */
@@ -73,6 +99,8 @@ export type NodeFieldKind =
   | { kind: 'toggle' }
   | { kind: 'select'; options: NodeFieldChoice[]; retired: NodeFieldChoice[] }
   | { kind: 'keyValue'; files: boolean }
+  /** Los datos de entrada del flujo elegido en el campo `workflow`. Se guardan como `keyValue`. */
+  | { kind: 'workflowInputs'; workflow: string }
   | { kind: 'cases' }
   | { kind: 'custom'; component: string }
   | { kind: 'hidden' };
@@ -125,6 +153,8 @@ export interface NodeSpec {
   external: boolean;
   /** Un flujo puede empezar por él: no tiene entrada. */
   trigger: boolean;
+  /** Ejecuta lo que cuelga de su salida `each` una vez por cada elemento de una lista. */
+  repeats: boolean;
   /** Ajustes comunes a todos los nodos. */
   settings: NodeField[];
 }
@@ -140,13 +170,29 @@ export interface NodeRunData {
 
 export interface NodeExecutionEvent extends NodeRunData {
   workflow_id: string;
+  /** `null` si se está probando el nodo suelto. */
+  run_id: string | null;
   node_id: string;
   status: NodeStatus;
 }
 
+/** Cuántas vueltas lleva un nodo que repite. */
+export interface NodeProgressEvent {
+  workflow_id: string;
+  run_id: string;
+  node_id: string;
+  done: number;
+  total: number;
+}
+
 export interface WorkflowExecutionEvent {
   workflow_id: string;
+  run_id: string;
   status: NodeStatus;
+  /** El disparador por el que empezó, si no se ejecuta entero. */
+  from: string | null;
+  /** Quedan otras ejecuciones del mismo flujo en marcha o en espera. */
+  others: boolean;
 }
 
 /** A qué se refiere un aviso. `nodeId`: el nodo que detuvo el flujo, si falló. */
@@ -327,7 +373,7 @@ export interface ActiveWorkflows {
 
 
 export type RunStatus = 'running' | 'success' | 'error' | 'cancelled' | 'interrupted';
-export type RunTrigger = 'manual' | 'cron' | (string & {});
+export type RunTrigger = 'manual' | 'cron' | 'workflow' | (string & {});
 
 /** Una ejecución del historial (SQLite). */
 export interface RunRecord {
@@ -346,6 +392,15 @@ export interface NodeRunRecord extends NodeRunData {
   nodeId: string;
   /** Vacío en ejecuciones anteriores a guardarlo. */
   label: string;
+  status: NodeStatus;
+  startedAt: string | null;
+  finishedAt: string | null;
+}
+
+/** Una vuelta de un nodo que está dentro de una repetición. */
+export interface NodeRoundRecord extends NodeRunData {
+  /** La posición en cada repetición que lo contiene, de fuera a dentro y desde 0. */
+  round: number[];
   status: NodeStatus;
   startedAt: string | null;
   finishedAt: string | null;

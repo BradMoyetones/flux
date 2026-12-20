@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import type { OpenedWorkflow, Workflow, WorkflowSummary, Workspace } from '../types';
+import type { OpenedWorkflow, Workflow, WorkflowChoice, WorkflowSummary, Workspace } from '../types';
 
 export const workflows = {
   getWorkspaces: () => invoke<Workspace[]>('cmd_get_workspaces'),
@@ -8,6 +8,8 @@ export const workflows = {
   openWorkspace: (path: string) => invoke<void>('cmd_open_workspace', { path }),
   /** Lo que hay en el índice, sin leer las carpetas. */
   scanWorkspaces: () => invoke<WorkflowSummary[]>('cmd_scan_workflows'),
+  /** Los que se pueden ejecutar desde otro, con lo que pide cada uno. Lee los archivos. */
+  choices: () => invoke<WorkflowChoice[]>('cmd_workflow_choices'),
   /** Vuelve a leer las carpetas. */
   resyncWorkspaces: () => invoke<WorkflowSummary[]>('cmd_resync_workspaces'),
   /** Crea un flujo vacío y devuelve su ruta. */

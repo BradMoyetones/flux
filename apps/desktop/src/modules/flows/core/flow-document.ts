@@ -1,5 +1,6 @@
 import type { Edge, Node } from '@xyflow/react';
-import type { FlowInput, NodeStatus, Workflow, WorkflowMetadata } from '@flux/api';
+import type { CanvasNote, FlowInput, NodeStatus, Overlap, Workflow, WorkflowMetadata } from '@flux/api';
+import { readNotes, toAppNote, toCanvasNote, type AppNote } from './notes';
 import { isSide, type Side } from './sides';
 
 export type AppNodeData = {
@@ -14,6 +15,8 @@ export type AppNodeData = {
     /** Cuándo empezó y cuánto tardó, en ms. */
     startedAt?: number;
     ms?: number;
+    /** Por qué vuelta va, si repite. */
+    progress?: { done: number; total: number };
     /** Se está probando este nodo suelto. */
     testing?: boolean;
     /** Lo creó o lo cambió el asistente de IA en esta sesión. No se guarda. */
@@ -27,12 +30,15 @@ export type EdgeSides = { fromSide?: Side; toSide?: Side };
 
 export type AppEdge = Edge<EdgeSides>;
 
-/** Lo que un flujo guarda. Un campo nuevo de un nodo o de una conexión se añade aquí. */
+/**
+ * Lo que un flujo guarda. Un campo nuevo de un nodo o de una conexión se añade aquí. Los opcionales
+ * no aparecen sin usarlos: la huella de un flujo no cambia porque exista la opción.
+ */
 export interface FlowDoc {
     name: string;
     description: string;
-    /** Sin ninguno no aparece: la huella de un flujo no cambia porque exista la opción. */
     inputs?: FlowInput[];
+    overlap?: Overlap;
     nodes: {
         id: string;
         type: string;
@@ -49,6 +55,7 @@ export interface FlowDoc {
         sourceHandle: string | null;
         targetHandle: string | null;
     } & EdgeSides)[];
+    notes?: CanvasNote[];
 }
 
 /** La parte del estado del editor que va al archivo. */
@@ -56,8 +63,10 @@ export interface DocState {
     workflowName: string;
     description?: string;
     inputs?: FlowInput[];
+    overlap?: Overlap;
     nodes: AppNode[];
     edges: AppEdge[];
+    notes?: AppNote[];
 }
 
 export function stateToDoc(s: DocState): FlowDoc {
@@ -65,6 +74,7 @@ export function stateToDoc(s: DocState): FlowDoc {
         name: s.workflowName,
         description: s.description ?? '',
         inputs: s.inputs?.length ? s.inputs : undefined,
+        overlap: s.overlap === 'skip' ? undefined : s.overlap,
         nodes: s.nodes.map((n) => ({
             id: n.id,
             type: n.type || 'default',
@@ -80,10 +90,10 @@ export function stateToDoc(s: DocState): FlowDoc {
             target: e.target,
             sourceHandle: e.sourceHandle ?? null,
             targetHandle: e.targetHandle ?? null,
-            // Sin elegir no aparecen: la huella de un flujo no cambia porque exista la opción.
             fromSide: e.data?.fromSide,
             toSide: e.data?.toSide,
         })),
+        notes: s.notes?.length ? s.notes.map(toCanvasNote) : undefined,
     };
 }
 
@@ -92,6 +102,7 @@ export function docToState(doc: FlowDoc): DocState {
         workflowName: doc.name,
         description: doc.description,
         inputs: doc.inputs ?? [],
+        overlap: doc.overlap ?? 'skip',
         nodes: doc.nodes.map((n) => ({
             id: n.id,
             type: n.type,
@@ -99,6 +110,7 @@ export function docToState(doc: FlowDoc): DocState {
             data: { name: n.name, label: n.label, config: n.config, settings: n.settings },
         })),
         edges: doc.edges.map(({ fromSide, toSide, ...edge }) => ({ ...edge, data: { fromSide, toSide } })),
+        notes: (doc.notes ?? []).map(toAppNote),
     };
 }
 
@@ -107,6 +119,7 @@ export function workflowToDoc(workflow: Workflow): FlowDoc {
         name: workflow.name || 'Sin Título',
         description: workflow.description || '',
         inputs: workflow.inputs?.map(({ key, type, default: value }) => ({ key, type, default: value ?? '' })),
+        overlap: workflow.overlap,
         nodes: workflow.nodes.map((n, index) => ({
             id: n.id,
             type: n.type || 'http',
@@ -125,6 +138,7 @@ export function workflowToDoc(workflow: Workflow): FlowDoc {
             fromSide: isSide(e.fromSide) ? e.fromSide : undefined,
             toSide: isSide(e.toSide) ? e.toSide : undefined,
         })),
+        notes: readNotes(workflow.notes),
     };
 }
 

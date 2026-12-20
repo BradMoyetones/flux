@@ -222,8 +222,10 @@ pub fn create_empty_workflow(workspace: &str) -> Result<FluxEntry, AppError> {
         path: None,
         metadata: None,
         inputs: vec![],
+        overlap: Default::default(),
         nodes: vec![],
         edges: vec![],
+        notes: vec![],
     };
     create_workflow_file(&path, &serde_json::to_string_pretty(&workflow.to_saved(None)?)?)?;
     Ok(FluxEntry { name, path, workspace: workspace.to_string() })

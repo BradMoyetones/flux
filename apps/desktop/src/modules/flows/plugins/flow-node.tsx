@@ -78,6 +78,11 @@ export const FlowNode = memo(({ id, type, data, selected }: NodeProps<AppNode>) 
                                         {duration(data.ms)}
                                     </span>
                                 )}
+                                {data.status === 'running' && data.progress && (
+                                    <span className="text-[11px] text-muted-foreground tabular-nums">
+                                        {data.progress.done} de {data.progress.total}
+                                    </span>
+                                )}
                                 <StatusIcon status={data.status} />
                             </>
                         )}

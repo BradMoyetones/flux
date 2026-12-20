@@ -30,6 +30,8 @@ impl NodeStatus {
 #[derive(Debug, Serialize, Clone)]
 pub struct NodeExecutionEvent {
     pub workflow_id: String,
+    /// `None` si se está probando el nodo suelto.
+    pub run_id: Option<String>,
     pub node_id: String,
     pub status: NodeStatus,
     pub input: Option<serde_json::Value>,
@@ -38,7 +40,21 @@ pub struct NodeExecutionEvent {
 }
 
 #[derive(Debug, Serialize, Clone)]
+pub struct NodeProgressEvent {
+    pub workflow_id: String,
+    pub run_id: String,
+    pub node_id: String,
+    pub done: usize,
+    pub total: usize,
+}
+
+#[derive(Debug, Serialize, Clone)]
 pub struct WorkflowExecutionEvent {
     pub workflow_id: String,
+    pub run_id: String,
     pub status: NodeStatus,
+    /// El disparador por el que empezó, si no se ejecuta entero.
+    pub from: Option<String>,
+    /// Quedan otras ejecuciones del mismo flujo en marcha o en espera.
+    pub others: bool,
 }

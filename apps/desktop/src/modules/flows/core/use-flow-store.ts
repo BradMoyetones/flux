@@ -7,10 +7,13 @@ import {
   api,
   type FlowInput,
   type Given,
+  type CanvasNote,
   type NodeExecutionEvent,
+  type NodeProgressEvent,
   type NodeRunData,
   type WorkflowExecutionEvent,
   type NodeStatus,
+  type Overlap,
   type RunRecord,
   type Scheduled,
   type SchedulerStatus,
@@ -34,7 +37,9 @@ import {
 } from './flow-document';
 import { reaches } from './connections';
 import { givenBy, inputValue, keepGiven } from './inputs';
+import { groupMover, isNote, newNote, toAppNote, toCanvasNote, type AppNote, type CanvasNode } from './notes';
 import { nodeNameError, renameReferences, uniqueNodeName } from './node-names';
+import type { Box } from './sides';
 import { hasSchedule } from './triggers';
 
 export interface FlowState {
@@ -46,10 +51,16 @@ export interface FlowState {
   metadata?: WorkflowMetadata;
   /** Lo que el flujo pide al empezar. */
   inputs: FlowInput[];
+  /** Qué pasa si se lanza estando ya en marcha. */
+  overlap: Overlap;
   nodes: AppNode[];
   edges: AppEdge[];
+  /** Las notas y los grupos del lienzo. Aparte de los nodos: no son parte de lo que se ejecuta. */
+  notes: AppNote[];
   /** Hay una ejecución en marcha. */
   isExecuting: boolean;
+  /** La que se ve en el lienzo: la última que empezó. Puede haber otras a la vez. */
+  runId?: string;
   /** Lo que se contestó en la última ejecución, donde no era lo propuesto. No se guarda. */
   answers?: { from?: string; given: Given };
   /** Hay resultados de «Probar» que no son de una ejecución guardada. */
@@ -71,7 +82,8 @@ export interface FlowState {
   past: string[];
   future: string[];
 
-  onNodesChange: OnNodesChange<AppNode>;
+  /** De los nodos y de las notas, que en React Flow van juntos. */
+  onNodesChange: OnNodesChange<CanvasNode>;
   onEdgesChange: OnEdgesChange<AppEdge>;
   /** Une dos nodos. `sourceHandle` es la salida («Sí», «No»); por qué lado va la línea, en `data`. */
   onConnect: (connection: Connection & Pick<AppEdge, 'data'>) => void;
@@ -79,6 +91,7 @@ export interface FlowState {
   setEdges: (edges: AppEdge[]) => void;
   setWorkflowName: (name: string) => void;
   setDescription: (desc: string) => void;
+  setOverlap: (overlap: Overlap) => void;
   /** Cambia los datos de entrada. `renamed`: el que cambió de clave, también en las expresiones y los horarios. */
   setInputs: (inputs: FlowInput[], renamed?: { from: string; to: string }) => void;
   /** Los valores propuestos para ejecutar desde ese disparador. */
@@ -92,6 +105,12 @@ export interface FlowState {
   updateNode: (nodeId: string, data: Partial<Pick<AppNodeData, 'label' | 'config' | 'settings'>>) => void;
   /** Cambia el nombre de un nodo y las expresiones que lo usan. Devuelve por qué no se pudo, si no vale. */
   renameNode: (nodeId: string, name: string) => string | undefined;
+  setNotes: (notes: AppNote[]) => void;
+  /** Añade una nota o un grupo y lo deja elegido. */
+  addNote: (kind: CanvasNote['kind'], box: Box) => void;
+  updateNote: (id: string, patch: Partial<Pick<CanvasNote, 'text' | 'color'>>) => void;
+  /** Quita una nota o un grupo. Lo que había dentro del grupo se queda. */
+  removeNote: (id: string) => void;
   updateNodeStatus: (event: Pick<NodeExecutionEvent, 'node_id' | 'status'> & Partial<NodeRunData>) => void;
   /** Ejecuta solo este nodo, con los datos que dejaron los anteriores. */
   testNode: (nodeId: string) => Promise<void>;
@@ -121,9 +140,15 @@ export type FlowStoreApi = StoreApi<FlowState>;
 function beforeRun({ nodes, edges }: Pick<FlowState, 'nodes' | 'edges'>, from?: string): AppNode[] {
   return nodes.map((n) => ({
     ...n,
-    data: { ...n.data, status: !from || reaches(edges, from, n.id) ? 'pending' : undefined, ms: undefined, input: undefined, output: undefined, error: undefined },
+    data: { ...n.data, status: !from || reaches(edges, from, n.id) ? 'pending' : undefined, ms: undefined, progress: undefined, input: undefined, output: undefined, error: undefined },
   }));
 }
+
+/** La misma lista si no cambió nada: quien la usa no se vuelve a dibujar. */
+const unlessSame = <T>(before: T[], after: T[]) =>
+  before.length === after.length && before.every((item, i) => item === after[i]) ? before : after;
+
+const unselected = <T extends { selected?: boolean }>(item: T): T => (item.selected ? { ...item, selected: false } : item);
 
 // Borradores: los cambios sin guardar sobreviven a un reinicio de la app. Solo se
 // restauran si el archivo en disco sigue igual que cuando se escribió el borrador.
@@ -186,6 +211,7 @@ function createFlowStore(enableDrafts: boolean): { store: FlowStoreApi; dispose:
   let schemaVersion: number | undefined;
   // Cada nodo tal como se vio por última vez: un nodo borrado vuelve con su último resultado.
   const seen = new Map<string, AppNode>();
+  const moveGroups = groupMover();
 
   const closeBurst = () => {
     clearTimeout(pause);
@@ -206,6 +232,7 @@ function createFlowStore(enableDrafts: boolean): { store: FlowStoreApi; dispose:
     recorded = snapshot;
     const doc = docToState(JSON.parse(snapshot) as FlowDoc);
     const edgeById = new Map(store.getState().edges.map((e) => [e.id, e]));
+    const noteById = new Map(store.getState().notes.map((n) => [n.id, n]));
     store.setState({
       ...doc,
       nodes: doc.nodes.map((n) => {
@@ -213,6 +240,7 @@ function createFlowStore(enableDrafts: boolean): { store: FlowStoreApi; dispose:
         return { ...before, ...n, data: { ...before?.data, ...n.data } };
       }),
       edges: doc.edges.map((e) => ({ ...edgeById.get(e.id), ...e })),
+      notes: doc.notes?.map((n) => ({ ...n, selected: noteById.get(n.id)?.selected })),
     });
   };
 
@@ -222,8 +250,10 @@ function createFlowStore(enableDrafts: boolean): { store: FlowStoreApi; dispose:
     originalWorkflowName: "Flujo",
     description: "",
     inputs: [],
+    overlap: 'skip',
     nodes: [],
     edges: [],
+    notes: [],
     isExecuting: false,
     tested: false,
     schedule: null,
@@ -272,6 +302,7 @@ function createFlowStore(enableDrafts: boolean): { store: FlowStoreApi; dispose:
 
     setWorkflowName: (workflowName: string) => set({ workflowName }),
     setDescription: (description: string) => set({ description }),
+    setOverlap: (overlap) => set({ overlap }),
 
     setInputs: (inputs, renamed) => {
       const { inputs: before, nodes, answers } = get();
@@ -346,7 +377,15 @@ function createFlowStore(enableDrafts: boolean): { store: FlowStoreApi; dispose:
       }
     },
 
-    onNodesChange: (changes) => set({ nodes: changes.applyTo(get().nodes) }),
+    onNodesChange: (changes) => {
+      const { nodes, notes } = get();
+      const before: CanvasNode[] = [...notes, ...nodes];
+      const after = moveGroups(before, changes.applyTo(before));
+      set({
+        notes: unlessSame(notes, after.filter(isNote)),
+        nodes: unlessSame(nodes, after.filter((n): n is AppNode => !isNote(n))),
+      });
+    },
 
     onEdgesChange: (changes) => set({ edges: changes.applyTo(get().edges) }),
 
@@ -373,9 +412,23 @@ function createFlowStore(enableDrafts: boolean): { store: FlowStoreApi; dispose:
         selected: true,
         data: { name: uniqueNodeName(type, nodes), ...data },
       };
-      set({ nodes: [...nodes.map((n) => (n.selected ? { ...n, selected: false } : n)), node] });
+      set({ nodes: [...nodes.map(unselected), node], notes: get().notes.map(unselected) });
       return node.id;
     },
+
+    setNotes: (notes) => set({ notes }),
+
+    addNote: (kind, box) => {
+      const { nodes, edges, notes } = get();
+      const note: AppNote = { ...newNote(kind, box), selected: true };
+      set({ nodes: nodes.map(unselected), edges: edges.map(unselected), notes: [...notes.map(unselected), note] });
+    },
+
+    updateNote: (id, patch) => {
+      set({ notes: get().notes.map((n) => (n.id === id ? { ...n, ...toAppNote({ ...toCanvasNote(n), ...patch }) } : n)) });
+    },
+
+    removeNote: (id) => set({ notes: get().notes.filter((n) => n.id !== id) }),
 
     duplicateNode: (nodeId) => {
       const node = get().nodes.find((n) => n.id === nodeId);
@@ -424,7 +477,9 @@ function createFlowStore(enableDrafts: boolean): { store: FlowStoreApi; dispose:
           const { data } = node;
           // Un reintento vuelve a avisar de que empieza: cuenta desde el primero.
           const startedAt = status === 'running' && data.status !== 'running' ? now : data.startedAt;
-          const ms = status === 'success' || status === 'error' ? now - (startedAt ?? now) : undefined;
+          // Un nodo que se repite termina dos veces: en su última vuelta y, sin volver a empezar, en conjunto.
+          const ended = status === 'success' || status === 'error';
+          const ms = !ended ? undefined : data.status === 'running' ? now - (startedAt ?? now) : data.ms;
           // Lo que recibió llega al empezar, y lo que devolvió, al terminar.
           return { ...node, data: { ...data, status, startedAt, ms, input: input ?? data.input, output, error } };
         }),
@@ -435,7 +490,7 @@ function createFlowStore(enableDrafts: boolean): { store: FlowStoreApi; dispose:
       const mark = (data: Partial<AppNodeData>) =>
         set({ nodes: get().nodes.map((n) => (n.id === nodeId ? { ...n, data: { ...n.data, ...data } } : n)) });
       set({ tested: true });
-      mark({ testing: true, status: 'running', startedAt: Date.now(), ms: undefined, input: undefined, output: undefined, error: undefined });
+      mark({ testing: true, status: 'running', startedAt: Date.now(), ms: undefined, progress: undefined, input: undefined, output: undefined, error: undefined });
       try {
         // Con los datos de la última ejecución; si no hubo, con los del primer horario que dé alguno.
         const { answers, nodes, givenFor } = get();
@@ -665,6 +720,13 @@ function forEachStoreOf(workflowId: string, fn: (store: FlowStoreApi) => void) {
   }
 }
 
+/** ¿Se ve en el lienzo lo que pasa en esa ejecución? Sin id, es la prueba de un nodo suelto. */
+function isShown(store: FlowStoreApi, runId: string | null): boolean {
+  // Empezó antes de abrir el flujo: se sigue desde aquí.
+  if (runId && !store.getState().runId) store.setState({ runId });
+  return !runId || store.getState().runId === runId;
+}
+
 // Setup global Tauri listeners outside of components to avoid re-renders or multiple bounds
 let initializedListeners = false;
 export const setupFlowListeners = async () => {
@@ -674,8 +736,18 @@ export const setupFlowListeners = async () => {
   await api.events.listen<NodeExecutionEvent>('workflow://node-status', (event) => {
     const payload = event.payload;
     const statusStr = typeof payload.status === 'string' ? (payload.status as string).toLowerCase() as NodeStatus : 'pending';
-    forEachStoreOf(payload.workflow_id, (store) =>
-      store.getState().updateNodeStatus({ ...payload, status: statusStr }));
+    forEachStoreOf(payload.workflow_id, (store) => {
+      if (isShown(store, payload.run_id)) store.getState().updateNodeStatus({ ...payload, status: statusStr });
+    });
+  });
+
+  await api.events.listen<NodeProgressEvent>('workflow://node-progress', ({ payload }) => {
+    const { workflow_id, run_id, node_id, done, total } = payload;
+    forEachStoreOf(workflow_id, (store) => {
+      if (!isShown(store, run_id)) return;
+      const nodes = store.getState().nodes.map((n) => (n.id === node_id ? { ...n, data: { ...n.data, progress: { done, total } } } : n));
+      store.setState({ nodes });
+    });
   });
 
   await api.events.listen<WorkflowExecutionEvent>('workflow://status', (event) => {
@@ -684,17 +756,16 @@ export const setupFlowListeners = async () => {
 
     const terminal = statusStr === 'success' || statusStr === 'error' || statusStr === 'cancelled';
     forEachStoreOf(payload.workflow_id, async (store) => {
-      if (statusStr === 'running') store.setState({ isExecuting: true, tested: false });
+      if (statusStr === 'running') {
+        const nodes = beforeRun(store.getState(), payload.from ?? undefined);
+        store.setState({ isExecuting: true, tested: false, runId: payload.run_id, nodes });
+      }
       if (!terminal) return;
+      const { runId } = store.getState();
       // Primero el historial: así la ejecución pasa de «En marcha» a guardada sin un hueco en medio.
       await Promise.all([store.getState().loadRuns(), store.getState().hydrateExecutionState()]);
-      store.setState({ isExecuting: false, tested: false });
-    });
-  });
-
-  await api.events.listen<{ workflow_id: string; node_id: string }>('workflow://started-tick', (event) => {
-    forEachStoreOf(event.payload.workflow_id, (store) => {
-      store.setState({ nodes: beforeRun(store.getState(), event.payload.node_id) });
+      // Si queda otra en marcha o en cola, o empezó mientras tanto, sigue en marcha.
+      if (!payload.others && store.getState().runId === runId) store.setState({ isExecuting: false, tested: false });
     });
   });
 

@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import type { NodeSpec } from '@flux/api';
 import { connectionProblem, sidesOf } from '../core/connections';
 import type { AppEdge, AppNode, EdgeSides } from '../core/flow-document';
+import type { CanvasNode } from '../core/notes';
 import { nodeOutputs } from '../core/outputs';
 import { handleId, parseHandle } from '../core/sides';
 import { useFlowStore, useFlowStoreApi, type FlowStoreApi } from '../core/use-flow-store';
@@ -146,7 +147,7 @@ export function useConnections(onDropOnPane: (state: FinalConnectionState) => vo
                 );
                 return !problem.current;
             },
-        } satisfies ReactFlowProps<AppNode, CanvasEdge>;
+        } satisfies ReactFlowProps<CanvasNode, CanvasEdge>;
     }, [flow, specs, onDropOnPane]);
 
     return { edges: canvasEdges, ...handlers };

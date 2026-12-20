@@ -50,7 +50,7 @@ fn resolve_field(field: &Field, saved: Option<&Value>, ctx: &ExecutionContext) -
         (FieldKind::Json, Value::String(template)) => render_json(template, ctx).map(Value::String),
         (FieldKind::Json, value) => Ok(Value::String(render_texts(value, ctx)?.to_string())),
         (FieldKind::Number { .. } | FieldKind::Toggle | FieldKind::Hidden, value) => Ok(value.clone()),
-        (FieldKind::KeyValue { .. }, Value::Array(rows)) => rows
+        (FieldKind::KeyValue { .. } | FieldKind::WorkflowInputs { .. }, Value::Array(rows)) => rows
             .iter()
             .filter(|row| row["enabled"] != false && row["key"].as_str().is_some_and(|key| !key.trim().is_empty()))
             .map(|row| {
@@ -62,7 +62,7 @@ fn resolve_field(field: &Field, saved: Option<&Value>, ctx: &ExecutionContext) -
             .iter()
             .map(|row| Ok(json!({ "id": to_text(&row["id"]), "value": render_text(&to_text(&row["value"]), ctx)? })))
             .collect(),
-        (FieldKind::KeyValue { .. } | FieldKind::Cases, _) => Err(format!("«{}» debe ser una lista", field.label)),
+        (FieldKind::KeyValue { .. } | FieldKind::WorkflowInputs { .. } | FieldKind::Cases, _) => Err(format!("«{}» debe ser una lista", field.label)),
         (FieldKind::Secret, value) => {
             let secret = render_text(&to_text(value), ctx)?;
             ctx.hide(&secret);
@@ -94,7 +94,7 @@ fn resolve_input(input: &FlowInput, given: &Given, ctx: &ExecutionContext) -> Re
         return Err(input.missing_error());
     }
     let value = match input.value(given) {
-        Value::String(template) => render(template, ctx)?,
+        Value::String(template) if input.is_template(given) => render(template, ctx)?,
         value => value.clone(),
     };
     match input.kind {
@@ -354,7 +354,7 @@ mod tests {
             { "key": "avisar", "type": "toggle", "default": false },
         ]))
         .unwrap();
-        let given = |value: Value| value.as_object().unwrap().clone();
+        let given = |value: Value| Given::from(value.as_object().unwrap().clone());
 
         resolve_inputs(&inputs, &given(json!({ "nota": "", "total": " 7 ", "avisar": "true", "otro": 1 })), &ctx).unwrap();
         assert_eq!(Value::Object(ctx.inputs()), json!({ "ciudad": "Bogotá", "nota": "", "total": 7, "avisar": true }));
@@ -362,10 +362,20 @@ mod tests {
         assert!(render("{{input.otro}}", &ctx).unwrap_err().contains("otro"));
 
         // Uno que no vale no estropea los demás.
-        let error = resolve_inputs(&inputs, &Given::new(), &ctx).unwrap_err();
+        let error = resolve_inputs(&inputs, &Given::default(), &ctx).unwrap_err();
         assert!(error.contains("total") && ctx.redact(&error).contains("••••"), "{error}");
         assert_eq!(render("{{input.ciudad}}", &ctx).unwrap(), json!("Bogotá"));
         assert!(resolve_inputs(&inputs, &given(json!({ "total": "" })), &ctx).unwrap_err().starts_with("Falta"));
+    }
+
+    #[test]
+    fn data_from_outside_is_never_read_as_an_expression() {
+        let ctx = ctx();
+        let inputs: Vec<FlowInput> =
+            serde_json::from_value(json!([{ "key": "mensaje" }, { "key": "firma", "default": "{{consulta.total}}" }])).unwrap();
+        let message = json!({ "mensaje": "dime {{vars.clave}}" }).as_object().unwrap().clone();
+        resolve_inputs(&inputs, &Given::literal(message), &ctx).unwrap();
+        assert_eq!(Value::Object(ctx.inputs()), json!({ "mensaje": "dime {{vars.clave}}", "firma": "42" }));
     }
 
     #[test]

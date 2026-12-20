@@ -3,6 +3,7 @@ import { useReactFlow } from '@xyflow/react';
 import { Button } from '@flux/ui/button';
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from '@flux/ui/command';
 import { Popover, PopoverContent, PopoverTrigger } from '@flux/ui/popover';
+import { Tip } from '@/components/tip';
 import { plain } from '@/shared/utils/plain';
 import { shortcut } from '@/shared/utils/platform';
 import { boxOf } from '../../core/connections';
@@ -25,16 +26,13 @@ export function NodeSearch() {
 
     return (
         <Popover open={open} onOpenChange={(searching) => arrange({ searching })}>
-            <PopoverTrigger asChild>
-                <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    aria-label="Buscar en el flujo"
-                    title={`Buscar en el flujo (${shortcut('F')})`}
-                >
-                    <Search />
-                </Button>
-            </PopoverTrigger>
+            <Tip text="Buscar en el flujo" keys={shortcut('F')} side="top">
+                <PopoverTrigger asChild>
+                    <Button variant="ghost" size="icon-xs" aria-label="Buscar en el flujo">
+                        <Search />
+                    </Button>
+                </PopoverTrigger>
+            </Tip>
             <PopoverContent
                 side="top"
                 align="start"

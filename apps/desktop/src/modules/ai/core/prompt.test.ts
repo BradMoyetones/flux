@@ -25,6 +25,7 @@ const spec: NodeSpec = {
     import: null,
     external: false,
     trigger: false,
+    repeats: false,
     settings: [],
 };
 

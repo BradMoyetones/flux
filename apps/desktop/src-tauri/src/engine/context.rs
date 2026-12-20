@@ -17,32 +17,83 @@ pub type Previous = Arc<dyn Fn(&str) -> Option<Value> + Send + Sync>;
 const LONG_TEXT: usize = 20_000;
 const LONG_VALUE: usize = 64_000;
 
+/// Por id de nodo.
+type Results = Arc<RwLock<HashMap<String, Value>>>;
+
 /// Lo que comparten los nodos de una misma ejecución.
 pub struct ExecutionContext {
-    /// Por id de nodo.
-    results: RwLock<HashMap<String, Value>>,
+    /// Los del flujo y, dentro de una repetición, los de cada vuelta que nos contiene, de fuera a
+    /// dentro. Se escribe en los últimos.
+    results: Vec<Results>,
+    /// La última vuelta de cada repetición, para probar un nodo de dentro.
+    rounds: Mutex<HashMap<String, Arc<ExecutionContext>>>,
     /// Nombre de cada nodo → id.
-    names: RwLock<HashMap<String, String>>,
+    names: Arc<RwLock<HashMap<String, String>>>,
     /// Los datos de entrada del flujo, o por qué no vale el que se dio.
-    inputs: RwLock<HashMap<String, Result<Value, String>>>,
+    inputs: Arc<RwLock<HashMap<String, Result<Value, String>>>>,
     pub cookie_jar: Arc<Jar>,
     variables: Variables,
     previous: Previous,
     /// Valores secretos ya usados, para taparlos en mensajes, errores e historial.
-    secrets: Mutex<Vec<String>>,
+    secrets: Arc<Mutex<Vec<String>>>,
+    /// Este flujo y los que lo llamaron, por id, del primero a este.
+    callers: Vec<String>,
 }
 
 impl ExecutionContext {
     pub fn new(variables: Variables, previous: Previous) -> Self {
         Self {
-            results: RwLock::default(),
-            names: RwLock::default(),
-            inputs: RwLock::default(),
+            results: vec![Results::default()],
+            rounds: Mutex::default(),
+            names: Arc::default(),
+            inputs: Arc::default(),
             cookie_jar: Arc::default(),
             variables,
             previous,
-            secrets: Mutex::default(),
+            secrets: Arc::default(),
+            callers: Vec::new(),
         }
+    }
+
+    /// El de un flujo, y quién lo llama si es otro. Comparten lo que hay que tapar: lo que este
+    /// devuelva acaba en el historial del otro.
+    pub fn of_workflow(mut self, id: &str, caller: Option<&Self>) -> Self {
+        if let Some(caller) = caller {
+            self.secrets = Arc::clone(&caller.secrets);
+            self.callers = caller.callers.clone();
+        }
+        self.callers.push(id.to_string());
+        self
+    }
+
+    /// ¿Es este flujo, o uno de los que lo llamaron?
+    pub fn is_within(&self, workflow_id: &str) -> bool {
+        self.callers.iter().any(|id| id == workflow_id)
+    }
+
+    /// El de una vuelta de `repeat`: ve lo de fuera, y lo que escribe no sale de ella.
+    pub fn round(&self, repeat: &str) -> Arc<Self> {
+        let round = Arc::new(Self {
+            results: self.results.iter().cloned().chain([Results::default()]).collect(),
+            rounds: Mutex::default(),
+            names: Arc::clone(&self.names),
+            inputs: Arc::clone(&self.inputs),
+            cookie_jar: Arc::clone(&self.cookie_jar),
+            variables: Arc::clone(&self.variables),
+            previous: Arc::clone(&self.previous),
+            secrets: Arc::clone(&self.secrets),
+            callers: self.callers.clone(),
+        });
+        self.rounds.lock().unwrap_or_else(|e| e.into_inner()).insert(repeat.to_string(), Arc::clone(&round));
+        round
+    }
+
+    pub fn last_round(&self, repeat: &str) -> Option<Arc<Self>> {
+        self.rounds.lock().unwrap_or_else(|e| e.into_inner()).get(repeat).cloned()
+    }
+
+    pub fn is_round(&self) -> bool {
+        self.results.len() > 1
     }
 
     /// Los nombres pueden cambiar entre dos pruebas del mismo flujo.
@@ -52,14 +103,15 @@ impl ExecutionContext {
     }
 
     pub fn set_result(&self, node_id: &str, result: Value) {
-        self.results.write().unwrap_or_else(|e| e.into_inner()).insert(node_id.to_string(), result);
+        let own = self.results.last().expect("siempre están los del flujo");
+        own.write().unwrap_or_else(|e| e.into_inner()).insert(node_id.to_string(), result);
     }
 
     /// Resultado de un nodo por su nombre o su id.
     pub fn result(&self, node: &str) -> Option<Value> {
         let names = self.names.read().unwrap_or_else(|e| e.into_inner());
         let id = names.get(node).map_or(node, String::as_str);
-        self.results.read().unwrap_or_else(|e| e.into_inner()).get(id).cloned()
+        self.results.iter().rev().find_map(|own| own.read().unwrap_or_else(|e| e.into_inner()).get(id).cloned())
     }
 
     pub fn is_node(&self, name: &str) -> bool {
