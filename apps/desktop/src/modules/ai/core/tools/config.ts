@@ -1,4 +1,5 @@
-import type { CaseRow, KeyValueRow, NodeField } from '@flux/api';
+import type { CaseRow, KeyValueRow, NodeField, ShapeRow } from '@flux/api';
+import { toInputKey } from '@/modules/flows/core/inputs';
 import { freeCaseId } from '@/modules/flows/core/outputs';
 import { activeFields, fieldValue } from '@/modules/flows/plugins/specs';
 
@@ -89,6 +90,10 @@ function coerce(field: NodeField, raw: unknown): { value: unknown } | { problem:
             const rows = toCases(raw);
             return rows ? { value: rows } : expected('a list of {id, value}; the ids are numbers and do not repeat');
         }
+        case 'shape': {
+            const rows = toShape(raw);
+            return rows ? { value: rows } : expected('a list of {key, type, help}; type is text, number, toggle or list, and the keys do not repeat');
+        }
         case 'json':
             if (typeof raw === 'string') return { value: raw };
             return typeof raw === 'object' ? { value: JSON.stringify(raw, null, 2) } : expected('JSON');
@@ -112,6 +117,19 @@ function toCases(raw: unknown): CaseRow[] | undefined {
         taken.push(row);
         return row;
     });
+}
+
+const SHAPE_TYPES: ShapeRow['type'][] = ['text', 'number', 'toggle', 'list'];
+
+function toShape(raw: unknown): ShapeRow[] | undefined {
+    if (!Array.isArray(raw)) return undefined;
+    const rows = raw.map((row: Partial<ShapeRow> | null) => ({
+        key: toInputKey(String(row?.key ?? '')),
+        type: row?.type ?? 'text',
+        help: String(row?.help ?? ''),
+    }));
+    const valid = rows.every((row) => row.key && SHAPE_TYPES.includes(row.type));
+    return valid && new Set(rows.map((row) => row.key)).size === rows.length ? rows : undefined;
 }
 
 /** Acepta filas `{key, value}` o un objeto `{clave: valor}`. */

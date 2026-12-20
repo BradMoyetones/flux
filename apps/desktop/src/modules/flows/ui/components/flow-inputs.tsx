@@ -4,11 +4,11 @@ import { toast } from 'sonner';
 import type { FlowInput } from '@flux/api';
 import { Button } from '@flux/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@flux/ui/dialog';
-import { Input } from '@flux/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@flux/ui/select';
-import { freeInputKey, givenBy, inputProblem, inputValue, toInputKey } from '../../core/inputs';
+import { freeInputKey, givenBy, inputProblem, inputValue } from '../../core/inputs';
 import { useFlowStore, useFlowStoreApi } from '../../core/use-flow-store';
 import { useEditor, useEditorLayout } from '../use-editor';
+import { KeyInput } from './key-input';
 import { ValueField } from './value-field';
 
 const TYPES: Record<FlowInput['type'], string> = { text: 'Texto', number: 'Número', toggle: 'Sí o no' };
@@ -96,25 +96,6 @@ export function FlowInputs() {
                     : 'Lo que el flujo pide antes de empezar, como una ciudad o una fecha.'}
             </p>
         </div>
-    );
-}
-
-/** Se aplica al salir o con Enter: cambiarla también cambia las expresiones que la usan. */
-function KeyInput({ value, autoFocus, onChange }: { value: string; autoFocus: boolean; onChange: (key: string) => void }) {
-    return (
-        <Input
-            defaultValue={value}
-            autoFocus={autoFocus}
-            aria-label={`Nombre de ${value}`}
-            onFocus={(e) => e.target.select()}
-            onBlur={(e) => {
-                const key = toInputKey(e.target.value);
-                e.target.value = value;
-                if (key && key !== value) onChange(key);
-            }}
-            onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-            className="min-w-0 flex-1 px-2 font-mono md:text-xs"
-        />
     );
 }
 

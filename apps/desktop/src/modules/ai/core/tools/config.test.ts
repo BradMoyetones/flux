@@ -26,6 +26,18 @@ describe('la IA solo escribe lo que el nodo admite', () => {
         expect(rows([{ id: '1', value: 'x' }, { id: '1', value: 'y' }]).problems).toHaveLength(1);
     });
 
+    it('los datos que devuelve un nodo quedan con nombres que se pueden usar en una expresión', () => {
+        const shape = [{ ...fields[0], key: 'shape', kind: 'shape', default: [] } as NodeField];
+        const rows = (raw: unknown) => applyConfig(shape, {}, { shape: raw });
+        expect(rows([{ key: 'Teléfono fijo' }, { key: 'total', type: 'number', help: 'Con IVA' }]).config.shape).toEqual([
+            { key: 'telefono_fijo', type: 'text', help: '' },
+            { key: 'total', type: 'number', help: 'Con IVA' },
+        ]);
+        expect(rows([{ key: 'a' }, { key: 'A' }]).problems).toHaveLength(1);
+        expect(rows([{ key: 'a', type: 'date' }]).problems).toHaveLength(1);
+        expect(rows([null]).problems).toHaveLength(1);
+    });
+
     it('un campo inventado o una opción que no existe no cambia nada y dice qué vale', () => {
         const current = { url: 'https://a.test' };
         const result = applyConfig(fields, current, { url: 'https://b.test', verb: 'GET', method: 'FETCH' });

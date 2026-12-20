@@ -18,10 +18,10 @@ import { useFlowStore } from '@/modules/flows/core/use-flow-store';
 import { openSettings } from '@/modules/settings/ui/screens';
 import { useUserStore } from '@/shared/stores/user-store';
 import { useTabId } from '@/shared/state/tab-context';
-import { chosenModel, PROVIDERS } from '../../core/providers';
+import { chosenModel } from '../../core/providers';
 import { mention, setDraft, stop, unmention } from '../../stores/chat-actions';
 import { useChat } from '../../stores/chat-store';
-import { isReady, useKeysStore } from '../../stores/keys-store';
+import { readyProviders, useKeysStore } from '../../stores/keys-store';
 import { useModels } from '../../stores/models-store';
 import { ModelPicker } from '../components/model-picker';
 
@@ -68,10 +68,7 @@ export function ChatInput({ config, onSend }: { config: AiConfig; onSend: () => 
                     ready
                     value={model}
                     onChange={(id) => updateAi({ models: { ...config.models, [config.provider]: id } })}
-                    // Local no pide key: sale si ya se usó alguna vez.
-                    providers={PROVIDERS.filter((p) =>
-                        p.id === 'local' ? config.provider === 'local' || !!config.models.local : isReady(p.id, keys)
-                    ).map((p) => p.id)}
+                    providers={readyProviders(config, keys)}
                     onProvider={(provider) => updateAi({ provider })}
                     onSettings={() => openSettings('ai')}
                     onEffort={(effort) => updateAi({ effort: { ...config.effort, [config.provider]: effort } })}
