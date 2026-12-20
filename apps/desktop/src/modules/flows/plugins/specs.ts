@@ -1,8 +1,9 @@
 import { useEffect } from 'react';
 import { create } from 'zustand';
-import { Bot, Braces, BrainCircuit, CalendarDays, Clock, Cloud, Database, FolderSearch, GitBranch, Globe, Hand, HardDrive, Mail, MessageCircle, MessageSquare, Plug, Puzzle, Repeat, Sheet, Signpost, Split, Tags, TextSearch, Timer, Workflow, type LucideIcon } from 'lucide-react';
+import { Bot, Braces, BrainCircuit, CalendarDays, Clock, Cloud, Database, FolderSearch, GitBranch, Globe, Hand, HardDrive, Mail, MessageCircle, MessageSquare, Plug, Puzzle, Repeat, Sheet, Signpost, Split, Tags, TextSearch, Timer, Webhook, Workflow, type LucideIcon } from 'lucide-react';
 import { api, type NodeField, type NodeSpec } from '@flux/api';
 import { accountsOf } from '@/modules/connections/connectors';
+import { newToken } from './webhook-field';
 
 /**
  * Los nodos se describen en Rust. Aquí solo se piden una vez y se leen: añadir un nodo no
@@ -26,7 +27,7 @@ export function useNodeSpec(type: string | undefined): NodeSpec | undefined {
     return useNodeSpecs().find((spec) => spec.type === type);
 }
 
-const ICONS: Record<string, LucideIcon> = { Bot, Braces, BrainCircuit, CalendarDays, Clock, Cloud, Database, FolderSearch, GitBranch, Globe, Hand, HardDrive, Mail, MessageCircle, MessageSquare, Plug, Repeat, Sheet, Signpost, Split, Tags, TextSearch, Timer, Workflow };
+const ICONS: Record<string, LucideIcon> = { Bot, Braces, BrainCircuit, CalendarDays, Clock, Cloud, Database, FolderSearch, GitBranch, Globe, Hand, HardDrive, Mail, MessageCircle, MessageSquare, Plug, Repeat, Sheet, Signpost, Split, Tags, TextSearch, Timer, Webhook, Workflow };
 
 /** El nombre de un tipo de nodo, para decirlo fuera del editor. */
 export const nodeLabel = (type: string) => useStore.getState().specs.find((s) => s.type === type)?.label ?? type;
@@ -58,7 +59,13 @@ export function defaultConfig(spec: NodeSpec): Config {
 export function newConfig(spec: NodeSpec): Config {
     const accounts = accountsOf(spec.connector?.id);
     const account = accounts.find((a) => a.tone === 'success') ?? accounts[0];
-    return { ...defaultConfig(spec), ...(account && { [spec.connector!.account]: account.id }) };
+    // Cada webhook nace con su dirección: copiar el nodo la copia, y activar los dos avisa.
+    const hook = spec.fields.find((f) => f.kind === 'custom' && f.component === 'webhook-url');
+    return {
+        ...defaultConfig(spec),
+        ...(account && { [spec.connector!.account]: account.id }),
+        ...(hook && { [hook.key]: newToken() }),
+    };
 }
 
 /** Opciones de un selector. Una que ya no se ofrece sigue visible en los nodos que la usan. */

@@ -221,6 +221,7 @@ pub struct AppState {
     pub claude_code: ClaudeCode,
     pub google: Arc<Google>,
     pub mcp: Arc<Connections>,
+    pub webhooks: Arc<crate::services::webhooks::Webhooks>,
     /// Lo que un agente espera que la persona apruebe.
     pub approvals: Approvals,
     /// SQLite: índice de workflows e historial de ejecuciones.

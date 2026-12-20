@@ -42,9 +42,9 @@ use crate::engine::context::ExecutionContext;
 use crate::engine::interpolate::resolve_fields;
 use crate::engine::spec::Field;
 use crate::errors::AppError;
-use crate::models::workflow::{Given, Node, Overlap, Workflow, FOLDER, MESSAGE, MIGRATED_SCHEDULE, SCHEDULE};
+use crate::models::workflow::{Given, Node, Overlap, Workflow, FOLDER, MESSAGE, MIGRATED_SCHEDULE, SCHEDULE, WEBHOOK};
 use crate::plugins::google::triggers as google;
-use crate::plugins::{folder, trigger, whatsapp};
+use crate::plugins::{folder, trigger, webhook, whatsapp};
 use crate::services::folder::{self as watched, Watch};
 use crate::services::google::Google;
 use crate::services::messages::{self, Listen};
@@ -314,12 +314,13 @@ fn entries_for(
     now: DateTime<Utc>,
 ) -> Result<Vec<ScheduleEntry>, AppError> {
     let saving_again = state.is_active(&workflow.id);
-    let nodes = workflow.nodes.iter().filter(|n| [SCHEDULE, FOLDER, MESSAGE].contains(&n.node_type.as_str()) || google::kind(&n.node_type).is_some());
+    let nodes = workflow.nodes.iter().filter(|n| [SCHEDULE, FOLDER, MESSAGE, WEBHOOK].contains(&n.node_type.as_str()) || google::kind(&n.node_type).is_some());
     nodes
         .map(|node| {
             let expires_at = match node.node_type.as_str() {
                 FOLDER => parse_folder(&node.config).and_then(|w| w.check().map_err(AppError::InvalidConfig)).map(|_| None),
                 MESSAGE => parse_message(&node.config).map(|_| None),
+                WEBHOOK => webhook::route(&node.config).map_err(AppError::InvalidConfig).map(|_| None),
                 SCHEDULE => parse_schedule(&node.config, default_tz).and_then(|s| next_run(&s, now).map(|_| s.expires_at)),
                 other => google::kind(other).map_or(Ok(None), |kind| parse_google(kind, &node.config).map(|_| None)),
             };
@@ -592,6 +593,8 @@ impl Inner {
             self.watch_folder(entry)?
         } else if entry.is(MESSAGE) {
             self.listen(entry)?
+        } else if entry.is(WEBHOOK) {
+            self.serve_webhook(entry).await?
         } else if let Some(kind) = entry.google() {
             self.watch_google(kind, entry)?
         } else {
@@ -618,6 +621,22 @@ impl Inner {
             inner.on_event(&key, runs::Trigger::Message(message.clone()))
         }));
         Ok(Watcher::Task(listening.inner().abort_handle()))
+    }
+
+    async fn serve_webhook(self: &Arc<Self>, entry: &ScheduleEntry) -> Result<Watcher, AppError> {
+        let (token, method) = webhook::route(entry.config()).map_err(AppError::InvalidConfig)?;
+        let hooks = Arc::clone(&self.app.state::<Arc<AppState>>().webhooks);
+        let (inner, key) = (Arc::clone(self), entry.key());
+        let label = entry.node().map_or("", |n| &n.label).to_string();
+        let listening = hooks
+            .listen(&entry.key(), &token, &method, move |request| inner.on_event(&key, runs::Trigger::Webhook(request)))
+            .await
+            .map_err(|e| AppError::InvalidConfig(format!("«{label}»: {e}")))?;
+        let serving = tauri::async_runtime::spawn(async move {
+            let _listening = listening;
+            std::future::pending::<()>().await
+        });
+        Ok(Watcher::Task(serving.inner().abort_handle()))
     }
 
     /// Al activarlo, la cuenta de Google tiene que servir. Después puede faltar un rato: se sigue mirando.

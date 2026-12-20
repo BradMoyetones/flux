@@ -18,6 +18,7 @@ import { FolderField } from './folder-field';
 import { CronField, TimezoneField } from './schedule-fields';
 import { SecretField } from './secret-field';
 import { WorkflowField, WorkflowInputsField } from './subflow-fields';
+import { WebhookField } from './webhook-field';
 import { WhatsAppContactField, WhatsAppGroupField } from './whatsapp-fields';
 
 type Config = Record<string, unknown>;
@@ -39,6 +40,7 @@ const CUSTOM_FIELDS: Record<string, React.ComponentType<CustomFieldProps>> = {
     workflow: WorkflowField,
     'whatsapp-group': WhatsAppGroupField,
     'whatsapp-contact': WhatsAppContactField,
+    'webhook-url': WebhookField,
 };
 
 /** Un formulario a partir de la descripción de sus campos. Cada `section` se pliega. */

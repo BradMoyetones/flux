@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { NodeField, NodeSpec } from '@flux/api';
-import { activeFields, defaultConfig, fieldChoices } from './specs';
+import { activeFields, defaultConfig, fieldChoices, newConfig } from './specs';
 
 vi.mock('@flux/api', () => ({ api: {} }));
 
@@ -24,6 +24,15 @@ const spec = {
 } satisfies NodeSpec;
 
 const keys = (config: Record<string, unknown>) => activeFields(spec.fields, config).map((f) => f.key);
+
+describe('nodo nuevo', () => {
+    it('un webhook nace con su propia dirección', () => {
+        const hook = { ...spec, fields: [{ ...base, key: 'token', kind: 'custom', component: 'webhook-url', default: '' }] } satisfies NodeSpec;
+        const [a, b] = [newConfig(hook).token, newConfig(hook).token];
+        expect(a).toMatch(/^[0-9a-f-]{36}$/);
+        expect(a).not.toBe(b);
+    });
+});
 
 describe('descripción de un nodo', () => {
     it('muestra un campo solo si se cumplen todas sus condiciones, contando los valores por defecto', () => {

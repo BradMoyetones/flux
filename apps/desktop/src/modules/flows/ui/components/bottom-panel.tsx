@@ -11,6 +11,7 @@ import {
     Minimize2,
     PanelBottom,
     Trash2,
+    Webhook,
     Workflow,
     type LucideIcon,
 } from 'lucide-react';
@@ -179,6 +180,7 @@ const TRIGGERS: Record<string, { icon: LucideIcon; label: string }> = {
     folder: { icon: FolderSearch, label: 'Por un archivo' },
     whatsapp: { icon: MessageCircle, label: 'Por un mensaje' },
     google: { icon: Cloud, label: 'Desde Google' },
+    webhook: { icon: Webhook, label: 'Por un webhook' },
     workflow: { icon: Workflow, label: 'Desde otro flujo' },
 };
 

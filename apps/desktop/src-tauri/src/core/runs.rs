@@ -51,6 +51,8 @@ pub enum Trigger {
     Message(Value),
     /// Lo nuevo que vio en Google: igual.
     Google(Value),
+    /// La petición que llegó a su dirección: igual.
+    Webhook(Value),
     /// La lanzó el nodo «Ejecutar otro flujo» de otro.
     Workflow,
 }
@@ -64,6 +66,7 @@ impl Trigger {
             Self::File(_) => "folder",
             Self::Message(_) => "whatsapp",
             Self::Google(_) => "google",
+            Self::Webhook(_) => "webhook",
             Self::Workflow => "workflow",
         }
     }
@@ -75,6 +78,7 @@ impl Trigger {
             Self::File(_) => "por un archivo",
             Self::Message(_) => "por un mensaje",
             Self::Google(_) => "desde Google",
+            Self::Webhook(_) => "por un webhook",
             Self::Workflow => "desde otro flujo",
         }
     }
@@ -276,7 +280,7 @@ fn launch(
     let (app, turns) = (app.clone(), Arc::clone(&state.turns));
     let (workflow_id, run_id) = (workflow.id.clone(), uuid::Uuid::new_v4().to_string());
     let ctx = new_context(&state, &workflow, caller);
-    if let (Some(node), Trigger::File(what) | Trigger::Message(what) | Trigger::Google(what)) = (from, &trigger) {
+    if let (Some(node), Trigger::File(what) | Trigger::Message(what) | Trigger::Google(what) | Trigger::Webhook(what)) = (from, &trigger) {
         // Como resultado y no en la configuración: un `{{ }}` escrito por otra persona no se interpreta.
         ctx.set_result(node, what.clone());
     }
