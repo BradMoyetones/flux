@@ -2,6 +2,7 @@ pub mod ai;
 pub mod approvals;
 pub mod autostart;
 pub mod folder;
+pub mod google;
 pub mod mcp;
 pub mod messages;
 pub mod notifications;

@@ -162,9 +162,13 @@ pub fn run() {
             ));
             wa_manager.forward_changes(app.handle().clone());
 
+            let config = Arc::new(storage::config::ConfigService::new(config));
+            let google_secrets = storage::secrets::Secrets::in_keychain(&app.config().identifier, "google");
+            let google = Arc::new(services::google::Google::new(app.handle().clone(), Arc::clone(&config), google_secrets));
+
             let app_state = Arc::new(crate::state::AppState {
                 wa_manager: Arc::clone(&wa_manager),
-                config: Arc::new(storage::config::ConfigService::new(config)),
+                config,
                 secrets: storage::secrets::Secrets::in_keychain(&app.config().identifier, "variables"),
                 ai: crate::services::ai::Ai::new(storage::secrets::Secrets::in_keychain(&app.config().identifier, "ai")),
                 claude_code: crate::services::ai::claude_code::ClaudeCode::new(app.path().app_data_dir()?.join("claude-code")),
@@ -172,7 +176,8 @@ pub fn run() {
                 library: storage::library::Library::new(Arc::clone(&db)),
                 db,
                 scheduler: Arc::new(scheduler),
-                registry: Arc::new(crate::plugins::build_registry(app.handle(), &wa_manager)),
+                registry: Arc::new(crate::plugins::build_registry(app.handle(), &wa_manager, &google)),
+                google,
                 turns: Default::default(),
                 last_contexts: Default::default(),
                 tests: Default::default(),

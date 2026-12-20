@@ -38,12 +38,16 @@ export function ConnectorPage({ connector }: { connector: Connector }) {
             <SectionCard title="Qué puedes hacer" rows>
                 {nodes.map((spec) => {
                     const Icon = nodeIcon(spec.icon);
+                    const action = spec.fields.find((f) => f.key === 'action');
+                    const actions = action?.kind === 'select' ? action.options.map((o) => o.label) : [];
                     return (
                         <div key={spec.type} className="flex items-start gap-2.5 py-2">
                             <Icon className="mt-0.5 size-4 shrink-0" style={{ color: spec.color }} />
                             <div className="min-w-0 flex-1">
                                 <p>{spec.label}</p>
-                                <p className="text-xs text-muted-foreground">{spec.description}</p>
+                                <p className="text-xs text-muted-foreground">
+                                    {actions.length > 1 ? actions.join(' · ') : spec.description}
+                                </p>
                             </div>
                             <Badge variant="secondary">{spec.trigger ? 'Inicia el flujo' : 'Acción'}</Badge>
                         </div>

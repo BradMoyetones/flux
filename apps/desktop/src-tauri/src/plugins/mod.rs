@@ -3,6 +3,7 @@ mod assign;
 mod condition;
 mod extract;
 pub mod folder;
+mod google;
 mod http;
 mod mcp;
 mod repeat;
@@ -17,11 +18,12 @@ use std::sync::Arc;
 use tauri::AppHandle;
 
 use crate::engine::registry::PluginRegistry;
+use crate::services::google::Google;
 use crate::services::whatsapp_manager::WhatsAppManager;
 
 /// Nodos disponibles, en el orden en que aparecen en el editor. Un nodo nuevo se añade
 /// aquí y en el test de abajo; la interfaz lo dibuja a partir de su descripción.
-pub fn build_registry(app: &AppHandle, wa: &Arc<WhatsAppManager>) -> PluginRegistry {
+pub fn build_registry(app: &AppHandle, wa: &Arc<WhatsAppManager>, google: &Arc<Google>) -> PluginRegistry {
     let mut registry = PluginRegistry::default();
     registry.register(trigger::TriggerPlugin(trigger::manual));
     registry.register(trigger::TriggerPlugin(trigger::schedule));
@@ -40,6 +42,10 @@ pub fn build_registry(app: &AppHandle, wa: &Arc<WhatsAppManager>) -> PluginRegis
     registry.register(ai::classify::ClassifyPlugin { app: app.clone() });
     registry.register(ai::agent::AgentPlugin { app: app.clone() });
     registry.register(whatsapp::plugin::WhatsAppPlugin { app: app.clone(), wa: Arc::clone(wa) });
+    registry.register(google::gmail::GmailPlugin(Arc::clone(google)));
+    registry.register(google::calendar::CalendarPlugin(Arc::clone(google)));
+    registry.register(google::sheets::SheetsPlugin(Arc::clone(google)));
+    registry.register(google::drive::DrivePlugin(Arc::clone(google)));
     registry
 }
 
@@ -87,6 +93,10 @@ mod tests {
             ai::classify::spec(),
             ai::agent::spec(),
             whatsapp::plugin::spec(),
+            google::gmail::spec(),
+            google::calendar::spec(),
+            google::sheets::spec(),
+            google::drive::spec(),
         ];
         for spec in specs {
             assert_eq!(spec.mistakes(), Vec::<String>::new());

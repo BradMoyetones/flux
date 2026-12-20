@@ -16,6 +16,7 @@ pub const NETWORK: Category = Category { label: "Red y APIs", icon: "Globe" };
 pub const DATA: Category = Category { label: "Datos", icon: "Database" };
 pub const LOGIC: Category = Category { label: "Lógica", icon: "GitBranch" };
 pub const AI: Category = Category { label: "IA", icon: "BrainCircuit" };
+pub const GOOGLE: Category = Category { label: "Google", icon: "Cloud" };
 pub const MESSAGING: Category = Category { label: "Mensajería", icon: "MessageSquare" };
 
 /// Una de las salidas de un nodo que elige por dónde sigue el flujo.

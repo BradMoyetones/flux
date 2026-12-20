@@ -4,10 +4,11 @@ import type { ConnectedAccount, Connector } from '@/modules/connections/connecto
 import { AccountsPanel } from './accounts-panel';
 import { ACCOUNT_STATES, useWhatsAppAccounts, whatsAppAccounts } from './use-whatsapp-accounts';
 
-const shown = ({ id, state }: WhatsAppAccount): ConnectedAccount => ({
+const shown = ({ id, state, phone, reason }: WhatsAppAccount): ConnectedAccount => ({
     id,
     status: ACCOUNT_STATES[state].label,
     tone: ACCOUNT_STATES[state].tone,
+    detail: [phone, reason].filter(Boolean).join(' · '),
 });
 
 export const whatsapp: Connector = {
