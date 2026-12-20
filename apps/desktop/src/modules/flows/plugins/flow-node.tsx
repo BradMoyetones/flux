@@ -7,7 +7,7 @@ import { BaseNode } from '@flux/ui/react-flow/base-node';
 import { ActionsContextMenu, type Action } from '@/components/actions';
 import { StatusIcon } from '@/components/status';
 import { useChat } from '@/modules/ai/stores/chat-store';
-import { shortcut } from '@/shared/utils/platform';
+import { deleteKey, shortcut } from '@/shared/utils/platform';
 import { duration } from '@/shared/utils/time';
 import type { AppNode } from '../core/flow-document';
 import { outputsOf } from '../core/outputs';
@@ -43,7 +43,7 @@ export const FlowNode = memo(({ id, type, data, selected }: NodeProps<AppNode>) 
         { label: 'Preguntar a la IA', icon: Sparkles, keys: shortcut('I'), run: () => askAi(id) },
         { label: 'Duplicar', icon: Copy, keys: shortcut('D'), run: () => duplicate(id) },
         '-',
-        { label: 'Eliminar', icon: Trash2, keys: '⌫', destructive: true, run: () => flow.getState().removeNode(id) },
+        { label: 'Eliminar', icon: Trash2, keys: deleteKey(), destructive: true, run: () => flow.getState().removeNode(id) },
     ];
 
     return (

@@ -16,7 +16,7 @@ import { ModelPicker } from '@/modules/ai/ui/components/model-picker';
 import { ProviderLogo } from '@/modules/ai/ui/components/provider-logo';
 import { useUserStore } from '@/shared/stores/user-store';
 import { errorMessage } from '@/shared/utils/error-message';
-import { isMac } from '@/shared/utils/platform';
+import { isMac, shortcut } from '@/shared/utils/platform';
 import { SectionCard, ToggleRow } from '../../components/controls';
 
 export function AiSection() {
@@ -55,7 +55,7 @@ export function AiSection() {
                 />
                 <ToggleRow
                     title="Aplicar los cambios en el lienzo sin preguntar"
-                    description="Lo que haga el asistente en una respuesta se deshace de una vez con ⌘Z."
+                    description={`Lo que haga el asistente en una respuesta se deshace de una vez con ${shortcut('Z')}.`}
                     checked={!ai.confirmEdits}
                     onChange={(apply) => update({ confirmEdits: !apply })}
                 />
