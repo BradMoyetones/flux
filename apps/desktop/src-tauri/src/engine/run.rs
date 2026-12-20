@@ -11,11 +11,11 @@ use tokio::sync::watch;
 use tokio::task::JoinSet;
 
 use super::context::ExecutionContext;
-use super::interpolate::resolve_fields;
+use super::interpolate::{resolve_fields, resolve_inputs};
 use super::registry::{Call, Failure, NodePlugin, Output, PluginRegistry};
 use super::spec::{NodeSpec, ON_FAILURE};
 use crate::models::runtime::NodeStatus;
-use crate::models::workflow::{Node, Workflow};
+use crate::models::workflow::{Given, Node, Workflow};
 
 /// Cómo va un nodo. `input` y `output` ya vienen sin secretos y recortados.
 #[derive(Default)]
@@ -250,13 +250,25 @@ impl Drop for Run {
 
 /// Ejecuta el flujo: cada nodo empieza cuando terminan bien los que tiene delante, y las
 /// ramas independientes van en paralelo. Para cancelarlo basta con descartar el future.
-pub async fn execute(workflow: &Workflow, registry: Arc<PluginRegistry>, ctx: Arc<ExecutionContext>, emit: Sink) -> Result<(), String> {
+pub async fn execute(
+    workflow: &Workflow,
+    given: &Given,
+    registry: Arc<PluginRegistry>,
+    ctx: Arc<ExecutionContext>,
+    emit: Sink,
+) -> Result<(), String> {
     let nodes: HashMap<&str, &Node> = workflow.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
     let run = Arc::new(Run::new(workflow, nodes.keys().copied(), registry, ctx, emit));
     (run.emit)(RunEvent::Started);
     tracing::info!(target: LOG, "{} · empieza ({} nodos)", workflow.name, nodes.len());
 
-    let result = run_graph(&run, workflow, &nodes).await;
+    let result = match resolve_inputs(&workflow.inputs, given, &run.ctx) {
+        Ok(()) => run_graph(&run, workflow, &nodes).await,
+        Err(error) => {
+            run.close_open_nodes(NodeStatus::Skipped, None);
+            Err(run.ctx.redact(&error))
+        }
+    };
 
     match &result {
         Ok(()) => {
@@ -445,13 +457,28 @@ mod tests {
     /// Ejecuta el flujo entero. Ninguno de estos casos puede quedarse colgado.
     async fn run(workflow: Workflow) -> Log {
         let (log, sink) = recorder();
-        let result = tokio::time::timeout(Duration::from_secs(5), execute(&workflow, registry(), ctx(), sink))
+        let result = tokio::time::timeout(Duration::from_secs(5), execute(&workflow, &Given::new(), registry(), ctx(), sink))
             .await
             .expect("la ejecución se quedó colgada");
         let log = std::mem::take(&mut *log.lock().unwrap());
         assert_eq!(log.finished.len(), 1, "siempre termina, y una sola vez");
         assert_eq!(result.err(), log.finished[0].1);
         log
+    }
+
+    #[tokio::test]
+    async fn a_flow_reads_its_inputs_and_does_not_start_without_one_it_needs() {
+        let mut workflow = flow(&[("a", "{{input.total}} de {{input.sede}}")], &[]);
+        workflow.inputs =
+            serde_json::from_value(json!([{ "key": "total", "type": "number" }, { "key": "sede", "default": "Norte" }])).unwrap();
+        let (log, sink) = recorder();
+        let given = json!({ "total": "3" }).as_object().unwrap().clone();
+        execute(&workflow, &given, registry(), ctx(), sink).await.unwrap();
+        assert_eq!(log.lock().unwrap().nodes["a"].1, Some(json!({ "texto": "3 de Norte" })));
+
+        let log = run(workflow).await;
+        assert!(matches!(log.nodes["a"].0, NodeStatus::Skipped));
+        assert!(log.finished[0].1.as_ref().unwrap().contains("total"), "{:?}", log.finished);
     }
 
     #[tokio::test]
@@ -637,7 +664,7 @@ mod tests {
     async fn cancelling_closes_every_open_node() {
         let (log, sink) = recorder();
         let workflow = flow(&[("a", "x"), ("b", "espera"), ("c", "x")], &[("a", "b"), ("b", "c")]);
-        let task = tokio::spawn(async move { execute(&workflow, registry(), ctx(), sink).await });
+        let task = tokio::spawn(async move { execute(&workflow, &Given::new(), registry(), ctx(), sink).await });
 
         let wait = |ready: fn(&Log) -> bool| {
             let log = Arc::clone(&log);

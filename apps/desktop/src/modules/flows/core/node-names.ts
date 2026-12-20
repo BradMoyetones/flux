@@ -1,7 +1,7 @@
 import type { AppNode } from './flow-document';
 
 /** Prefijos que las expresiones ya usan para otra cosa: `{{global.date}}`. */
-const RESERVED = ['global', 'vars', 'custom', 'env'];
+const RESERVED = ['global', 'vars', 'custom', 'env', 'input'];
 
 export function uniqueNodeName(type: string, nodes: AppNode[]): string {
     const used = new Set(nodes.map((n) => n.data.name));

@@ -30,6 +30,17 @@ export interface Edge {
   toSide?: string | null;
 }
 
+/** Un dato que el flujo pide al empezar. Los nodos lo leen con `{{input.clave}}`. */
+export interface FlowInput {
+  key: string;
+  type: 'text' | 'number' | 'toggle';
+  /** Lo que vale si quien lanza el flujo no da otro. Puede llevar expresiones. */
+  default?: unknown;
+}
+
+/** Los valores que da quien lanza un flujo, por la clave de cada dato. */
+export type Given = Record<string, unknown>;
+
 export interface Workflow {
   /** El formato del flujo. Solo viene al leerlo. */
   schemaVersion?: number;
@@ -38,6 +49,7 @@ export interface Workflow {
   description?: string;
   path?: string;
   metadata?: WorkflowMetadata;
+  inputs?: FlowInput[];
   nodes: Node[];
   edges: Edge[];
 }

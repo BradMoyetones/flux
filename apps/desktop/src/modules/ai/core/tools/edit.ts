@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { api } from '@flux/api';
 import { reaches } from '@/modules/flows/core/connections';
 import type { AppNode } from '@/modules/flows/core/flow-document';
+import { givenBy, toInputKey } from '@/modules/flows/core/inputs';
 import { arrangeNodes } from '@/modules/flows/core/layout';
 import { configureNode, nodeOutputs } from '@/modules/flows/core/outputs';
 import { nodeNameError } from '@/modules/flows/core/node-names';
@@ -71,14 +72,19 @@ export const updateNode = defineTool({
         name: z.string().optional().describe('New name: letters, digits and _'),
         config: configInput.optional(),
         settings: configInput.optional().describe('Settings every node has'),
+        inputs: z
+            .record(z.string(), z.unknown())
+            .optional()
+            .describe('Only for a schedule node: the values it gives to the inputs of the flow. null goes back to the default.'),
     }),
     approval: edit,
     title: ({ node }) => `Cambiar ${node}`,
-    run: async ({ node: ref, label, name, config, settings }, ctx) => {
+    run: async ({ node: ref, label, name, config, settings, inputs }, ctx) => {
         const node = findNode(ctx, ref);
         const spec = specOf(ctx, node.type);
         const fields = applyConfig(spec.fields, node.data.config, config ?? {});
         const common = applyConfig(spec.settings, node.data.settings ?? {}, settings ?? {});
+        const given = withInputs(ctx, node, inputs);
         const renamed = name !== undefined && name !== node.data.name;
         const problems = [
             ...fields.problems,
@@ -93,11 +99,12 @@ export const updateNode = defineTool({
             ...(label !== undefined && label !== node.data.label ? [{ key: 'label', field: 'Título', before: node.data.label, after: label }] : []),
             ...diffOf(spec.fields, node.data.config, fields.config),
             ...diffOf(spec.settings, node.data.settings ?? {}, common.config),
+            ...(given ? diffOf([], givenBy(node), given) : []),
         ];
         configureNode(ctx.flow, ctx.specs, node.id, {
             ...(label !== undefined && { label }),
             config: fields.config,
-            settings: common.config,
+            settings: given ? { ...common.config, inputs: given } : common.config,
         });
         // Al final: también cambia las expresiones que lo usan, las de este nodo incluidas.
         if (renamed) ctx.flow.getState().renameNode(node.id, name);
@@ -160,12 +167,30 @@ export const disconnectNodes = defineTool({
 
 export const updateFlow = defineTool({
     name: 'update_flow',
-    description: "Changes the flow's name or description.",
-    input: z.object({ name: z.string().optional(), description: z.string().optional() }),
+    description: "Changes the flow's name, its description or the inputs it asks for when it starts.",
+    input: z.object({
+        name: z.string().optional(),
+        description: z.string().optional(),
+        inputs: z
+            .array(
+                z.object({
+                    key: z.string().describe('Lowercase letters, digits and _'),
+                    type: z.enum(['text', 'number', 'toggle']),
+                    default: z.union([z.string(), z.number(), z.boolean()]).optional(),
+                })
+            )
+            .optional()
+            .describe('The whole list: an input you leave out is removed'),
+    }),
     approval: edit,
     title: () => 'Cambiar el flujo',
-    run: ({ name, description }, ctx) => {
-        const { setWorkflowName, setDescription } = ctx.flow.getState();
+    run: ({ name, description, inputs }, ctx) => {
+        const { setWorkflowName, setDescription, setInputs } = ctx.flow.getState();
+        const keys = inputs?.map((i) => i.key) ?? [];
+        const wrong = keys.find((key, i) => toInputKey(key) !== key || !key || keys.indexOf(key) !== i);
+        if (wrong !== undefined)
+            throw new ToolError(`"${wrong}" is not a valid input key: use lowercase letters, digits and _, without repeating`);
+        if (inputs) setInputs(inputs.map((i) => ({ ...i, default: i.default ?? (i.type === 'toggle' ? false : '') })));
         if (name?.trim()) setWorkflowName(name.trim());
         if (description !== undefined) setDescription(description);
         return { content: 'Done' };
@@ -179,6 +204,16 @@ async function nextRun(type: string, config: Record<string, unknown>): Promise<{
         throw new ToolError(errorMessage(e));
     });
     return { nextRun: next };
+}
+
+/** Los datos de entrada que da un horario, con los cambios de `patch`. */
+function withInputs(ctx: ToolContext, node: AppNode, patch: Record<string, unknown> | undefined) {
+    if (!patch) return undefined;
+    if (node.type !== SCHEDULE) throw new ToolError('Only a schedule node gives values to the inputs of the flow');
+    const keys = ctx.flow.getState().inputs.map((i) => i.key);
+    const unknown = Object.keys(patch).find((key) => !keys.includes(key));
+    if (unknown) throw new ToolError(`The flow has no input "${unknown}". Its inputs are: ${keys.join(', ') || 'none'}`);
+    return Object.fromEntries(Object.entries({ ...givenBy(node), ...patch }).filter(([, value]) => value !== null));
 }
 
 /** La salida desde la que se conecta: obligatoria si hay varias, y debe existir. */

@@ -5,6 +5,8 @@ import { addEdge, type Connection, type OnEdgesChange, type OnNodesChange } from
 import { toast } from 'sonner';
 import {
   api,
+  type FlowInput,
+  type Given,
   type NodeExecutionEvent,
   type NodeRunData,
   type WorkflowExecutionEvent,
@@ -31,6 +33,7 @@ import {
   type FlowDoc,
 } from './flow-document';
 import { reaches } from './connections';
+import { givenBy, inputValue, keepGiven } from './inputs';
 import { nodeNameError, renameReferences, uniqueNodeName } from './node-names';
 import { hasSchedule } from './triggers';
 
@@ -41,10 +44,14 @@ export interface FlowState {
   originalWorkflowName: string;
   description?: string;
   metadata?: WorkflowMetadata;
+  /** Lo que el flujo pide al empezar. */
+  inputs: FlowInput[];
   nodes: AppNode[];
   edges: AppEdge[];
   /** Hay una ejecución en marcha. */
   isExecuting: boolean;
+  /** Lo que se contestó en la última ejecución, donde no era lo propuesto. No se guarda. */
+  answers?: { from?: string; given: Given };
   /** Hay resultados de «Probar» que no son de una ejecución guardada. */
   tested: boolean;
   /** Si está programado y activo, cuándo toca. */
@@ -58,7 +65,7 @@ export interface FlowState {
   loadError?: string;
   /** Huella del documento tal como está en disco. `snapshotOf(estado) !== savedSnapshot` ⇒ hay cambios sin guardar. */
   savedSnapshot: string;
-  /** El archivo tiene algún horario. */
+  /** El archivo tiene algún horario, y al guardarlo se pudo programar. */
   savedWithSchedule: boolean;
   /** Huellas para deshacer (la última, la más reciente) y para rehacer. */
   past: string[];
@@ -72,6 +79,10 @@ export interface FlowState {
   setEdges: (edges: AppEdge[]) => void;
   setWorkflowName: (name: string) => void;
   setDescription: (desc: string) => void;
+  /** Cambia los datos de entrada. `renamed`: el que cambió de clave, también en las expresiones y los horarios. */
+  setInputs: (inputs: FlowInput[], renamed?: { from: string; to: string }) => void;
+  /** Los valores propuestos para ejecutar desde ese disparador. */
+  givenFor: (from?: string) => Given;
 
   /** Añade un nodo y lo deja seleccionado. Sin posición, va a la derecha del último. Devuelve su id. */
   addNode: (node: { type: string; position?: { x: number; y: number } } & Pick<AppNodeData, 'label' | 'config' | 'settings'>) => string;
@@ -84,11 +95,11 @@ export interface FlowState {
   updateNodeStatus: (event: Pick<NodeExecutionEvent, 'node_id' | 'status'> & Partial<NodeRunData>) => void;
   /** Ejecuta solo este nodo, con los datos que dejaron los anteriores. */
   testNode: (nodeId: string) => Promise<void>;
-  /** Ejecuta el flujo una vez, ahora. Con `from`, un disparador, solo lo que cuelga de él. */
-  executeWorkflow: (from?: string) => Promise<void>;
+  /** Ejecuta el flujo una vez, ahora. Con `from`, un disparador, solo lo que cuelga de él. `values`: los datos de entrada. */
+  executeWorkflow: (from?: string, values?: Given) => Promise<void>;
   stopWorkflow: () => Promise<void>;
-  /** Activa o pausa la programación. */
-  setActive: (active: boolean) => Promise<void>;
+  /** Activa o pausa la programación. Devuelve si se pudo. */
+  setActive: (active: boolean) => Promise<boolean>;
   /** Pregunta al motor si se está ejecutando y cuándo le toca. */
   hydrateExecutionState: () => Promise<void>;
   loadRuns: () => Promise<void>;
@@ -210,6 +221,7 @@ function createFlowStore(enableDrafts: boolean): { store: FlowStoreApi; dispose:
     workflowName: "Flujo",
     originalWorkflowName: "Flujo",
     description: "",
+    inputs: [],
     nodes: [],
     edges: [],
     isExecuting: false,
@@ -260,6 +272,25 @@ function createFlowStore(enableDrafts: boolean): { store: FlowStoreApi; dispose:
 
     setWorkflowName: (workflowName: string) => set({ workflowName }),
     setDescription: (description: string) => set({ description }),
+
+    setInputs: (inputs, renamed) => {
+      const { inputs: before, nodes, answers } = get();
+      const keep = (given: Given) => keepGiven(given, before, inputs, renamed);
+      set({
+        inputs,
+        answers: answers && { ...answers, given: keep(answers.given) },
+        nodes: nodes.map((n) => {
+          const config = renamed ? renameReferences(n.data.config, `input.${renamed.from}`, `input.${renamed.to}`) : n.data.config;
+          const settings = n.data.settings?.inputs ? { ...n.data.settings, inputs: keep(givenBy(n)) } : n.data.settings;
+          return { ...n, data: { ...n.data, config, settings } };
+        }),
+      });
+    },
+
+    givenFor: (from) => {
+      const { nodes, answers } = get();
+      return { ...givenBy(nodes.find((n) => n.id === from)), ...(answers?.from === from && answers?.given) };
+    },
 
     loadWorkflow: async (filePath: string, options) => {
       const current = get();
@@ -406,7 +437,10 @@ function createFlowStore(enableDrafts: boolean): { store: FlowStoreApi; dispose:
       set({ tested: true });
       mark({ testing: true, status: 'running', startedAt: Date.now(), ms: undefined, input: undefined, output: undefined, error: undefined });
       try {
-        await api.execution.testNode(buildWorkflow(get(), get().workflowPath), nodeId);
+        // Con los datos de la última ejecución; si no hubo, con los del primer horario que dé alguno.
+        const { answers, nodes, givenFor } = get();
+        const given = givenFor(answers ? answers.from : nodes.find((n) => n.data.settings?.inputs)?.id);
+        await api.execution.testNode(buildWorkflow(get(), get().workflowPath), nodeId, given);
       } catch (err) {
         mark({ status: undefined });
         toast.error('No se pudo probar el nodo', { description: errorMessage(err) });
@@ -415,14 +449,17 @@ function createFlowStore(enableDrafts: boolean): { store: FlowStoreApi; dispose:
       }
     },
 
-    executeWorkflow: async (from) => {
+    executeWorkflow: async (from, values = {}) => {
       const state = get();
       if (!state.workflowId || state.isExecuting) return;
 
       const payload = buildWorkflow(state, state.workflowPath);
-      set({ isExecuting: true, tested: false, nodes: beforeRun(state, from) });
+      const proposed = givenBy(state.nodes.find((n) => n.id === from));
+      const changed = state.inputs.filter((i) => i.key in values && values[i.key] !== inputValue(i, proposed));
+      const given = Object.fromEntries(changed.map((i) => [i.key, values[i.key]]));
+      set({ isExecuting: true, tested: false, answers: { from, given }, nodes: beforeRun(state, from) });
       try {
-        await api.execution.executeWorkflow(payload, from);
+        await api.execution.executeWorkflow(payload, from, get().givenFor(from));
       } catch (err) {
         set({
           isExecuting: false,
@@ -445,13 +482,16 @@ function createFlowStore(enableDrafts: boolean): { store: FlowStoreApi; dispose:
 
     setActive: async (active) => {
       const state = get();
+      let done = true;
       try {
         if (active) await api.scheduler.scheduleWorkflow(buildWorkflow(state, state.workflowPath));
         else await api.scheduler.unscheduleWorkflow(state.workflowId);
       } catch (err) {
+        done = false;
         toast.error(active ? 'No se pudo programar el flujo' : 'No se pudo pausar el flujo', { description: errorMessage(err) });
       }
       await get().hydrateExecutionState();
+      return done;
     },
 
     loadRuns: async () => {
@@ -510,7 +550,11 @@ function createFlowStore(enableDrafts: boolean): { store: FlowStoreApi; dispose:
       // Programar un flujo lo activa; uno en pausa sigue en pausa.
       const wasScheduled = state.schedule !== null;
       if (hasSchedule(state.nodes)) {
-        if (wasScheduled || !state.savedWithSchedule) await get().setActive(true);
+        if (wasScheduled || !state.savedWithSchedule) {
+          // Si no se pudo, no está en pausa: se vuelve a intentar al guardar lo corregido.
+          const done = await get().setActive(true);
+          if (!done && !wasScheduled) set({ savedWithSchedule: false });
+        }
       } else if (wasScheduled) {
         await get().setActive(false);
       }

@@ -203,6 +203,17 @@ describe('store de flujo por tab', () => {
         expect(schedulerMock.unscheduleWorkflow).toHaveBeenCalledWith('wf-1');
     });
 
+    it('si no se pudo programar, guardar lo corregido lo vuelve a intentar', async () => {
+        const { store } = await setup();
+        await store.getState().loadWorkflow(FILE);
+        store.getState().addNode({ type: 'schedule', label: 'Horario', config: {} });
+        schedulerMock.scheduleWorkflow.mockRejectedValueOnce(new Error('Falta un valor')).mockResolvedValue(undefined);
+        await store.getState().saveWorkflow();
+        await store.getState().saveWorkflow();
+        expect(schedulerMock.scheduleWorkflow).toHaveBeenCalledTimes(2);
+        expect(store.getState().savedWithSchedule).toBe(true);
+    });
+
     it('un borrador de una versión anterior se convierte al formato del archivo', async () => {
         const node = { ...workflow.nodes[0], settings: {} };
         const old = { name: 'Ventas', description: '', trigger: { type: 'manual' }, nodes: [node], edges: [] };
@@ -223,8 +234,40 @@ describe('store de flujo por tab', () => {
         const [schedule, after] = [add('schedule'), add('http')];
         store.getState().onConnect({ source: schedule, target: after, sourceHandle: null, targetHandle: null });
         await store.getState().executeWorkflow(schedule);
-        expect(executionMock.executeWorkflow).toHaveBeenCalledWith(expect.anything(), schedule);
+        expect(executionMock.executeWorkflow).toHaveBeenCalledWith(expect.anything(), schedule, {});
         expect(store.getState().nodes.map((n) => n.data.status)).toEqual([undefined, 'pending', 'pending']);
+    });
+
+    it('los datos de entrada: cada disparador da los suyos, y lo contestado vale hasta cambiar el dato', async () => {
+        const { store, flow, tabId } = await setup();
+        const { getState } = store;
+        await getState().loadWorkflow(FILE);
+        expect(getState().savedSnapshot).not.toContain('inputs');
+        getState().setInputs([
+            { key: 'sede', type: 'text', default: 'Norte' },
+            { key: 'total', type: 'number', default: '' },
+        ]);
+        expect(flow.isFlowTabDirty(tabId)).toBe(true);
+        getState().updateNode('n1', { config: { url: '{{input.sede}}/{{input.sede_2}}' } });
+        const schedule = getState().addNode({ type: 'schedule', label: 'Horario', config: {}, settings: { inputs: { sede: 'Sur' } } });
+
+        await getState().executeWorkflow(schedule, { sede: 'Sur', total: '3' });
+        expect(executionMock.executeWorkflow).toHaveBeenLastCalledWith(expect.anything(), schedule, { sede: 'Sur', total: '3' });
+        expect(getState().answers!.given).toEqual({ total: '3' });
+        expect(getState().givenFor()).toEqual({});
+        executionMock.testNode.mockResolvedValue(undefined);
+        await getState().testNode('n1');
+        expect(executionMock.testNode).toHaveBeenLastCalledWith(expect.anything(), 'n1', { sede: 'Sur', total: '3' });
+
+        // Cambiar la clave llega a las expresiones y a los horarios; cambiar el tipo olvida el valor.
+        getState().setInputs(
+            [{ key: 'oficina', type: 'text', default: 'Norte' }, { key: 'total', type: 'toggle', default: false }],
+            { from: 'sede', to: 'oficina' }
+        );
+        expect(getState().nodes[0].data.config.url).toBe('{{input.oficina}}/{{input.sede_2}}');
+        expect(getState().givenFor(schedule)).toEqual({ oficina: 'Sur' });
+        await getState().saveWorkflow();
+        expect(apiMock.saveWorkflow.mock.lastCall![1].inputs).toHaveLength(2);
     });
 
     it('lo que se cambia mientras se guarda sigue sin guardar', async () => {

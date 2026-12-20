@@ -7,7 +7,7 @@ use crate::engine::registry::{Call, Failure, NodePlugin, Output};
 use crate::engine::spec::{Field, NodeSpec, START};
 use crate::models::workflow::SCHEDULE;
 
-/// Un disparador ya hizo su trabajo cuando el flujo empieza: solo cuenta a qué hora fue.
+/// Un disparador ya hizo su trabajo cuando el flujo empieza: solo cuenta a qué hora fue y con qué datos.
 pub struct TriggerPlugin(pub fn() -> NodeSpec);
 
 pub fn manual() -> NodeSpec {
@@ -50,7 +50,12 @@ impl NodePlugin for TriggerPlugin {
         (self.0)()
     }
 
-    async fn execute(&self, _: Call<'_>) -> Result<Output, Failure> {
-        Ok(json!({ "startedAt": chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, false) }).into())
+    async fn execute(&self, call: Call<'_>) -> Result<Output, Failure> {
+        let mut result = json!({ "startedAt": chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, false) });
+        let inputs = call.ctx.inputs();
+        if !inputs.is_empty() {
+            result["input"] = inputs.into();
+        }
+        Ok(result.into())
     }
 }

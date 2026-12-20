@@ -13,6 +13,7 @@ import { useFlowStore, useFlowStoreApi } from '../../core/use-flow-store';
 import { BottomPanel, BottomStrip } from '../components/bottom-panel';
 import { Canvas } from '../components/canvas';
 import { FlowBar } from '../components/flow-bar';
+import { RunDialog } from '../components/flow-inputs';
 import { FlowPanel } from '../components/flow-panel';
 import { NodePanel } from '../components/node-panel';
 import { Palette } from '../components/palette';
@@ -102,6 +103,7 @@ function Editor() {
     return (
         <div ref={ref} className="flex h-full flex-col">
             <FlowBar left={left} />
+            <RunDialog />
             <ResizablePanelGroup orientation="vertical" className="min-h-0 flex-1">
                 <ResizablePanel id="top" minSize={120}>
                     <ResizablePanelGroup orientation="horizontal">

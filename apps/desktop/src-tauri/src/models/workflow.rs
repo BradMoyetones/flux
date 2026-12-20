@@ -45,8 +45,50 @@ pub struct Workflow {
     pub path: Option<String>,
     #[serde(default)]
     pub metadata: Option<WorkflowMetadata>,
+    /// Lo que el flujo pide al empezar.
+    #[serde(default)]
+    pub inputs: Vec<FlowInput>,
     pub nodes: Vec<Node>,
     pub edges: Vec<Edge>,
+}
+
+/// Los valores que da quien lanza un flujo, por la clave de cada dato.
+pub type Given = Map<String, Value>;
+
+/// Un dato que el flujo pide al empezar. Los nodos lo leen con `{{input.clave}}`.
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct FlowInput {
+    pub key: String,
+    #[serde(rename = "type", default)]
+    pub kind: InputKind,
+    /// Lo que vale si quien lanza el flujo no da otro. Puede llevar expresiones.
+    #[serde(default)]
+    pub default: Value,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub enum InputKind {
+    #[default]
+    Text,
+    Number,
+    Toggle,
+}
+
+impl FlowInput {
+    pub fn value<'a>(&'a self, given: &'a Given) -> &'a Value {
+        given.get(&self.key).filter(|v| !v.is_null()).unwrap_or(&self.default)
+    }
+
+    /// Un texto puede ir vacío; un número no.
+    pub fn is_missing(&self, given: &Given) -> bool {
+        let value = self.value(given);
+        self.kind == InputKind::Number && value.as_str().map_or(value.is_null(), |text| text.trim().is_empty())
+    }
+
+    pub fn missing_error(&self) -> String {
+        format!("Falta un valor para el dato de entrada «{}»", self.key)
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -212,7 +254,7 @@ fn take_readable<T: DeserializeOwned>(file: &mut Value, key: &str, what: &str, p
     items
         .into_iter()
         .filter_map(|item| {
-            let label = item["label"].as_str().or(item["id"].as_str()).unwrap_or("sin nombre").to_string();
+            let label = item["label"].as_str().or(item["key"].as_str()).or(item["id"].as_str()).unwrap_or("sin nombre").to_string();
             serde_json::from_value(item)
                 .map_err(|e| problems.push(format!("No se pudo leer el {what} «{label}»: {e}")))
                 .ok()
@@ -240,9 +282,15 @@ impl Workflow {
         // Una conexión con un nodo que ya no existe no se ve en el editor: no es un daño.
         edges.retain(|e| ids.contains(&e.source) && ids.contains(&e.target));
 
-        file["nodes"] = json!([]);
-        file["edges"] = json!([]);
-        let workflow = Self { nodes, edges, ..serde_json::from_value(file)? };
+        let inputs = match &file["inputs"] {
+            Value::Null => Vec::new(),
+            _ => take_readable(&mut file, "inputs", "dato", &mut problems),
+        };
+
+        for key in ["nodes", "edges", "inputs"] {
+            file[key] = json!([]);
+        }
+        let workflow = Self { nodes, edges, inputs, ..serde_json::from_value(file)? };
         Ok((workflow, problems))
     }
 
@@ -410,6 +458,14 @@ mod tests {
         assert!(error.contains("más nueva"), "{error}");
         let (flow, _) = Workflow::from_saved(old_file()).unwrap();
         assert!(flow.to_saved(Some(file)).is_err());
+    }
+
+    #[test]
+    fn an_unreadable_input_does_not_drop_the_others() {
+        let inputs = json!([{ "key": "bien", "type": "toggle" }, { "key": "mal", "type": "otro" }]);
+        let (flow, problems) = Workflow::from_saved(json!({ "schemaVersion": 3, "nodes": [], "edges": [], "inputs": inputs })).unwrap();
+        assert_eq!((flow.inputs.len(), flow.inputs[0].kind), (1, InputKind::Toggle));
+        assert!(problems.len() == 1 && problems[0].contains("mal"), "{problems:?}");
     }
 
     #[test]

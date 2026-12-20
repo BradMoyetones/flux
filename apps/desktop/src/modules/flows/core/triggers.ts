@@ -5,7 +5,7 @@ import type { FlowStoreApi } from './use-flow-store';
 
 /** Como `SCHEDULE` en `models/workflow.rs`. */
 export const SCHEDULE = 'schedule';
-const MANUAL = 'manual';
+export const MANUAL = 'manual';
 
 export const hasSchedule = (nodes: { type?: string }[]) => nodes.some((n) => n.type === SCHEDULE);
 
