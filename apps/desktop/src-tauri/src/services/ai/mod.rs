@@ -1,6 +1,7 @@
 //! El asistente de IA visto desde Rust: guarda las keys y hace las llamadas al proveedor. La
 //! conversación y las herramientas viven en la interfaz, junto al flujo que se edita.
 
+pub mod ask;
 pub mod claude_code;
 pub mod provider;
 pub mod proxy;
@@ -114,10 +115,7 @@ impl Ai {
                 builder = builder.header(name, value);
             }
         }
-        if let Some(key) = self.key(provider).await? {
-            let (name, value) = provider.auth_header(&key);
-            builder = builder.header(name, value);
-        }
+        builder = self.authorize(builder, provider).await?;
         if let Some(content) = request.body {
             builder = builder.body(content);
         }
@@ -126,6 +124,17 @@ impl Ai {
 
     pub fn abort(&self, id: &str) {
         self.proxy.abort(id);
+    }
+
+    /// La petición con la key puesta, si el proveedor la pide.
+    async fn authorize(&self, request: reqwest::RequestBuilder, provider: Provider) -> Result<reqwest::RequestBuilder, AppError> {
+        Ok(match self.key(provider).await? {
+            Some(key) => {
+                let (name, value) = provider.auth_header(&key);
+                request.header(name, value)
+            }
+            None => request,
+        })
     }
 
     async fn key(&self, provider: Provider) -> Result<Option<String>, AppError> {

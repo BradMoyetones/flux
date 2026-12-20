@@ -1,3 +1,4 @@
+mod ai;
 mod assign;
 mod condition;
 mod extract;
@@ -33,6 +34,8 @@ pub fn build_registry(app: &AppHandle, wa: &Arc<WhatsAppManager>) -> PluginRegis
     registry.register(repeat::RepeatPlugin);
     registry.register(wait::WaitPlugin);
     registry.register(subflow::SubflowPlugin { app: app.clone() });
+    registry.register(ai::answer::AnswerPlugin { app: app.clone() });
+    registry.register(ai::classify::ClassifyPlugin { app: app.clone() });
     registry.register(whatsapp::plugin::WhatsAppPlugin { app: app.clone(), wa: Arc::clone(wa) });
     registry
 }
@@ -76,6 +79,8 @@ mod tests {
             repeat::spec(),
             wait::spec(),
             subflow::spec(),
+            ai::answer::spec(),
+            ai::classify::spec(),
             whatsapp::plugin::spec(),
         ];
         for spec in specs {

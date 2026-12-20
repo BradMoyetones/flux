@@ -1,5 +1,6 @@
 import { create } from 'zustand';
-import { api, type AiProvider, type ClaudeCodeStatus } from '@flux/api';
+import { api, type AiConfig, type AiProvider, type ClaudeCodeStatus } from '@flux/api';
+import { PROVIDERS } from '../core/providers';
 
 /** Qué proveedores tienen key, y si Claude Code está listo. La key está en el llavero y nunca llega aquí. */
 interface KeysState {
@@ -33,3 +34,9 @@ export const useKeysStore = create<KeysState>((set, get) => ({
 /** Puede hablar con este proveedor: tiene key, no la necesita o (Claude Code) tiene la sesión iniciada. */
 export const isReady = (provider: AiProvider, { keys, claudeCode }: Pick<KeysState, 'keys' | 'claudeCode'>) =>
     provider === 'local' || (provider === 'claudeCode' ? !!claudeCode?.loggedIn : keys.includes(provider));
+
+/** Entre los que se puede cambiar. El local no pide key: cuenta si ya se usó alguna vez. */
+export const readyProviders = (config: AiConfig, state: Pick<KeysState, 'keys' | 'claudeCode'>): AiProvider[] =>
+    PROVIDERS.map((p) => p.id).filter((id) =>
+        id === 'local' ? config.provider === 'local' || !!config.models.local : isReady(id, state)
+    );

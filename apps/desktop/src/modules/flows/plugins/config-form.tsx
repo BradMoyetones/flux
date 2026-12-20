@@ -1,6 +1,6 @@
 import { useId, useState, type ReactNode } from 'react';
 import { ChevronRight } from 'lucide-react';
-import type { CaseRow, KeyValueRow, NodeField } from '@flux/api';
+import type { CaseRow, KeyValueRow, NodeField, ShapeRow } from '@flux/api';
 import { Input } from '@flux/ui/input';
 import { Label } from '@flux/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@flux/ui/select';
@@ -8,6 +8,8 @@ import { Switch } from '@flux/ui/switch';
 import { Textarea } from '@flux/ui/textarea';
 import { CasesField } from '../ui/components/cases-field';
 import { KeyValueBuilder } from '../ui/components/key-value-builder';
+import { ShapeField } from '../ui/components/shape-field';
+import { AiModelField } from './ai-model-field';
 import { activeFields, fieldChoices, fieldValue } from './specs';
 import { DateTimeField } from './date-time-field';
 import { FolderField } from './folder-field';
@@ -28,6 +30,7 @@ export interface CustomFieldProps {
 
 /** Campos que no se pueden dibujar solo con su descripción. */
 const CUSTOM_FIELDS: Record<string, React.ComponentType<CustomFieldProps>> = {
+    'ai-model': AiModelField,
     cron: CronField,
     folder: FolderField,
     timezone: TimezoneField,
@@ -142,6 +145,16 @@ function FieldRow(props: FieldProps) {
             <CasesField
                 label={field.label}
                 rows={Array.isArray(value) ? (value as CaseRow[]) : []}
+                onChange={(rows) => onChange({ [field.key]: rows })}
+                help={help}
+            />
+        );
+    }
+    if (field.kind === 'shape') {
+        return (
+            <ShapeField
+                label={field.label}
+                rows={Array.isArray(value) ? (value as ShapeRow[]) : []}
                 onChange={(rows) => onChange({ [field.key]: rows })}
                 help={help}
             />

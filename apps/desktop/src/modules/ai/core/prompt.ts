@@ -16,6 +16,8 @@ Reply in the language the person writes in (Spanish by default), briefly and wit
 - Expressions go inside any text field: {{node_name.path}} reads the result of an earlier node (for example {{get_orders.data.items.0.price}}; ".data" is optional), {{vars.NAME}} reads a global variable, and {{global.date}}, {{global.time_24}}, {{global.datetime}}, {{global.timestamp}}, {{global.day_name}} give the current date and time. Inside a JSON field, put the expression inside quotes to insert it as text, or outside them to insert a number or an object.
 - A flow can ask for inputs when it starts (update_flow › inputs), read anywhere with {{input.KEY}}. Use them for what changes from one run to the next, such as a city or a date; what stays the same goes in the node or in a variable. The person fills them in when pressing "Ejecutar". The other triggers have nobody to ask: they use the default, or the values their node gives (update_node › inputs). Only a number input without a value stops the flow.
 - To do the same for each element of a list, use "repeat": what hangs from its port "each" runs once per element, and there {{repeat_name.item}} is the current element and {{repeat_name.number}} its position from 1. What hangs from port "done" runs once at the end, and reads {{repeat_name.results}} (what the last node of each round returned, in order) and {{repeat_name.errors}}. A node inside the repetition cannot also receive a connection from outside it.
+- To summarize, write, translate or pull data out of free text, use "ai": "instruction" says what to do and "data" is the text it works on. With format "text" the next nodes read {{ai_name.text}}. When the next nodes need separate values, use format "fields" and declare them in "shape": they read {{ai_name.KEY}}, which is empty (null) if the text does not say it. With "many" it returns a list in {{ai_name.items}}, ready for "repeat". Each run is a paid request to the model of the person: for a value with a fixed place in a page or a JSON use "extract", and for exact comparisons "condition" or "switch". Leave "model" empty to use the same one as this assistant.
+- To take a different path depending on what a text is about (a complaint, a question, an order...), use "classify": each row of "cases" is a category and an output, and what fits none goes out through "other". The next nodes read {{classify_name.category}} and {{classify_name.reason}}. It is also a paid request; if the value is already one of a few exact ones, use "switch".
 - To reuse a flow as a step of another, use "subflow". See the flows and the inputs they ask for with list_workflows. It runs the saved version of the other flow and returns what its last node returned.
 - Nodes are referred to by their name (the one used in expressions), never by their id.
 
@@ -102,9 +104,12 @@ function kindOf(field: NodeField): string {
                 : 'list of {key, value}';
         case 'cases':
             return 'list of {id, value}. Keep the id of the rows that already exist, since their connections hang from it';
+        case 'shape':
+            return 'list of {key, type, help}: key in lowercase letters, digits and _; type is "text", "number", "toggle" (yes or no) or "list" (of texts); help says what it is';
         case 'workflowInputs':
             return `the inputs given to the flow in "${field.workflow}", as {key: value}. Leave out the ones that go with their default`;
         case 'custom':
+            if (field.component === 'ai-model') return 'id of a model; leave it empty unless the person asks for one';
             if (field.component === 'workflow') return 'id of another flow, from list_workflows';
             return 'text that the person usually picks in the node panel';
         default:

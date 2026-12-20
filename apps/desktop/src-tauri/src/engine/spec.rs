@@ -15,6 +15,7 @@ pub const START: Category = Category { label: "Inicio", icon: "Play" };
 pub const NETWORK: Category = Category { label: "Red y APIs", icon: "Globe" };
 pub const DATA: Category = Category { label: "Datos", icon: "Database" };
 pub const LOGIC: Category = Category { label: "Lógica", icon: "GitBranch" };
+pub const AI: Category = Category { label: "IA", icon: "BrainCircuit" };
 pub const MESSAGING: Category = Category { label: "Mensajería", icon: "MessageSquare" };
 
 /// Una de las salidas de un nodo que elige por dónde sigue el flujo.
@@ -106,6 +107,9 @@ pub enum FieldKind {
     WorkflowInputs { workflow: &'static str },
     /// Lista de `{ id, value }`. Cada fila es una salida del nodo, y `id` no cambia al editarla.
     Cases,
+    /// Los datos que devuelve un nodo: lista de `{ key, type, help }`, con `type` `text`, `number`,
+    /// `toggle` o `list`.
+    Shape,
     /// Texto que se edita con un componente propio de la interfaz.
     Custom { component: &'static str },
     /// Dato que acompaña a otro campo y no se edita.
@@ -194,6 +198,11 @@ impl Field {
     /// Empieza con dos casos por rellenar.
     pub fn cases(key: &'static str, label: &'static str) -> Self {
         Self::new(key, label, FieldKind::Cases, json!([{ "id": "1", "value": "" }, { "id": "2", "value": "" }]))
+    }
+
+    /// Empieza con un dato.
+    pub fn shape(key: &'static str, label: &'static str) -> Self {
+        Self::new(key, label, FieldKind::Shape, json!([{ "key": "dato_1", "type": "text", "help": "" }]))
     }
 
     pub fn custom(key: &'static str, label: &'static str, component: &'static str, default: &'static str) -> Self {

@@ -102,6 +102,7 @@ export type NodeFieldKind =
   /** Los datos de entrada del flujo elegido en el campo `workflow`. Se guardan como `keyValue`. */
   | { kind: 'workflowInputs'; workflow: string }
   | { kind: 'cases' }
+  | { kind: 'shape' }
   | { kind: 'custom'; component: string }
   | { kind: 'hidden' };
 
@@ -109,6 +110,14 @@ export type NodeFieldKind =
 export interface CaseRow {
   id: string;
   value: string;
+}
+
+/** Una fila de un campo `shape`: un dato que devuelve el nodo. `list` es una lista de textos. */
+export interface ShapeRow {
+  key: string;
+  type: 'text' | 'number' | 'toggle' | 'list';
+  /** Qué es, para quien tiene que rellenarlo. */
+  help: string;
 }
 
 /** Una fila de un campo `keyValue`. */

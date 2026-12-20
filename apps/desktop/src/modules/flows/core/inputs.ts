@@ -21,7 +21,7 @@ export function inputProblem(input: FlowInput, value: unknown): string | undefin
 /** Una clave que se puede escribir dentro de una expresión. */
 export const toInputKey = (text: string) => plain(text.trim()).replace(/[^a-z0-9_]/g, '_');
 
-export function freeInputKey(inputs: FlowInput[]): string {
+export function freeInputKey<T extends { key: string }>(inputs: T[]): string {
     const used = new Set(inputs.map((i) => i.key));
     let n = 1;
     while (used.has(`dato_${n}`)) n += 1;
