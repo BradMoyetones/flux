@@ -1,0 +1,16 @@
+import { whatsapp } from '@/modules/whatsapp/connector';
+import type { ConnectedAccount, Connector } from './connector';
+
+/** Lo que se puede conectar. Un servicio nuevo se añade aquí. */
+export const CONNECTORS: Connector[] = [whatsapp];
+
+export interface Connection {
+    connector: Connector;
+    accounts: ConnectedAccount[];
+}
+
+/** Cada conector con sus cuentas. */
+export function useConnections(): Connection[] {
+    // La lista es fija, así que los hooks se llaman siempre en el mismo orden.
+    return CONNECTORS.map((connector) => ({ connector, accounts: connector.useAccounts() }));
+}

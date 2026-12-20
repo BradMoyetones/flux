@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use serde_json::{json, Value};
 use tauri::AppHandle;
 
-use super::config::{WhatsAppAction, WhatsAppNodeConfig, DEFAULT_ACCOUNT};
+use super::config::{CONNECTOR, WhatsAppAction, WhatsAppNodeConfig, DEFAULT_ACCOUNT};
 use crate::engine::registry::{Call, Failure, NodePlugin, Output};
 use crate::engine::spec::{Field, NodeSpec, MESSAGING};
 use crate::models::workflow::{Workflow, MESSAGE};
@@ -27,6 +27,7 @@ pub fn spec() -> NodeSpec {
         category: MESSAGING,
         summary: &["action", "groupName", "phoneNumber", "message"],
         external: true,
+        connector: Some(CONNECTOR),
         fields: vec![
             Field::custom("sessionId", "Cuenta de WhatsApp", "whatsapp-account", DEFAULT_ACCOUNT),
             Field::select(

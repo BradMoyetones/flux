@@ -46,6 +46,7 @@ pub fn get_handlers() -> impl Fn(tauri::ipc::Invoke) -> bool {
         execution::cmd_stop_test,
         nodes::cmd_list_nodes,
         nodes::cmd_import_node,
+        nodes::cmd_connector_users,
         runs::cmd_list_runs,
         runs::cmd_get_run,
         runs::cmd_node_rounds,

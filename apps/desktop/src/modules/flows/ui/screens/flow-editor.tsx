@@ -5,6 +5,7 @@ import { AlertTriangle } from 'lucide-react';
 import { Button } from '@flux/ui/button';
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@flux/ui/empty';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup, usePanelRef } from '@flux/ui/resizable';
+import { SidePanel } from '@/components/layout/sidebar';
 import { useTab } from '@/shared/state/tab-context';
 import { ChatPanel } from '@/modules/ai/ui/chat/chat-panel';
 import { tabActions } from '@/shared/state/tabs';
@@ -108,12 +109,9 @@ function Editor() {
                 <ResizablePanel id="top" minSize={120}>
                     <ResizablePanelGroup orientation="horizontal">
                         {left && (
-                            <>
-                                <ResizablePanel id="left" defaultSize={220} minSize={180} maxSize={320}>
-                                    <Palette />
-                                </ResizablePanel>
-                                <ResizableHandle />
-                            </>
+                            <SidePanel>
+                                <Palette />
+                            </SidePanel>
                         )}
                         <ResizablePanel id="canvas" minSize={240}>
                             <Canvas />

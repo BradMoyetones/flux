@@ -40,6 +40,14 @@ pub struct Import {
     pub placeholder: &'static str,
 }
 
+/// El servicio con cuentas que usa un nodo. Se conecta en Ajustes › Conexiones.
+#[derive(Serialize, Clone, Copy)]
+pub struct Connector {
+    pub id: &'static str,
+    /// El campo con la cuenta.
+    pub account: &'static str,
+}
+
 #[derive(Serialize, Clone, Default)]
 pub struct NodeSpec {
     #[serde(rename = "type")]
@@ -63,6 +71,7 @@ pub struct NodeSpec {
     /// él decidió mientras corría (`engine::tools`).
     pub repeats: bool,
     pub import: Option<Import>,
+    pub connector: Option<Connector>,
     /// Hace algo fuera de Flux (llama a una web, envía un mensaje): probarlo tiene efectos.
     pub external: bool,
     /// Un flujo puede empezar por él: no tiene entrada y no puede fallar.

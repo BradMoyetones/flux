@@ -5,8 +5,10 @@ import { api, type WhatsAppChat } from '@flux/api';
 import { Button } from '@flux/ui/button';
 import { Input } from '@flux/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@flux/ui/select';
-import { AccountsDialog } from '@/modules/whatsapp/accounts-dialog';
-import { ACCOUNT_STATES, TONE_DOT, useWhatsAppAccounts } from '@/modules/whatsapp/use-whatsapp-accounts';
+import { AccountsDialog } from '@/modules/connections/accounts-dialog';
+import { TONE_DOT } from '@/modules/connections/connector';
+import { whatsapp } from '@/modules/whatsapp/connector';
+import { ACCOUNT_STATES, useWhatsAppAccounts } from '@/modules/whatsapp/use-whatsapp-accounts';
 import { errorMessage } from '@/shared/utils/error-message';
 import type { CustomFieldProps } from './config-form';
 
@@ -67,7 +69,7 @@ export function WhatsAppAccountField({ id, value, onChange }: CustomFieldProps) 
                 >
                     <Settings />
                 </Button>
-                <AccountsDialog open={managing} onOpenChange={setManaging} />
+                <AccountsDialog connector={whatsapp} open={managing} onOpenChange={setManaging} />
             </div>
             <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground" role="status">
                 <span

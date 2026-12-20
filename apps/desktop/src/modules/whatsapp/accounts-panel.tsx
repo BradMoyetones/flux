@@ -8,10 +8,11 @@ import { Button } from '@flux/ui/button';
 import { Input } from '@flux/ui/input';
 import { Spinner } from '@flux/ui/spinner';
 import { confirmAction } from '@/components/confirm-dialog';
+import { TONE_DOT, whoUses } from '@/modules/connections/connector';
 import { errorMessage } from '@/shared/utils/error-message';
-import { ACCOUNT_STATES, TONE_DOT, useWhatsAppAccounts } from './use-whatsapp-accounts';
+import { ACCOUNT_STATES, useWhatsAppAccounts } from './use-whatsapp-accounts';
 
-/** Crear, vincular, detener y eliminar cuentas. Lo usan Ajustes y el diálogo de la barra superior. */
+/** Crear, vincular, detener y eliminar cuentas. Lo usan su página de Conexiones y el diálogo de los nodos. */
 export function AccountsPanel() {
     const accounts = useWhatsAppAccounts();
     const [name, setName] = useState('');
@@ -42,10 +43,11 @@ export function AccountsPanel() {
     };
 
     const remove = async (id: string) => {
+        // Sin la lista se puede borrar igual: solo falta el detalle del aviso.
+        const users = await api.nodes.connectorUsers('whatsapp').catch(() => []);
         const ok = await confirmAction({
             title: `Eliminar la cuenta «${id}»`,
-            message:
-                'Se desvinculará del teléfono y se borrarán sus datos. Los flujos que la usan dejarán de enviar mensajes.',
+            message: `Se desvinculará del teléfono y se borrarán sus datos. ${whoUses(users, id)}`.trim(),
             action: 'Eliminar',
         });
         if (!ok) return;

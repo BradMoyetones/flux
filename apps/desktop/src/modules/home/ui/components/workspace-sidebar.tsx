@@ -1,22 +1,17 @@
 import { AlertTriangle, Ellipsis, Folder, FolderOpen, FolderPlus, Layers, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { cn } from 'cn';
 import { api, type Workspace } from '@flux/api';
 import { Button } from '@flux/ui/button';
 import { ActionsContextMenu, ActionsMenu, type Action } from '@/components/actions';
 import { confirmAction } from '@/components/confirm-dialog';
+import { SidebarGroup, sidebarRow } from '@/components/layout/sidebar';
 import { errorMessage } from '@/shared/utils/error-message';
 import { useHomeStore, workspaceName } from '../../stores/home-store';
 
-const row = (active: boolean) =>
-    cn(
-        'group flex h-7 w-full items-center gap-2 rounded-md pr-1 pl-2 text-left',
-        active ? 'bg-accent font-medium text-accent-foreground' : 'text-foreground/80 hover:bg-foreground/5'
-    );
 const MAIN = 'flex min-w-0 flex-1 items-center gap-2 self-stretch text-left outline-none focus-visible:underline';
 
 const Count = ({ value }: { value: number }) => (
-    <span className="pr-1 text-[11px] text-muted-foreground tabular-nums">{value}</span>
+    <span className="text-[11px] text-muted-foreground tabular-nums">{value}</span>
 );
 
 export async function removeWorkspace({ path }: Workspace) {
@@ -50,9 +45,9 @@ export function WorkspaceSidebar() {
     const select = (path: string | null) => useHomeStore.setState({ selected: path });
 
     return (
-        <aside className="flex w-55 shrink-0 flex-col border-r">
-            <nav className="flex-1 overflow-y-auto p-2" aria-label="Workspaces">
-                <div className={row(selected === null)}>
+        <div className="flex h-full flex-col">
+            <nav className="min-h-0 flex-1 overflow-y-auto p-2" aria-label="Workspaces">
+                <div className={sidebarRow(selected === null)}>
                     <button
                         type="button"
                         className={MAIN}
@@ -64,16 +59,19 @@ export function WorkspaceSidebar() {
                     </button>
                     <Count value={workflows.length} />
                 </div>
-                <h2 className="px-2 pt-3 pb-1 text-[11px] leading-4 text-muted-foreground">Workspaces</h2>
-                {workspaces.map((workspace) => (
-                    <WorkspaceRow
-                        key={workspace.path}
-                        workspace={workspace}
-                        active={selected === workspace.path}
-                        count={workflows.filter((f) => f.workspace === workspace.path).length}
-                        onSelect={() => select(workspace.path)}
-                    />
-                ))}
+                <div className="pt-2">
+                    <SidebarGroup title="Workspaces">
+                        {workspaces.map((workspace) => (
+                            <WorkspaceRow
+                                key={workspace.path}
+                                workspace={workspace}
+                                active={selected === workspace.path}
+                                count={workflows.filter((f) => f.workspace === workspace.path).length}
+                                onSelect={() => select(workspace.path)}
+                            />
+                        ))}
+                    </SidebarGroup>
+                </div>
             </nav>
             <div className="p-2">
                 <Button
@@ -86,7 +84,7 @@ export function WorkspaceSidebar() {
                     Añadir workspace
                 </Button>
             </div>
-        </aside>
+        </div>
     );
 }
 
@@ -106,7 +104,7 @@ function WorkspaceRow({
     const Icon = active ? FolderOpen : Folder;
     return (
         <ActionsContextMenu actions={actions}>
-            <div className={row(active)} title={workspace.path}>
+            <div className={sidebarRow(active)} title={workspace.path}>
                 <button type="button" className={MAIN} aria-current={active} onClick={onSelect}>
                     <Icon className="size-4 shrink-0" />
                     <span className="flex-1 truncate">{name}</span>
@@ -120,7 +118,7 @@ function WorkspaceRow({
                 </span>
                 <span className="group-focus-within:hidden group-hover:hidden">
                     {workspace.error ? (
-                        <AlertTriangle className="mr-1 size-3.5 text-warning" aria-label="No se puede leer" />
+                        <AlertTriangle className="size-3.5 text-warning" aria-label="No se puede leer" />
                     ) : (
                         <Count value={count} />
                     )}
