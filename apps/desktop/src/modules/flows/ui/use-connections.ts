@@ -47,7 +47,11 @@ function draw(edge: AppEdge, from: AppNode, to: AppNode, specs: NodeSpec[], poin
 }
 
 /** Lo que dice React Flow de una conexión, dicho como la guarda el flujo. */
-function toLink(connection: Connection, flow: FlowStoreApi, moved?: AppEdge): Connection & Pick<AppEdge, 'data'> {
+export function toLink(
+    connection: Connection,
+    flow: FlowStoreApi,
+    moved?: AppEdge
+): Connection & Pick<AppEdge, 'data'> {
     const { nodes } = flow.getState();
     const { source, target } = connection;
     const start = parseHandle(connection.sourceHandle);
@@ -74,8 +78,11 @@ function toLink(connection: Connection, flow: FlowStoreApi, moved?: AppEdge): Co
     };
 }
 
-/** Las conexiones del flujo para `<ReactFlow>`: cómo se dibujan, se crean y se mueven. */
-export function useConnections() {
+/**
+ * Las conexiones del flujo para `<ReactFlow>`: cómo se dibujan, se crean y se mueven. Soltar una
+ * nueva en el lienzo vacío llama a `onDropOnPane`.
+ */
+export function useConnections(onDropOnPane: (state: FinalConnectionState) => void) {
     const flow = useFlowStoreApi();
     const specs = useNodeSpecs();
     const nodes = useFlowStore((s) => s.nodes);
@@ -110,7 +117,11 @@ export function useConnections() {
             onEdgeMouseEnter: (event, edge) => event.buttons === 0 && setPointed(edge.id),
             onEdgeMouseLeave: () => setPointed(undefined),
             onConnect: (connection) => flow.getState().onConnect(toLink(connection, flow)),
-            onConnectEnd: (_, state) => explain(state),
+            onConnectEnd: (event, state) => {
+                explain(state);
+                const onPane = (event.target as Element).closest('.react-flow__viewport, .react-flow__pane');
+                if (!state.toNode && !moving.current && onPane) onDropOnPane(state);
+            },
             onReconnectStart: (_, edge) => {
                 moving.current = storedEdge(edge.id);
             },
@@ -136,7 +147,7 @@ export function useConnections() {
                 return !problem.current;
             },
         } satisfies ReactFlowProps<AppNode, CanvasEdge>;
-    }, [flow, specs]);
+    }, [flow, specs, onDropOnPane]);
 
     return { edges: canvasEdges, ...handlers };
 }

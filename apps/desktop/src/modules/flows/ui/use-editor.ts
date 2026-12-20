@@ -12,8 +12,10 @@ import { tabActions } from '@/shared/state/tabs';
 import { errorMessage } from '@/shared/utils/error-message';
 import { sidesOf, splitEdge } from '../core/connections';
 import { makeRoom } from '../core/layout';
+import { tidyEdges, tidyNodes, type Direction } from '../core/tidy';
 import { useFlowStoreApi } from '../core/use-flow-store';
-import { defaultConfig } from '../plugins/specs';
+import { defaultConfig, useNodeSpecs } from '../plugins/specs';
+import { toLink } from './use-connections';
 
 export type NodeTab = 'config' | 'result';
 
@@ -30,6 +32,8 @@ interface EditorLayout {
     /** El nodo elegido en esa ejecución; sin él, el que falló o el último que corrió. */
     node?: string;
     viewport?: Viewport;
+    /** El buscador de nodos del lienzo está abierto. */
+    searching?: boolean;
 }
 
 const layoutScope = tabScopedAtom<EditorLayout>({ left: true, right: null, chat: false, run: null });
@@ -52,15 +56,25 @@ export function openRun({ path, runId, nodeId }: { path: string; runId: string; 
     }));
 }
 
+/** Un nodo por crear: de qué punto de qué nodo sale y dónde queda. */
+export interface NextNode {
+    source: string;
+    sourceHandle: string | null;
+    position: { x: number; y: number };
+}
+
 /** Lo que se puede hacer en el editor, desde sus botones, sus menús y el teclado. */
 export function useEditor() {
     const tabId = useTabId();
     const flow = useFlowStoreApi();
     const setLayout = useSetAtom(layoutScope.family(tabId));
+    const specs = useNodeSpecs();
 
     return useMemo(() => {
         const arrange = (patch: Partial<EditorLayout>) => setLayout((layout) => ({ ...layout, ...patch }));
         const openNode = (id: string, tab: NodeTab = 'config') => arrange({ right: { kind: 'node', id, tab } });
+        const create = (spec: NodeSpec, position?: { x: number; y: number }) =>
+            flow.getState().addNode({ type: spec.type, label: spec.label, config: defaultConfig(spec), position });
 
         return {
             arrange,
@@ -105,27 +119,36 @@ export function useEditor() {
                 arrange({ run: null, right: { kind: 'node', id, tab: 'result' } });
                 flow.getState().testNode(id);
             },
-            add: (spec: NodeSpec, position?: { x: number; y: number }) =>
-                openNode(
-                    flow
-                        .getState()
-                        .addNode({ type: spec.type, label: spec.label, config: defaultConfig(spec), position })
-                ),
+            add: (spec: NodeSpec, position?: { x: number; y: number }) => openNode(create(spec, position)),
+            /** Crea el nodo que sigue a ese punto de otro, ya unido a él. */
+            append: ({ source, sourceHandle, position }: NextNode, spec: NodeSpec) => {
+                const { onConnect, beginStep } = flow.getState();
+                const endStep = beginStep();
+                const id = create(spec, position);
+                onConnect(toLink({ source, sourceHandle, target: id, targetHandle: null }, flow));
+                endStep();
+                openNode(id);
+            },
+            /** Coloca todo el flujo. Los lados elegidos a mano eran para como estaba antes. */
+            tidy: (direction: Direction) => {
+                const { nodes, edges, setNodes, setEdges, beginStep } = flow.getState();
+                const ports = (type?: string) => specs.find((s) => s.type === type)?.outputs.map((o) => o.id) ?? [];
+                const endStep = beginStep();
+                const placed = tidyNodes(nodes, edges, direction, (node) => ports(node.type));
+                setNodes(placed);
+                setEdges(tidyEdges(edges, placed, direction));
+                endStep();
+            },
             /** Pone un nodo en medio de esa conexión. Si no cabe, aparta lo que sigue. */
             insert: (edgeId: string, spec: NodeSpec) => {
-                const { nodes, edges, setNodes, setEdges, addNode, beginStep } = flow.getState();
+                const { nodes, edges, setNodes, setEdges, beginStep } = flow.getState();
                 const edge = edges.find((e) => e.id === edgeId);
                 const [from, to] = [edge?.source, edge?.target].map((id) => nodes.find((n) => n.id === id));
                 if (!edge || !from || !to) return;
                 const endStep = beginStep();
                 const room = makeRoom(nodes, from, to, sidesOf(edge, from, to).to);
                 setNodes(room.nodes);
-                const id = addNode({
-                    type: spec.type,
-                    label: spec.label,
-                    config: defaultConfig(spec),
-                    position: room.position,
-                });
+                const id = create(spec, room.position);
                 setEdges(splitEdge(edges, edgeId, id, spec.outputs[0]?.id ?? null));
                 endStep();
                 openNode(id);
@@ -136,5 +159,5 @@ export function useEditor() {
                 if (copy) openNode(copy);
             },
         };
-    }, [tabId, flow, setLayout]);
+    }, [tabId, flow, setLayout, specs]);
 }

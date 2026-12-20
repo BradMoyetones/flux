@@ -1,5 +1,5 @@
 import type { NodeSpec } from '@flux/api';
-import type { Side } from './sides';
+import { directSides, HEADER_DOT, type Box, type Side } from './sides';
 import type { FlowStoreApi } from './use-flow-store';
 
 interface XY {
@@ -23,7 +23,7 @@ interface LayoutEdge {
 const COLUMN = 272;
 const ROW = 140;
 /** Lo que ocupa un nodo, más o menos: dos nodos más cerca que esto se tapan. */
-const WIDTH = 224;
+export const WIDTH = 224;
 const HEIGHT = 110;
 
 /**
@@ -96,6 +96,27 @@ export function makeRoom<N extends LayoutNode>(
                 ? n
                 : { ...n, position: { x: n.position.x + ahead.x * COLUMN, y: n.position.y + ahead.y * ROW } }
         ),
+    };
+}
+
+/** El puesto libre más cercano hacia ese lado de un nodo: si está ocupado, el de al lado. */
+export function nextTo(nodes: LayoutNode[], from: XY, side: Side): XY {
+    const upright = side === 'top' || side === 'bottom';
+    const away = side === 'right' || side === 'bottom' ? 1 : -1;
+    const position = { x: from.x + (upright ? 0 : away * COLUMN), y: from.y + (upright ? away * ROW : 0) };
+    while (nodes.some((n) => overlaps(n.position, position))) {
+        if (upright) position.x += COLUMN;
+        else position.y += ROW;
+    }
+    return position;
+}
+
+/** Dónde queda un nodo para que una línea que sale de `from` le entre justo en ese punto. */
+export function landingAt(from: Box, point: XY): XY {
+    const { to } = directSides(from, { ...point, width: 0, height: 0 });
+    return {
+        x: point.x - (to === 'left' ? 0 : to === 'right' ? WIDTH : WIDTH / 2),
+        y: point.y - (to === 'top' ? 0 : to === 'bottom' ? HEIGHT : HEADER_DOT),
     };
 }
 

@@ -164,7 +164,7 @@ function Editor() {
 
 /** Los atajos del editor. Los de toda la app están en App. */
 function useShortcuts(left: boolean, chat: boolean) {
-    const { save, execute, duplicate, toggleLeft, toggleBottom, toggleChat, askAi } = useEditor();
+    const { save, execute, duplicate, toggleLeft, toggleBottom, toggleChat, arrange, askAi } = useEditor();
     const flow = useFlowStoreApi();
     useEffect(() => {
         const shortcuts: Record<string, () => void> = {
@@ -173,6 +173,7 @@ function useShortcuts(left: boolean, chat: boolean) {
             b: () => toggleLeft(left),
             j: toggleBottom,
             d: () => duplicate(),
+            f: () => arrange({ searching: true }),
             // Abierto, lo cierra; si no, lo abre con el nodo elegido como contexto.
             i: () => (chat ? toggleChat() : askAi(flow.getState().nodes.find((node) => node.selected)?.id)),
         };
@@ -189,13 +190,14 @@ function useShortcuts(left: boolean, chat: boolean) {
                 return;
             }
             const run = !e.shiftKey && shortcuts[key];
-            if (!run) return;
+            // Dentro del visor de resultados, Ctrl+F es el suyo.
+            if (!run || (key === 'f' && e.defaultPrevented)) return;
             e.preventDefault();
             run();
         };
         window.addEventListener('keydown', onKeyDown);
         return () => window.removeEventListener('keydown', onKeyDown);
-    }, [left, chat, save, execute, duplicate, toggleLeft, toggleBottom, toggleChat, askAi, flow]);
+    }, [left, chat, save, execute, duplicate, toggleLeft, toggleBottom, toggleChat, arrange, askAi, flow]);
 }
 
 /** Se está escribiendo: un campo, un texto editable o el visor de resultados (CodeMirror). */

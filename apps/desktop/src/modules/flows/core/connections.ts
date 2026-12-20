@@ -38,7 +38,7 @@ export function connectionProblem(
     }
 }
 
-const boxOf = ({ position, measured }: AppNode): Box => ({
+export const boxOf = ({ position, measured }: AppNode): Box => ({
     ...position,
     width: measured?.width ?? 224,
     height: measured?.height ?? 90,

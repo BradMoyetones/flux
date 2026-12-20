@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { makeRoom, placeNodes } from './layout';
+import { landingAt, makeRoom, nextTo, placeNodes } from './layout';
 
 const node = (id: string, x = 0, y = 0, type = 'http') => ({ id, type, position: { x, y } });
 const ports = (n: { type?: string }) => (n.type === 'if' ? ['yes', 'no'] : []);
@@ -61,5 +61,26 @@ describe('sitio para un nodo en medio de una conexión', () => {
         const room = makeRoom([a, b], a, b, 'top');
         expect(room.position).toEqual({ x: 0, y: 140 });
         expect(at(room.nodes).b).toEqual({ x: 0, y: 280 });
+    });
+});
+
+describe('nextTo', () => {
+    const at = (x: number, y: number) => ({ id: `${x},${y}`, position: { x, y } });
+    it('pone el nodo a ese lado', () => {
+        expect(nextTo([at(0, 0)], { x: 0, y: 0 }, 'right')).toEqual({ x: 272, y: 0 });
+        expect(nextTo([at(0, 0)], { x: 0, y: 0 }, 'top')).toEqual({ x: 0, y: -140 });
+    });
+    it('si el puesto está ocupado, el de al lado', () => {
+        expect(nextTo([at(0, 0), at(272, 10)], { x: 0, y: 0 }, 'right')).toEqual({ x: 272, y: 140 });
+        expect(nextTo([at(0, 0), at(0, 140)], { x: 0, y: 0 }, 'bottom')).toEqual({ x: 272, y: 140 });
+    });
+});
+
+describe('landingAt', () => {
+    const from = { x: 0, y: 0, width: 224, height: 60 };
+    it('la línea entra por el lado que le queda de frente, justo donde se soltó', () => {
+        expect(landingAt(from, { x: 400, y: 28 })).toEqual({ x: 400, y: 0 });
+        expect(landingAt(from, { x: 112, y: 200 })).toEqual({ x: 0, y: 200 });
+        expect(landingAt(from, { x: -50, y: 28 })).toEqual({ x: -274, y: 0 });
     });
 });
