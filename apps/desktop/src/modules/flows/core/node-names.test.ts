@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { nodeNameError, renameReferences, uniqueNodeName } from './node-names';
-import type { AppNode } from './use-flow-store';
+import type { AppNode } from './flow-document';
 
 const node = (id: string, name: string) => ({ id, position: { x: 0, y: 0 }, data: { name, label: '', config: {} } }) as AppNode;
 

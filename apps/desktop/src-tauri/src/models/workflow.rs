@@ -101,6 +101,11 @@ pub struct Edge {
     pub source_handle: Option<String>,
     #[serde(rename = "targetHandle")]
     pub target_handle: Option<String>,
+    /// Por qué lado sale y entra la línea, si se eligió a mano. Solo lo usa el editor.
+    #[serde(rename = "fromSide")]
+    pub from_side: Option<String>,
+    #[serde(rename = "toSide")]
+    pub to_side: Option<String>,
 }
 
 /// v1: las salidas pasan a camelCase y todos los nodos tienen nombre.
@@ -266,12 +271,15 @@ mod tests {
     #[test]
     fn edge_handles_survive_a_round_trip() {
         let edge: Edge = serde_json::from_str(
-            r#"{"id":"e","source":"a","target":"b","sourceHandle":"true","targetHandle":"in"}"#,
+            r#"{"id":"e","source":"a","target":"b","sourceHandle":"true","targetHandle":"in","fromSide":"bottom"}"#,
         )
         .unwrap();
         let saved = serde_json::to_value(&edge).unwrap();
         assert_eq!(saved["sourceHandle"], "true");
         assert_eq!(saved["targetHandle"], "in");
+        assert_eq!(saved["fromSide"], "bottom");
+        // Sin elegir va como `null`: si no, al guardar volvería el lado que había en el disco.
+        assert!(saved.as_object().unwrap().contains_key("toSide"));
     }
 
     /// Como los guardaba la v2.2.2.

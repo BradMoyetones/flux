@@ -1,15 +1,7 @@
 import { useStore } from 'zustand';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import { getDefaultStore } from 'jotai';
-import {
-  Connection,
-  Edge,
-  Node,
-  addEdge,
-  OnNodesChange,
-  OnEdgesChange,
-  OnConnect,
-} from '@xyflow/react';
+import { addEdge, type Connection, type OnEdgesChange, type OnNodesChange } from '@xyflow/react';
 import { toast } from 'sonner';
 import {
   api,
@@ -17,7 +9,6 @@ import {
   type NodeRunData,
   type WorkflowExecutionEvent,
   type NodeStatus,
-  type Workflow,
   type RunRecord,
   type Scheduled,
   type Trigger,
@@ -29,27 +20,18 @@ import { FLOW_ROUTE_PATTERN, resolveRoute } from '@/shared/router/route-meta';
 import { useTabId } from '@/shared/state/tab-context';
 import { errorMessage } from '@/shared/utils/error-message';
 import { onTabClosed, tabsAtom } from '@/shared/state/tabs';
+import {
+  buildWorkflow,
+  docToState,
+  snapshotOf,
+  stateToDoc,
+  workflowToDoc,
+  type AppEdge,
+  type AppNode,
+  type AppNodeData,
+  type FlowDoc,
+} from './flow-document';
 import { nodeNameError, renameReferences, uniqueNodeName } from './node-names';
-
-export type AppNodeData = {
-  name: string;
-  label: string;
-  config: Record<string, any>;
-  settings?: Record<string, unknown>;
-  status?: NodeStatus;
-  input?: unknown;
-  output?: unknown;
-  error?: string | null;
-  /** Cuándo empezó y cuánto tardó, en ms. */
-  startedAt?: number;
-  ms?: number;
-  /** Se está probando este nodo suelto. */
-  testing?: boolean;
-  /** Lo creó o lo cambió el asistente de IA en esta sesión. No se guarda. */
-  ai?: 'new' | 'changed';
-};
-
-export type AppNode = Node<AppNodeData>;
 
 export interface FlowState {
   workflowId: string;
@@ -60,7 +42,7 @@ export interface FlowState {
   metadata?: WorkflowMetadata;
   trigger: Trigger;
   nodes: AppNode[];
-  edges: Edge[];
+  edges: AppEdge[];
   /** Hay una ejecución en marcha. */
   isExecuting: boolean;
   /** Hay resultados de «Probar» que no son de una ejecución guardada. */
@@ -83,10 +65,11 @@ export interface FlowState {
   future: string[];
 
   onNodesChange: OnNodesChange<AppNode>;
-  onEdgesChange: OnEdgesChange;
-  onConnect: OnConnect;
+  onEdgesChange: OnEdgesChange<AppEdge>;
+  /** Une dos nodos. `sourceHandle` es la salida («Sí», «No»); por qué lado va la línea, en `data`. */
+  onConnect: (connection: Connection & Pick<AppEdge, 'data'>) => void;
   setNodes: (nodes: AppNode[]) => void;
-  setEdges: (edges: Edge[]) => void;
+  setEdges: (edges: AppEdge[]) => void;
   setTrigger: (trigger: Trigger) => void;
   setWorkflowName: (name: string) => void;
   setDescription: (desc: string) => void;
@@ -123,119 +106,6 @@ export interface FlowState {
 }
 
 export type FlowStoreApi = StoreApi<FlowState>;
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Documento ↔ estado, huella (dirty) y borradores
-// ─────────────────────────────────────────────────────────────────────────────
-
-interface FlowDoc {
-  name: string;
-  description: string;
-  trigger: Trigger;
-  nodes: { id: string; type: string; name: string; label: string; config: Record<string, any>; settings: Record<string, unknown>; position: { x: number; y: number } }[];
-  edges: { id: string; source: string; target: string; sourceHandle: string | null; targetHandle: string | null }[];
-}
-
-function stateToDoc(s: Pick<FlowState, 'workflowName' | 'description' | 'trigger' | 'nodes' | 'edges'>): FlowDoc {
-  return {
-    name: s.workflowName,
-    description: s.description ?? '',
-    trigger: s.trigger,
-    nodes: s.nodes.map((n) => ({
-      id: n.id,
-      type: n.type || 'default',
-      name: n.data.name || n.id,
-      label: n.data.label,
-      config: n.data.config,
-      settings: n.data.settings ?? {},
-      position: { x: Math.round(n.position.x), y: Math.round(n.position.y) },
-    })),
-    edges: s.edges.map((e) => ({
-      id: e.id,
-      source: e.source,
-      target: e.target,
-      sourceHandle: e.sourceHandle ?? null,
-      targetHandle: e.targetHandle ?? null,
-    })),
-  };
-}
-
-function docToState(doc: FlowDoc): Pick<FlowState, 'workflowName' | 'description' | 'trigger' | 'nodes' | 'edges'> {
-  return {
-    workflowName: doc.name,
-    description: doc.description,
-    trigger: doc.trigger,
-    nodes: doc.nodes.map((n) => ({
-      id: n.id,
-      type: n.type,
-      position: n.position,
-      data: { name: n.name, label: n.label, config: n.config, settings: n.settings },
-    })),
-    edges: doc.edges.map((e) => ({
-      id: e.id,
-      source: e.source,
-      target: e.target,
-      sourceHandle: e.sourceHandle,
-      targetHandle: e.targetHandle,
-    })),
-  };
-}
-
-function workflowToDoc(workflow: Workflow): FlowDoc {
-  return {
-    name: workflow.name || 'Sin Título',
-    description: workflow.description || '',
-    trigger: (workflow.trigger as Trigger) ?? { type: 'manual' },
-    nodes: workflow.nodes.map((n, index) => ({
-      id: n.id,
-      type: n.type || 'http', // Default to http for now
-      name: (n as any).name || `node_${index + 1}`,
-      label: n.label || 'Node',
-      config: n.config || {},
-      settings: n.settings ?? {},
-      position: n.position || { x: 200, y: index * 150 },
-    })),
-    edges: workflow.edges.map((e) => ({
-      id: e.id,
-      source: e.source,
-      target: e.target,
-      sourceHandle: e.sourceHandle ?? null,
-      targetHandle: e.targetHandle ?? null,
-    })),
-  };
-}
-
-/** Huella estable del documento (sin estado de ejecución ni selección). */
-export function snapshotOf(s: Pick<FlowState, 'workflowName' | 'description' | 'trigger' | 'nodes' | 'edges'>): string {
-  return JSON.stringify(stateToDoc(s));
-}
-
-function buildWorkflow(s: FlowState, path: string | undefined): Workflow {
-  return {
-    id: s.workflowId,
-    name: s.workflowName,
-    description: s.description,
-    path,
-    metadata: s.metadata,
-    trigger: s.trigger,
-    nodes: s.nodes.map((n) => ({
-      id: n.id,
-      name: n.data.name || n.id,
-      type: n.type || 'default',
-      label: n.data.label,
-      config: n.data.config,
-      settings: n.data.settings ?? {},
-      position: n.position,
-    })),
-    edges: s.edges.map((e) => ({
-      id: e.id,
-      source: e.source,
-      target: e.target,
-      sourceHandle: e.sourceHandle,
-      targetHandle: e.targetHandle,
-    })),
-  };
-}
 
 /** Los nodos tal como están antes de ejecutarse. */
 function withoutResults(nodes: AppNode[]): AppNode[] {
@@ -431,17 +301,13 @@ function createFlowStore(enableDrafts: boolean): { store: FlowStoreApi; dispose:
 
     onEdgesChange: (changes) => set({ edges: changes.applyTo(get().edges) }),
 
-    onConnect: (connection: Connection) => {
-      set({
-        edges: addEdge(connection, get().edges),
-      });
-    },
+    onConnect: (connection) => set({ edges: addEdge<AppEdge>(connection, get().edges) }),
 
     setNodes: (nodes: AppNode[]) => {
       set({ nodes });
     },
 
-    setEdges: (edges: Edge[]) => {
+    setEdges: (edges: AppEdge[]) => {
       set({ edges });
     },
 

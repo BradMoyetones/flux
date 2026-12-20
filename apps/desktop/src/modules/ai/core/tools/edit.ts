@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import { api, type Trigger } from '@flux/api';
+import { reaches } from '@/modules/flows/core/connections';
+import type { AppNode } from '@/modules/flows/core/flow-document';
 import { arrangeNodes } from '@/modules/flows/core/layout';
 import { nodeNameError } from '@/modules/flows/core/node-names';
-import type { AppNode } from '@/modules/flows/core/use-flow-store';
 import { defaultConfig } from '@/modules/flows/plugins/specs';
 import { errorMessage } from '@/shared/utils/error-message';
 import { applyConfig } from './config';
@@ -207,19 +208,6 @@ function connect(ctx: ToolContext, source: AppNode, target: AppNode, port: strin
         );
     }
     onConnect({ source: source.id, target: target.id, sourceHandle: port, targetHandle: null });
-}
-
-function reaches(edges: { source: string; target: string }[], from: string, to: string): boolean {
-    const seen = new Set<string>();
-    const pending = [from];
-    while (pending.length) {
-        const id = pending.pop()!;
-        if (id === to) return true;
-        if (seen.has(id)) continue;
-        seen.add(id);
-        pending.push(...edges.filter((e) => e.source === id).map((e) => e.target));
-    }
-    return false;
 }
 
 function diffOf(

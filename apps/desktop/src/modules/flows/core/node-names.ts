@@ -1,4 +1,4 @@
-import type { AppNode } from './use-flow-store';
+import type { AppNode } from './flow-document';
 
 /** Prefijos que las expresiones ya usan para otra cosa: `{{global.date}}`. */
 const RESERVED = ['global', 'vars', 'custom', 'env'];

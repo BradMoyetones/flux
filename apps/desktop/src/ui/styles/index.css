@@ -55,6 +55,27 @@
     }
 }
 
+/* El lienzo. Los colores van por las variables de React Flow. */
+.react-flow {
+    --edge: color-mix(in srgb, var(--muted-foreground) 65%, var(--background));
+    --xy-background-color: transparent;
+    --xy-edge-stroke: var(--edge);
+    --xy-edge-stroke-width: 1.5;
+    --xy-edge-stroke-selected: var(--primary);
+    --xy-connectionline-stroke: var(--primary);
+    --xy-connectionline-stroke-width: 1.5;
+}
+.react-flow__edge:hover:not(.selected) .react-flow__edge-path {
+    stroke: var(--muted-foreground);
+}
+/* El foco del ratón no es elegirla: solo se marca con el del teclado. */
+.react-flow__edge:focus:not(:focus-visible, .selected) .react-flow__edge-path {
+    stroke: var(--edge);
+}
+.react-flow__connection.invalid .react-flow__connection-path {
+    stroke: var(--destructive);
+}
+
 .react-flow__node:focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 3px;
