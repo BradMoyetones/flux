@@ -176,35 +176,43 @@ pub async fn cmd_create_workflow(state: State<'_, Arc<AppState>>, workspace: Str
     Ok(entry.path)
 }
 
-/// Mueve un archivo .flux a la papelera y lo quita del índice (y del scheduler).
+/// Mueve un archivo .flux a la papelera y lo quita del índice (y del scheduler). Si el archivo ya no
+/// está, solo lo quita. Devuelve si estaba.
 #[command]
 pub async fn cmd_delete_workflow(
     app: AppHandle,
     state: State<'_, Arc<AppState>>,
     path: String,
-) -> Result<(), AppError> {
+) -> Result<bool, AppError> {
     let workspaces = state.config.workspaces();
     let path_clone = path.clone();
 
     // Mover el archivo a la papelera (devolvemos el id para detener su ejecución/programación)
-    let workflow_id = tauri::async_runtime::spawn_blocking(move || -> Result<Option<String>, AppError> {
+    let (found, id) = tauri::async_runtime::spawn_blocking(move || -> Result<(bool, Option<String>), AppError> {
+        // Si no se puede saber, se intenta: el error dirá por qué.
+        if !Path::new(&path_clone).try_exists().unwrap_or(true) {
+            return Ok((false, None));
+        }
         ensure_workflow_path(&workspaces, &path_clone)?;
         let id = std::fs::read_to_string(&path_clone)
             .ok()
             .and_then(|c| serde_json::from_str::<Value>(&c).ok())
             .and_then(|v| v.get("id").and_then(|i| i.as_str().map(String::from)));
         delete_workflow_file(&path_clone)?;
-        Ok(id)
+        Ok((true, id))
     })
     .await
     .map_err(join_error)??;
 
-    if let Some(id) = workflow_id {
+    // Sin el archivo, su id solo lo sabe el scheduler. Activo y sin registro no habría cómo pararlo.
+    let scheduled = || state.scheduler.scheduled().into_iter().find(|s| s.path.as_ref() == Some(&path));
+    if let Some(id) = id.or_else(|| scheduled().map(|s| s.workflow_id)) {
         crate::core::runs::stop_run(&app, &id, None)?;
         state.scheduler.unschedule_workflow(&id).await?;
     }
 
-    state.db.remove_index(&path)
+    state.db.remove_index(&path)?;
+    Ok(found)
 }
 
 /// Renombra un workflow cambiando su archivo .flux físico y actualizando el índice.

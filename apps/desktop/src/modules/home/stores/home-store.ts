@@ -75,10 +75,11 @@ export const useHomeStore = create<HomeStore>()(
 
                 deleteFlow: (path) =>
                     attempt('No se pudo eliminar el flujo', async () => {
-                        await api.workflows.deleteWorkflow(path);
+                        const found = await api.workflows.deleteWorkflow(path);
                         tabActions.forget(flowTabPath(path));
                         await get().load();
-                        toast.success('El archivo está en la papelera');
+                        if (found) toast.success('El archivo está en la papelera');
+                        else toast.info('Se quitó de la lista', { description: 'El archivo ya no estaba en su carpeta.' });
                     }),
 
                 addWorkspace: async () => {

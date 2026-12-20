@@ -18,6 +18,7 @@ export const workflows = {
   getWorkflow: (path: string) => invoke<OpenedWorkflow>('cmd_get_workflow', { path }),
   /** Lleva al formato actual un flujo que no está en un archivo. `file.schemaVersion` dice en cuál está. */
   upgradeWorkflow: (file: object) => invoke<Workflow>('cmd_upgrade_workflow', { file }),
-  deleteWorkflow: (path: string) => invoke<void>('cmd_delete_workflow', { path }),
+  /** Mueve el archivo a la papelera y lo quita de la lista. Devuelve si el archivo estaba. */
+  deleteWorkflow: (path: string) => invoke<boolean>('cmd_delete_workflow', { path }),
   renameWorkflow: (oldPath: string, newName: string) => invoke<string>('cmd_rename_workflow', { oldPath, newName }),
 };
