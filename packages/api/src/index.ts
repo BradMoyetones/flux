@@ -14,6 +14,7 @@ import { notifications } from './modules/notifications';
 import { ai } from './modules/ai';
 import { approvals } from './modules/approvals';
 import { google } from './modules/google';
+import { mcp } from './modules/mcp';
 
 export const api = {
   workflows,
@@ -33,6 +34,7 @@ export const api = {
   ai,
   approvals,
   google,
+  mcp,
 };
 
 export { APPROVALS_EVENT } from './modules/approvals';

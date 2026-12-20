@@ -4,7 +4,7 @@ import { cn } from 'cn';
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@flux/ui/input-group';
 import { Item, ItemContent, ItemDescription, ItemFooter, ItemMedia, ItemTitle } from '@flux/ui/item';
 import { plain } from '@/shared/utils/plain';
-import { TONE_DOT } from './connector';
+import { TONE_DOT, wordsFor } from './connector';
 import { ConnectorLogo } from './connector-logo';
 import { ConnectorPage } from './connector-page';
 import { useConnections, type Connection } from './connectors';
@@ -86,7 +86,7 @@ function ConnectorCard({ connector, accounts, onOpen }: Connection & { onOpen: (
                         <>
                             <span className={cn('size-2 shrink-0 rounded-full', TONE_DOT[shown.tone])} aria-hidden />
                             <span className="truncate">
-                                {accounts.length > 1 && `${accounts.length} cuentas · `}
+                                {accounts.length > 1 && `${accounts.length} ${wordsFor(connector.noun).many} · `}
                                 {shown.id}: {shown.status.toLowerCase()}
                             </span>
                         </>

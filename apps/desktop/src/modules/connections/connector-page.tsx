@@ -4,7 +4,7 @@ import { nodeIcon, useNodeSpecs } from '@/modules/flows/plugins/specs';
 import { SectionCard } from '@/modules/settings/ui/components/controls';
 import { flowTabPath } from '@/shared/router/route-meta';
 import { tabActions } from '@/shared/state/tabs';
-import { useConnectorUsers, type Connector } from './connector';
+import { useConnectorUsers, wordsFor, type Connector } from './connector';
 import { ConnectorLogo } from './connector-logo';
 
 const EMPTY = 'py-1 text-xs text-muted-foreground';
@@ -13,6 +13,7 @@ const EMPTY = 'py-1 text-xs text-muted-foreground';
 export function ConnectorPage({ connector }: { connector: Connector }) {
     const nodes = useNodeSpecs().filter((spec) => spec.connector?.id === connector.id);
     const users = useConnectorUsers(connector.id);
+    const words = wordsFor(connector.noun);
     const { Accounts } = connector;
 
     return (
@@ -25,7 +26,7 @@ export function ConnectorPage({ connector }: { connector: Connector }) {
                 </div>
             </header>
 
-            <SectionCard title="Cuentas" description="Puedes tener varias y elegir una en cada nodo.">
+            <SectionCard title={words.Many} description={words.several}>
                 <Accounts />
                 {connector.notice && (
                     <p className="mt-3 flex gap-2 border-t pt-3 text-xs text-muted-foreground">

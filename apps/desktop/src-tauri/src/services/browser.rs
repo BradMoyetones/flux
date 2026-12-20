@@ -1,10 +1,56 @@
-//! La vuelta del navegador a la app: una dirección de este equipo que solo existe mientras la
-//! persona acepta. https://developers.google.com/identity/protocols/oauth2/native-app
+//! Conectar una cuenta en el navegador de la persona. Vuelve a la app por una dirección de este equipo
+//! que solo existe mientras acepta: https://developers.google.com/identity/protocols/oauth2/native-app
 
 use std::collections::HashMap;
+use std::future::Future;
+use std::sync::Mutex;
+use std::time::Duration;
 
+use tauri::AppHandle;
+use tauri_plugin_opener::OpenerExt;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::task::AbortHandle;
+
+use crate::errors::AppError;
+
+/// Lo que se espera a que la persona acepte en el navegador.
+const PATIENCE: Duration = Duration::from_secs(300);
+
+/// Una conexión que espera a la persona. Una nueva sustituye a la anterior.
+#[derive(Default)]
+pub struct Attempt(Mutex<Option<AbortHandle>>);
+
+impl Attempt {
+    pub async fn run<T: Send + 'static>(&self, work: impl Future<Output = Result<T, AppError>> + Send + 'static) -> Result<T, AppError> {
+        let task = tokio::spawn(async move {
+            let late = |_| AppError::Connection("Pasaron cinco minutos sin respuesta del navegador: vuelve a intentarlo".into());
+            tokio::time::timeout(PATIENCE, work).await.map_err(late)?
+        });
+        if let Some(before) = self.current().replace(task.abort_handle()) {
+            before.abort();
+        }
+        task.await.map_err(|_| AppError::Connection("Se canceló la conexión".into()))?
+    }
+
+    pub fn cancel(&self) {
+        if let Some(attempt) = self.current().take() {
+            attempt.abort();
+        }
+    }
+
+    fn current(&self) -> std::sync::MutexGuard<'_, Option<AbortHandle>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+/// La dirección la puede dar un servidor ajeno: solo se abre una página web.
+pub fn open(app: &AppHandle, url: &str) -> Result<(), String> {
+    if !["https://", "http://"].iter().any(|scheme| url.starts_with(scheme)) {
+        return Err("La página para dar permiso no es una dirección web".into());
+    }
+    app.opener().open_url(url, None::<&str>).map_err(|e| format!("No se pudo abrir el navegador: {e}"))
+}
 
 pub struct Loopback {
     listener: TcpListener,

@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { whoUses } from './connector';
+import { whoUses, wordsFor } from './connector';
 
 const use = (name: string, ...accounts: string[]) => ({ name, path: `/ws/${name}.flux`, accounts });
+
+describe('wordsFor', () => {
+    it('concuerda con lo que se conecta', () => {
+        expect(wordsFor().missing).toBe('Esta cuenta no está conectada aquí: elige otra o conéctala');
+        const server = wordsFor({ one: 'servidor', many: 'servidores', masculine: true });
+        expect([server.Many, server.connect, server.none]).toEqual(['Servidores', 'Conectar un servidor', 'Ninguno conectado']);
+        expect(whoUses([{ name: 'a', path: '', accounts: ['x'] }], 'x', true)).toBe('El flujo «a» lo usa y dejará de funcionar.');
+    });
+});
 
 describe('whoUses', () => {
     it('nombra solo los flujos que usan esa cuenta', () => {

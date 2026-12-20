@@ -20,11 +20,12 @@ use tauri::AppHandle;
 use crate::engine::registry::PluginRegistry;
 use crate::plugins::google::agent::ForAgents;
 use crate::services::google::{Google, Service};
+use crate::services::mcp::connections::Connections;
 use crate::services::whatsapp_manager::WhatsAppManager;
 
 /// Nodos disponibles, en el orden en que aparecen en el editor. Un nodo nuevo se añade
 /// aquí y en el test de abajo; la interfaz lo dibuja a partir de su descripción.
-pub fn build_registry(app: &AppHandle, wa: &Arc<WhatsAppManager>, google: &Arc<Google>) -> PluginRegistry {
+pub fn build_registry(app: &AppHandle, wa: &Arc<WhatsAppManager>, google: &Arc<Google>, mcp: &Arc<Connections>) -> PluginRegistry {
     let mut registry = PluginRegistry::default();
     registry.register(trigger::TriggerPlugin(trigger::manual));
     registry.register(trigger::TriggerPlugin(trigger::schedule));
@@ -34,7 +35,7 @@ pub fn build_registry(app: &AppHandle, wa: &Arc<WhatsAppManager>, google: &Arc<G
         registry.register(google::triggers::GoogleTrigger { google: Arc::clone(google), kind });
     }
     registry.register(http::plugin::HttpPlugin);
-    registry.register(mcp::McpPlugin);
+    registry.register(mcp::McpPlugin(Arc::clone(mcp)));
     registry.register(extract::ExtractPlugin);
     registry.register(assign::AssignPlugin);
     registry.register(condition::ConditionPlugin);

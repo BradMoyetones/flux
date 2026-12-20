@@ -29,7 +29,8 @@ pub enum AppError {
     Ai(String),
 
     #[error("{0}")]
-    Google(String),
+    /// Con Google o con un servidor MCP.
+    Connection(String),
 
     #[error("Error interno: {0}")]
     Internal(String),
@@ -51,7 +52,7 @@ impl Serialize for AppError {
             AppError::AlreadyRunning(_) => ("ALREADY_RUNNING", "execution"),
             AppError::TooManyRuns(..) => ("TOO_MANY_RUNS", "execution"),
             AppError::Ai(_) => ("AI", "ai"),
-            AppError::Google(_) => ("GOOGLE", "google"),
+            AppError::Connection(_) => ("CONNECTION", "connection"),
             AppError::Internal(_) => ("INTERNAL", "system"),
         };
 

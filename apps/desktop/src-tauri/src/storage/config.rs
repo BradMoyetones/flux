@@ -130,6 +130,7 @@ pub fn load_config(app: &AppHandle) -> Result<AppConfig, AppError> {
         last_version: read_field(&store, "lastVersion", &mut corrupt).unwrap_or(defaults.last_version),
         ai: read_field(&store, "ai", &mut corrupt).unwrap_or(defaults.ai),
         google: read_field(&store, "google", &mut corrupt).unwrap_or(defaults.google),
+        mcp: read_field(&store, "mcp", &mut corrupt).unwrap_or(defaults.mcp),
     };
 
     if corrupt {
@@ -153,6 +154,7 @@ pub fn save_config(app: &AppHandle, config: &AppConfig) -> Result<(), AppError> 
     store.set("lastVersion", json!(config.last_version));
     store.set("ai", json!(config.ai));
     store.set("google", json!(config.google));
+    store.set("mcp", json!(config.mcp));
     store.save().map_err(|e| AppError::Storage(e.to_string()))
 }
 
