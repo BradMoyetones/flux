@@ -44,7 +44,7 @@ fn ctx() -> ExecutionContext {
 
 async fn send(ctx: &ExecutionContext, config: Value) -> Result<Output, Failure> {
     let config = resolve_fields(&spec().fields, &config, ctx)?;
-    HttpPlugin.execute(Call { ctx, node_id: "n", config: &config, tools: None }).await
+    HttpPlugin.execute(Call { ctx, node_id: "n", config: &config, tools: None, given: None }).await
 }
 
 fn rows(pairs: &[(&str, &str)]) -> Value {

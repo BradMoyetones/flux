@@ -13,6 +13,19 @@ pub struct Call<'a> {
     pub config: &'a Value,
     /// Lo que cuelga de su salida `EACH`, si tiene una (`NodeSpec::repeats`).
     pub tools: Option<&'a Toolbox>,
+    /// Qué herramienta usar, `{ tool, input }`, si el nodo trae las suyas (`NodePlugin::brings_tools`)
+    /// y un agente eligió una.
+    pub given: Option<&'a Value>,
+}
+
+/// Una herramienta que trae un nodo.
+pub struct Offer {
+    pub name: String,
+    pub description: String,
+    /// JSON Schema de lo que recibe.
+    pub input: Value,
+    /// Cambia algo fuera de Flux.
+    pub acts: bool,
 }
 
 /// El resultado de un nodo.
@@ -62,6 +75,16 @@ pub trait NodePlugin: Send + Sync {
     /// ¿Con esta configuración, sin resolver, cambia algo fuera de Flux? Un agente pide permiso antes.
     fn acts(&self, _config: &Value) -> bool {
         self.spec().external
+    }
+
+    /// Conectado a un agente, ¿le da varias herramientas en vez de ser una?
+    fn brings_tools(&self, _config: &Value) -> bool {
+        false
+    }
+
+    /// Las que da, con la configuración ya resuelta.
+    async fn offers(&self, _config: &Value) -> Result<Vec<Offer>, String> {
+        Ok(Vec::new())
     }
 
     /// Configuración a partir de un texto pegado, si `spec().import` lo ofrece.

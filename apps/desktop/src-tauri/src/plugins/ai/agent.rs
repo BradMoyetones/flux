@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
 
 use super::shape::Shape;
@@ -71,14 +71,7 @@ const RULES: &str = "Reach the goal of the instruction. Use the tools when they 
 
 /// La herramienta como la ve el modelo.
 fn offered(tool: &Tool) -> ask::Tool {
-    let properties: Map<String, Value> =
-        tool.params.iter().map(|(name, place)| (name.clone(), json!({ "type": "string", "description": format!("Se usa en {place}") }))).collect();
-    let required: Vec<&String> = tool.params.iter().map(|(name, _)| name).collect();
-    ask::Tool {
-        name: callable(&tool.name),
-        description: tool.does.clone(),
-        input: json!({ "type": "object", "properties": properties, "required": required, "additionalProperties": false }),
-    }
+    ask::Tool { name: callable(&tool.name), description: tool.does.clone(), input: tool.input.clone() }
 }
 
 /// Los proveedores solo admiten letras, números, `_` y `-`, hasta 64.
@@ -89,8 +82,8 @@ fn callable(name: &str) -> String {
 /// La herramienta que pide el modelo, si existe y le da todo lo que necesita.
 fn requested<'a>(tools: &'a [Tool], asked: &Use) -> Result<&'a Tool, String> {
     let tool = tools.iter().find(|t| callable(&t.name) == asked.name).ok_or_else(|| format!("No existe la herramienta '{}'", asked.name))?;
-    let missing: Vec<&str> =
-        tool.params.iter().filter(|(name, _)| asked.input.get(name).is_none_or(Value::is_null)).map(|(name, _)| name.as_str()).collect();
+    let needed = tool.input["required"].as_array().into_iter().flatten().filter_map(Value::as_str);
+    let missing: Vec<&str> = needed.filter(|name| asked.input.get(name).is_none()).collect();
     if missing.is_empty() { Ok(tool) } else { Err(format!("Falta: {}", missing.join(", "))) }
 }
 
@@ -107,7 +100,7 @@ impl NodePlugin for AgentPlugin {
 
     async fn execute(&self, Call { config, tools: toolbox, .. }: Call<'_>) -> Result<Output, Failure> {
         let toolbox = toolbox.ok_or_else(|| Failure::permanent("El agente no tiene herramientas"))?;
-        let tools = toolbox.tools();
+        let tools = toolbox.tools().await?;
         if tools.is_empty() {
             return Err(Failure::permanent("Conecta a «Herramientas» al menos un nodo que pueda usar. Si no necesita ninguno, usa «IA»"));
         }
@@ -223,7 +216,7 @@ mod tests {
 
         let ask = |name: &str, input| requested(&tools, &Use { id: "1".into(), name: name.into(), input }).map(|t| t.name.clone());
         assert_eq!(ask("avisar_ni_o", json!({ "telefono": "57", "mensaje": "" })).unwrap(), "avisar_niño");
-        assert_eq!(ask("avisar_ni_o", json!({ "telefono": null })).unwrap_err(), "Falta: telefono, mensaje");
+        assert_eq!(ask("avisar_ni_o", json!({})).unwrap_err(), "Falta: telefono, mensaje");
         assert!(ask("avisar_ni_o", json!("{roto")).is_err() && ask("borrar", json!({})).is_err());
         assert_eq!(ask("leer", json!({})).unwrap(), "leer");
     }

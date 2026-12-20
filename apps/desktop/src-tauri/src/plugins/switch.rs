@@ -66,7 +66,7 @@ mod tests {
         ]);
         for (value, port) in [("{{pedido.estado}}", "2"), ("nuevo", "1"), ("{{pedido.total}}", "4"), ("Nuevo", OTHER), ("", OTHER)] {
             let config = resolve_fields(&spec().fields, &json!({ "value": value, "cases": cases }), &ctx).unwrap();
-            let output = SwitchPlugin.execute(Call { ctx: &ctx, node_id: "n", config: &config, tools: None }).await.unwrap();
+            let output = SwitchPlugin.execute(Call { ctx: &ctx, node_id: "n", config: &config, tools: None, given: None }).await.unwrap();
             assert_eq!(output.port.as_deref(), Some(port), "{value}");
         }
     }

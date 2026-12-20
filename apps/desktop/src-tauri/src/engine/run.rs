@@ -101,6 +101,8 @@ pub(super) struct Pass {
     round: Round,
     /// La que contiene a esta, si es una vuelta.
     outer: Option<Arc<Pass>>,
+    /// Lo que recibe un nodo al ejecutarse (`Call::given`), por su id.
+    given: Option<(String, Value)>,
     states: Mutex<HashMap<String, State>>,
 }
 
@@ -130,16 +132,23 @@ impl Pass {
         nodes: impl Iterator<Item = &'a String>,
         round: Round,
         outer: Option<Arc<Pass>>,
+        given: Option<(String, Value)>,
     ) -> Arc<Self> {
         let pending = |id: &String| (id.clone(), State { status: NodeStatus::Pending, error: None, output: None });
-        Arc::new(Self { run, ctx, round, outer, states: Mutex::new(nodes.map(pending).collect()) })
+        Arc::new(Self { run, ctx, round, outer, given, states: Mutex::new(nodes.map(pending).collect()) })
     }
 
     /// La vuelta número `index`, que recorre `nodes`.
-    pub fn round(outer: Arc<Pass>, index: usize, ctx: Arc<ExecutionContext>, nodes: &HashSet<String>) -> Arc<Self> {
+    pub fn round(
+        outer: Arc<Pass>,
+        index: usize,
+        ctx: Arc<ExecutionContext>,
+        nodes: &HashSet<String>,
+        given: Option<(String, Value)>,
+    ) -> Arc<Self> {
         let run = Arc::clone(&outer.run);
         let round = outer.round.iter().copied().chain([index]).collect();
-        Self::new(run, ctx, nodes.iter(), round, Some(outer))
+        Self::new(run, ctx, nodes.iter(), round, Some(outer), given)
     }
 
     fn states(&self) -> std::sync::MutexGuard<'_, HashMap<String, State>> {
@@ -322,7 +331,8 @@ impl Pass {
         let mut left = settings.retries;
         let tools = spec.repeats.then(|| Toolbox::new(Arc::clone(self), &node.id));
         loop {
-            let result = plugin.execute(Call { ctx: &self.ctx, node_id: &node.id, config, tools: tools.as_ref() }).await;
+            let given = self.given.as_ref().filter(|(id, _)| *id == node.id).map(|(_, given)| given);
+            let result = plugin.execute(Call { ctx: &self.ctx, node_id: &node.id, config, tools: tools.as_ref(), given }).await;
             if let Some(tools) = &tools {
                 tools.settle();
             }
@@ -371,7 +381,7 @@ pub async fn execute(
 ) -> Result<Value, String> {
     ctx.name_nodes(workflow);
     let run = Run::new(workflow, registry, emit, false);
-    let pass = Pass::new(Arc::clone(&run), ctx, workflow.nodes.iter().map(|n| &n.id), Round::new(), None);
+    let pass = Pass::new(Arc::clone(&run), ctx, workflow.nodes.iter().map(|n| &n.id), Round::new(), None, None);
     (run.emit)(RunEvent::Started);
     tracing::info!(target: LOG, "{} · empieza ({} nodos)", workflow.name, workflow.nodes.len());
 
@@ -406,7 +416,7 @@ pub async fn execute_one(workflow: &Workflow, node: &Node, registry: Arc<PluginR
     let run = Run::new(workflow, registry, emit, true);
     let last_round = |ctx: Arc<ExecutionContext>, repeat: &str| ctx.last_round(repeat).unwrap_or_else(|| ctx.round(repeat));
     let ctx = run.plan.around(&node.id).into_iter().fold(ctx, last_round);
-    let pass = Pass::new(Arc::clone(&run), ctx, std::iter::once(&node.id), Round::new(), None);
+    let pass = Pass::new(Arc::clone(&run), ctx, std::iter::once(&node.id), Round::new(), None, None);
     let error = pass.run_node(node).await.err();
     run.finish(if error.is_some() { NodeStatus::Error } else { NodeStatus::Success }, error);
 }
@@ -477,6 +487,7 @@ mod tests {
     use std::sync::atomic::AtomicU32;
 
     use super::*;
+    use crate::engine::registry::Offer;
     use crate::engine::spec::{Field, Port, DONE};
 
     /// Nodo de prueba: devuelve su texto, falla, se queda esperando o revienta.
@@ -537,15 +548,38 @@ mod tests {
 
         async fn execute(&self, call: Call<'_>) -> Result<Output, Failure> {
             let toolbox = call.tools.unwrap();
-            let tools = toolbox.tools();
+            let tools = toolbox.tools().await.unwrap();
             let mut left = Vec::new();
             for (name, given) in call.config["texto"].as_str().unwrap().split(',').filter_map(|u| u.split_once(':')) {
                 let tool = tools.iter().find(|t| t.name == name).unwrap();
-                let given = tool.params.iter().map(|(key, _)| (key.clone(), json!(given))).collect();
+                let given = tool.input["properties"].as_object().unwrap().keys().map(|key| (key.clone(), json!(given))).collect();
                 left.push(toolbox.run(tool, Value::Object(given)).await.unwrap_or_else(Value::String));
             }
-            let params: Vec<_> = tools.iter().map(|t| &t.params).collect();
+            let params: Vec<_> = tools.iter().map(|t| &t.input["properties"]).collect();
             Ok(Output { port: Some(DONE.into()), ..json!({ "items": left, "params": params }).into() })
+        }
+    }
+
+    /// Nodo de prueba que trae dos herramientas.
+    struct Kit;
+
+    #[async_trait::async_trait]
+    impl NodePlugin for Kit {
+        fn spec(&self) -> NodeSpec {
+            NodeSpec { node_type: "caja", fields: vec![Field::text("texto", "Texto")], ..Default::default() }
+        }
+
+        fn brings_tools(&self, _config: &Value) -> bool {
+            true
+        }
+
+        async fn offers(&self, config: &Value) -> Result<Vec<Offer>, String> {
+            let offer = |name: &str, acts| Offer { name: name.into(), description: config["texto"].to_string(), input: json!({ "properties": { "x": {} } }), acts };
+            Ok(vec![offer("leer", false), offer("borrar", true)])
+        }
+
+        async fn execute(&self, call: Call<'_>) -> Result<Output, Failure> {
+            Ok(json!({ "texto": call.given }).into())
         }
     }
 
@@ -621,6 +655,7 @@ mod tests {
         registry.register(Fork);
         registry.register(Each);
         registry.register(Helper);
+        registry.register(Kit);
         Arc::new(registry)
     }
 
@@ -981,7 +1016,10 @@ mod tests {
         }
         let log = run(workflow).await;
         let left = log.nodes["r"].1.clone().unwrap();
-        assert_eq!(left["params"], json!([[["dato", "«Texto» de «d», «Texto» de «e»"]], [["otro", "«Texto» de «g»"]]]));
+        assert_eq!(left["params"], json!([
+            { "dato": { "type": "string", "description": "Se usa en «Texto» de «d», «Texto» de «e»" } },
+            { "otro": { "type": "string", "description": "Se usa en «Texto» de «g»" } },
+        ]));
         let items = json!([{ "texto": "uno, uno" }, "Falló «g»: no se pudo", { "texto": "dos, dos" }]);
         assert_eq!(left["items"], items, "y no se vuelve a repetir por cada uno de los items que devuelve");
         assert_eq!(log.nodes["f"].1, Some(json!({ "texto": items.to_string() })));
@@ -990,6 +1028,17 @@ mod tests {
             use NodeStatus::{Error, Success};
             [Success, Success, Success, Error, Success]
         });
+    }
+
+    #[tokio::test]
+    async fn a_node_can_bring_its_own_tools() {
+        // `c` trae «leer» y «borrar», y detrás de las dos va `d`.
+        let mut workflow = flow(&[("r", "c_borrar:7"), ("c", "hola"), ("d", "{{c.texto.tool}} {{r.x}}")], &[("r", "c"), ("c", "d")]);
+        workflow.edges[0].source_handle = Some(EACH.into());
+        (workflow.nodes[0].node_type, workflow.nodes[1].node_type) = ("ayudante".into(), "caja".into());
+        let log = run(workflow).await;
+        assert_eq!(log.rounds[&("c".into(), vec![0])].1, Some(json!({ "texto": { "tool": "borrar", "input": { "x": "7" } } })));
+        assert_eq!(log.nodes["r"].1.as_ref().unwrap()["items"], json!([{ "texto": "borrar 7" }]));
     }
 
     #[tokio::test]

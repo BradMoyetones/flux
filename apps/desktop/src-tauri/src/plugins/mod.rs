@@ -4,6 +4,7 @@ mod condition;
 mod extract;
 pub mod folder;
 mod http;
+mod mcp;
 mod repeat;
 mod subflow;
 mod switch;
@@ -27,6 +28,7 @@ pub fn build_registry(app: &AppHandle, wa: &Arc<WhatsAppManager>) -> PluginRegis
     registry.register(folder::FolderPlugin);
     registry.register(whatsapp::message::MessagePlugin { app: app.clone(), wa: Arc::clone(wa) });
     registry.register(http::plugin::HttpPlugin);
+    registry.register(mcp::McpPlugin);
     registry.register(extract::ExtractPlugin);
     registry.register(assign::AssignPlugin);
     registry.register(condition::ConditionPlugin);
@@ -62,7 +64,7 @@ mod tests {
     /// Ejecuta un nodo suelto con esta configuración.
     pub async fn execute(plugin: &dyn NodePlugin, config: Value) -> Result<Value, String> {
         let config = resolve(&plugin.spec(), config)?;
-        plugin.execute(Call { ctx: &ctx(), node_id: "n", config: &config, tools: None }).await.map(|o| o.value).map_err(|f| f.message)
+        plugin.execute(Call { ctx: &ctx(), node_id: "n", config: &config, tools: None, given: None }).await.map(|o| o.value).map_err(|f| f.message)
     }
 
     #[test]
@@ -73,6 +75,7 @@ mod tests {
             folder::spec(),
             whatsapp::message::spec(),
             http::plugin::spec(),
+            mcp::spec(),
             extract::spec(),
             assign::spec(),
             condition::spec(),
