@@ -22,6 +22,7 @@ type ConfigFields = Pick<
     | 'timezone'
     | 'notifications'
     | 'ai'
+    | 'google'
 >;
 
 const pickFields = (c: AppConfig): ConfigFields => ({
@@ -34,6 +35,7 @@ const pickFields = (c: AppConfig): ConfigFields => ({
     timezone: c.timezone,
     notifications: c.notifications,
     ai: c.ai,
+    google: c.google,
 });
 
 const DEFAULT_NOTIFICATIONS: NotificationConfig = {
@@ -101,6 +103,7 @@ export const useUserStore = create<UserState>((set, get) => {
         timezone: 'America/Bogota',
         notifications: { ...DEFAULT_NOTIFICATIONS },
         ai: DEFAULT_AI,
+        google: { clientId: '', accounts: [] },
 
         finishOnboarding: false,
         setFinishOnboarding: (val) => set({ finishOnboarding: val }),

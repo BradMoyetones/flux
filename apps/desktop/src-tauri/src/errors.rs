@@ -28,6 +28,9 @@ pub enum AppError {
     #[error("{0}")]
     Ai(String),
 
+    #[error("{0}")]
+    Google(String),
+
     #[error("Error interno: {0}")]
     Internal(String),
 }
@@ -48,6 +51,7 @@ impl Serialize for AppError {
             AppError::AlreadyRunning(_) => ("ALREADY_RUNNING", "execution"),
             AppError::TooManyRuns(..) => ("TOO_MANY_RUNS", "execution"),
             AppError::Ai(_) => ("AI", "ai"),
+            AppError::Google(_) => ("GOOGLE", "google"),
             AppError::Internal(_) => ("INTERNAL", "system"),
         };
 

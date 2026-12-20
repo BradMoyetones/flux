@@ -337,6 +337,24 @@ export interface AiConfig {
   effort: Partial<Record<AiProvider, AiEffort>>;
 }
 
+/** Con el id de su conector. */
+export type GoogleService = 'gmail' | 'google-calendar' | 'google-sheets' | 'google-drive';
+
+export interface GoogleAccount {
+  email: string;
+  /** Los que tiene activados. */
+  services: GoogleService[];
+  /** Google ya no acepta su permiso: hay que conectarla otra vez. */
+  expired: boolean;
+}
+
+/** Las cuentas de Google. Los secretos van en el llavero. */
+export interface GoogleConfig {
+  /** La app que la persona creó en Google Cloud. Vacío si todavía no hay. */
+  clientId: string;
+  accounts: GoogleAccount[];
+}
+
 export interface AppConfig {
   isFirstTime: boolean;
   userName: string;
@@ -353,6 +371,7 @@ export interface AppConfig {
   /** La versión con la que se abrió Flux por última vez: si cambia, se enseñan sus notas. */
   lastVersion: string;
   ai: AiConfig;
+  google: GoogleConfig;
 }
 
 /**

@@ -16,6 +16,8 @@ export interface ConnectedAccount {
     /** Su estado, en una palabra o dos. */
     status: string;
     tone: Tone;
+    /** Algo más sobre ella: de quién es o qué le pasa. */
+    detail?: string;
 }
 
 /** Un servicio con cuentas. Los nodos que lo usan dicen su `id` en Rust (`NodeSpec.connector`). */

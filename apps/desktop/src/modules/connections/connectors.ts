@@ -1,8 +1,9 @@
+import { googleConnectors } from '@/modules/google/connectors';
 import { whatsapp } from '@/modules/whatsapp/connector';
 import type { ConnectedAccount, Connector } from './connector';
 
 /** Lo que se puede conectar. Un servicio nuevo se añade aquí. */
-export const CONNECTORS: Connector[] = [whatsapp];
+export const CONNECTORS: Connector[] = [whatsapp, ...googleConnectors];
 
 /** Las cuentas de un conector, fuera de un componente. */
 export const accountsOf = (id: string | undefined): ConnectedAccount[] =>

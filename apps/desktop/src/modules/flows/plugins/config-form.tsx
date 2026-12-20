@@ -6,6 +6,8 @@ import { Label } from '@flux/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@flux/ui/select';
 import { Switch } from '@flux/ui/switch';
 import { Textarea } from '@flux/ui/textarea';
+import { AccountField } from '@/modules/connections/account-field';
+import { CONNECTORS } from '@/modules/connections/connectors';
 import { CasesField } from '../ui/components/cases-field';
 import { KeyValueBuilder } from '../ui/components/key-value-builder';
 import { ShapeField } from '../ui/components/shape-field';
@@ -16,7 +18,7 @@ import { FolderField } from './folder-field';
 import { CronField, TimezoneField } from './schedule-fields';
 import { SecretField } from './secret-field';
 import { WorkflowField, WorkflowInputsField } from './subflow-fields';
-import { WhatsAppAccountField, WhatsAppContactField, WhatsAppGroupField } from './whatsapp-fields';
+import { WhatsAppContactField, WhatsAppGroupField } from './whatsapp-fields';
 
 type Config = Record<string, unknown>;
 
@@ -35,7 +37,6 @@ const CUSTOM_FIELDS: Record<string, React.ComponentType<CustomFieldProps>> = {
     folder: FolderField,
     timezone: TimezoneField,
     workflow: WorkflowField,
-    'whatsapp-account': WhatsAppAccountField,
     'whatsapp-group': WhatsAppGroupField,
     'whatsapp-contact': WhatsAppContactField,
 };
@@ -224,6 +225,8 @@ function FieldControl({ id, field, value, config, onChange }: FieldProps & { id:
         case 'secret':
             return <SecretField id={id} value={text} onChange={set} />;
         case 'custom': {
+            const connector = CONNECTORS.find((c) => field.component === `${c.id}-account`);
+            if (connector) return <AccountField connector={connector} id={id} value={text} onChange={set} />;
             const Custom = CUSTOM_FIELDS[field.component];
             if (Custom) return <Custom id={id} value={text} config={config} onChange={onChange} />;
             break;

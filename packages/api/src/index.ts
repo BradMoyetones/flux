@@ -13,6 +13,7 @@ import { path } from './modules/path';
 import { notifications } from './modules/notifications';
 import { ai } from './modules/ai';
 import { approvals } from './modules/approvals';
+import { google } from './modules/google';
 
 export const api = {
   workflows,
@@ -31,6 +32,7 @@ export const api = {
   notifications,
   ai,
   approvals,
+  google,
 };
 
 export { APPROVALS_EVENT } from './modules/approvals';

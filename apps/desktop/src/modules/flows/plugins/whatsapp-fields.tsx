@@ -1,14 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Settings } from 'lucide-react';
-import { cn } from 'cn';
 import { api, type WhatsAppChat } from '@flux/api';
-import { Button } from '@flux/ui/button';
 import { Input } from '@flux/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@flux/ui/select';
-import { AccountsDialog } from '@/modules/connections/accounts-dialog';
-import { TONE_DOT } from '@/modules/connections/connector';
-import { whatsapp } from '@/modules/whatsapp/connector';
-import { ACCOUNT_STATES, useWhatsAppAccounts } from '@/modules/whatsapp/use-whatsapp-accounts';
+import { useWhatsAppAccounts } from '@/modules/whatsapp/use-whatsapp-accounts';
 import { errorMessage } from '@/shared/utils/error-message';
 import type { CustomFieldProps } from './config-form';
 
@@ -33,58 +27,6 @@ function useChats(config: Record<string, unknown>, kind: 'contacts' | 'groups') 
     }, [accountId, connected, kind]);
 
     return { chats, connected, error: error && <p className="text-[11px] text-destructive">{error}</p> };
-}
-
-export function WhatsAppAccountField({ id, value, onChange }: CustomFieldProps) {
-    const accounts = useWhatsAppAccounts();
-    const account = accounts.find((a) => a.id === value);
-    const [managing, setManaging] = useState(false);
-
-    return (
-        <>
-            <div className="flex gap-1.5">
-                <Select value={value} onValueChange={(sessionId) => onChange({ sessionId })}>
-                    <SelectTrigger id={id} className="flex-1 text-xs">
-                        <SelectValue placeholder="Seleccionar cuenta" />
-                    </SelectTrigger>
-                    <SelectContent>
-                        {!account && (
-                            <SelectItem value={value} className="text-xs">
-                                {value}
-                            </SelectItem>
-                        )}
-                        {accounts.map((a) => (
-                            <SelectItem key={a.id} value={a.id} className="text-xs">
-                                {a.id}
-                            </SelectItem>
-                        ))}
-                    </SelectContent>
-                </Select>
-                <Button
-                    variant="outline"
-                    size="icon"
-                    aria-label="Gestionar cuentas"
-                    title="Gestionar cuentas"
-                    onClick={() => setManaging(true)}
-                >
-                    <Settings />
-                </Button>
-                <AccountsDialog connector={whatsapp} open={managing} onOpenChange={setManaging} />
-            </div>
-            <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground" role="status">
-                <span
-                    className={cn(
-                        'size-1.5 shrink-0 rounded-full',
-                        TONE_DOT[account ? ACCOUNT_STATES[account.state].tone : 'danger']
-                    )}
-                    aria-hidden
-                />
-                {account
-                    ? [ACCOUNT_STATES[account.state].label, account.phone, account.reason].filter(Boolean).join(' · ')
-                    : 'Esta cuenta no existe: elige otra o vincúlala'}
-            </div>
-        </>
-    );
 }
 
 export function WhatsAppGroupField({ id, value, config, onChange }: CustomFieldProps) {

@@ -3,6 +3,7 @@ pub mod approvals;
 pub mod window;
 pub mod workflows;
 pub mod execution;
+pub mod google;
 pub mod whatsapp;
 pub mod profile;
 pub mod config;
@@ -57,6 +58,10 @@ pub fn get_handlers() -> impl Fn(tauri::ipc::Invoke) -> bool {
         whatsapp::cmd_wa_remove,
         whatsapp::cmd_wa_contacts,
         whatsapp::cmd_wa_groups,
+        google::cmd_google_setup,
+        google::cmd_google_connect,
+        google::cmd_google_cancel,
+        google::cmd_google_disconnect,
         scheduler::cmd_schedule_workflow,
         scheduler::cmd_unschedule_workflow,
         scheduler::cmd_next_run,

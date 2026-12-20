@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 
@@ -11,6 +11,7 @@ use crate::services::ai::claude_code::ClaudeCode;
 use crate::services::ai::Effort;
 use crate::services::ai::Ai;
 use crate::services::approvals::Approvals;
+use crate::services::google::{Google, Service};
 use crate::services::whatsapp_manager::WhatsAppManager;
 use crate::storage::config::ConfigService;
 use crate::storage::db::Db;
@@ -75,6 +76,24 @@ impl Default for AiConfig {
     }
 }
 
+/// Las cuentas de Google. Sus permisos y el secreto de la app van en el llavero (ver `services::google`).
+#[derive(Debug, Default, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GoogleConfig {
+    /// La app que la persona creó en Google Cloud.
+    pub client_id: String,
+    pub accounts: Vec<GoogleAccount>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct GoogleAccount {
+    pub email: String,
+    pub services: BTreeSet<Service>,
+    /// Google ya no acepta su permiso: hay que conectarla otra vez.
+    pub expired: bool,
+}
+
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct GlobalVariable {
@@ -105,6 +124,7 @@ pub struct AppConfig {
     /// La versión con la que se abrió Flux por última vez: si cambia, se enseñan sus notas.
     pub last_version: String,
     pub ai: AiConfig,
+    pub google: GoogleConfig,
 }
 
 impl Default for AppConfig {
@@ -122,6 +142,7 @@ impl Default for AppConfig {
             workspaces: Vec::new(),
             last_version: String::new(),
             ai: AiConfig::default(),
+            google: GoogleConfig::default(),
         }
     }
 }
@@ -158,6 +179,7 @@ pub struct AppState {
     pub secrets: Secrets,
     pub ai: Ai,
     pub claude_code: ClaudeCode,
+    pub google: Arc<Google>,
     /// Lo que un agente espera que la persona apruebe.
     pub approvals: Approvals,
     /// SQLite: índice de workflows e historial de ejecuciones.
