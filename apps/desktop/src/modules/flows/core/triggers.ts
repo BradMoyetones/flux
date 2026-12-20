@@ -6,10 +6,11 @@ import type { FlowStoreApi } from './use-flow-store';
 /** Como sus nombres en `models/workflow.rs`. */
 export const SCHEDULE = 'schedule';
 export const FOLDER = 'folder';
+export const MESSAGE = 'whatsapp_message';
 export const MANUAL = 'manual';
 
 /** Los disparadores que no esperan a nadie. Al guardar un flujo que los tiene, se activa. */
-export const AUTOMATIC = [SCHEDULE, FOLDER];
+export const AUTOMATIC = [SCHEDULE, FOLDER, MESSAGE];
 export const isAutomatic = ({ type }: { type?: string }) => AUTOMATIC.includes(type!);
 export const runsAlone = (nodes: { type?: string }[]) => nodes.some(isAutomatic);
 

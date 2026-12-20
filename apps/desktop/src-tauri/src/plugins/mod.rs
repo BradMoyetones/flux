@@ -24,6 +24,7 @@ pub fn build_registry(app: &AppHandle, wa: &Arc<WhatsAppManager>) -> PluginRegis
     registry.register(trigger::TriggerPlugin(trigger::manual));
     registry.register(trigger::TriggerPlugin(trigger::schedule));
     registry.register(folder::FolderPlugin);
+    registry.register(whatsapp::message::MessagePlugin { app: app.clone(), wa: Arc::clone(wa) });
     registry.register(http::plugin::HttpPlugin);
     registry.register(extract::ExtractPlugin);
     registry.register(assign::AssignPlugin);
@@ -66,6 +67,7 @@ mod tests {
             trigger::manual(),
             trigger::schedule(),
             folder::spec(),
+            whatsapp::message::spec(),
             http::plugin::spec(),
             extract::spec(),
             assign::spec(),

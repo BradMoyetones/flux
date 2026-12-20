@@ -15,9 +15,10 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter};
 use tauri_plugin_shell::process::{CommandChild, CommandEvent};
 use tauri_plugin_shell::ShellExt;
-use tokio::sync::{oneshot, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::errors::AppError;
+use crate::services::messages::Incoming;
 
 pub const ACCOUNTS_EVENT: &str = "whatsapp://accounts";
 
@@ -91,7 +92,7 @@ impl Account {
 
 type Accounts = BTreeMap<String, Account>;
 
-/// Lo que escribe el sidecar: un cambio de estado o la respuesta a una petición.
+/// Lo que escribe el sidecar: un cambio de estado, un mensaje recibido o la respuesta a una petición.
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum Message {
@@ -102,6 +103,10 @@ enum Message {
         qr: Option<String>,
         phone: Option<String>,
         name: Option<String>,
+    },
+    Received {
+        account: String,
+        message: Incoming,
     },
     Response {
         id: u64,
@@ -117,6 +122,8 @@ pub struct WhatsAppManager {
     process: Mutex<Option<CommandChild>>,
     pending: Mutex<HashMap<u64, oneshot::Sender<Result<Value, String>>>>,
     next_id: AtomicU64,
+    /// Quién espera los mensajes de cada cuenta.
+    listeners: Mutex<Vec<(String, mpsc::UnboundedSender<Incoming>)>>,
 }
 
 impl WhatsAppManager {
@@ -137,6 +144,7 @@ impl WhatsAppManager {
             process: Mutex::new(None),
             pending: Mutex::new(HashMap::new()),
             next_id: AtomicU64::new(1),
+            listeners: Mutex::default(),
         }
     }
 
@@ -174,12 +182,20 @@ impl WhatsAppManager {
         Ok(result["unlinked"].as_bool().unwrap_or(false))
     }
 
+    /// Los mensajes que reciba una cuenta a partir de ahora, hasta que se suelta lo que devuelve.
+    pub fn listen(&self, account: &str) -> Result<mpsc::UnboundedReceiver<Incoming>, AppError> {
+        if !self.accounts.borrow().contains_key(account) {
+            return Err(unknown(account));
+        }
+        let (tx, rx) = mpsc::unbounded_channel();
+        self.listeners.lock().unwrap_or_else(|e| e.into_inner()).push((account.to_string(), tx));
+        Ok(rx)
+    }
+
     /// Deja la cuenta lista para usarse desde un flujo: la arranca si hace falta y espera a que conecte.
     pub async fn ensure_connected(self: &Arc<Self>, app: &AppHandle, account: &str) -> Result<(), AppError> {
         let Some(current) = self.accounts.borrow().get(account).cloned() else {
-            return Err(AppError::WhatsApp(format!(
-                "la cuenta '{account}' no existe. Vincúlala en Ajustes → WhatsApp."
-            )));
+            return Err(unknown(account));
         };
         // Insistir durante un bloqueo temporal puede alargarlo.
         if current.state == AccountState::Blocked {
@@ -325,6 +341,11 @@ impl WhatsAppManager {
                 }
                 None
             }
+            Ok(Message::Received { account, message }) => {
+                let mut listeners = self.listeners.lock().unwrap_or_else(|e| e.into_inner());
+                listeners.retain(|(id, tx)| if *id == account { tx.send(message.clone()).is_ok() } else { !tx.is_closed() });
+                None
+            }
             Ok(Message::State { account: id, state, reason, qr, phone, name }) => {
                 let mut broken = None;
                 self.accounts.send_modify(|accounts| {
@@ -365,6 +386,10 @@ impl WhatsAppManager {
 }
 
 const PROCESS_CLOSED: &str = "El proceso de WhatsApp se cerró inesperadamente.";
+
+fn unknown(account: &str) -> AppError {
+    AppError::WhatsApp(format!("la cuenta '{account}' no existe. Vincúlala en Ajustes → WhatsApp."))
+}
 
 fn not_ready(account: &Account) -> AppError {
     let detail = match account.state {
@@ -425,6 +450,25 @@ mod tests {
         let gone = br#"{"event":"state","account":"a","state":"logged_out","reason":"desvinculada"}"#;
         assert_eq!(m.on_line(gone).unwrap().reason.as_deref(), Some("desvinculada"));
         assert!(m.on_line(gone).is_none(), "no se avisa dos veces");
+    }
+
+    #[test]
+    fn a_message_reaches_whoever_listens_to_its_account() {
+        let m = manager();
+        assert!(m.listen("a").is_err(), "la cuenta no existe");
+        for id in ["a", "b"] {
+            m.on_line(format!(r#"{{"event":"state","account":"{id}","state":"connected"}}"#).as_bytes());
+        }
+        let (mut a, mut b) = (m.listen("a").unwrap(), m.listen("b").unwrap());
+        // Tal y como lo escribe `incoming.go`.
+        let line = br#"{"event":"message","account":"a","message":{"messageId":"1","chat":"57@s.whatsapp.net","isGroup":false,"phone":"+57","name":"Ana","type":"text","text":"hola","fileName":"","sentAt":"2030-01-01T09:00:00-05:00"}}"#;
+        assert!(m.on_line(line).is_none());
+        assert_eq!(a.try_recv().unwrap().text, "hola");
+        assert!(b.try_recv().is_err());
+
+        drop((a, b));
+        m.on_line(line);
+        assert!(m.listeners.lock().unwrap().is_empty());
     }
 
     #[tokio::test]

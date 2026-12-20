@@ -47,6 +47,8 @@ pub enum Trigger {
     Schedule,
     /// Lo que pasó en la carpeta que vigila el nodo: es lo que recibe el flujo.
     File(Value),
+    /// El mensaje de WhatsApp que recibió: igual.
+    Message(Value),
     /// La lanzó el nodo «Ejecutar otro flujo» de otro.
     Workflow,
 }
@@ -58,15 +60,17 @@ impl Trigger {
             Self::Manual => "manual",
             Self::Schedule => "cron",
             Self::File(_) => "folder",
+            Self::Message(_) => "whatsapp",
             Self::Workflow => "workflow",
         }
     }
 
-    fn label(&self) -> &'static str {
+    pub fn label(&self) -> &'static str {
         match self {
             Self::Manual => "manual",
             Self::Schedule => "programada",
             Self::File(_) => "por un archivo",
+            Self::Message(_) => "por un mensaje",
             Self::Workflow => "desde otro flujo",
         }
     }
@@ -268,9 +272,9 @@ fn launch(
     let (app, turns) = (app.clone(), Arc::clone(&state.turns));
     let (workflow_id, run_id) = (workflow.id.clone(), uuid::Uuid::new_v4().to_string());
     let ctx = new_context(&state, &workflow, caller);
-    if let (Some(node), Trigger::File(file)) = (from, &trigger) {
-        // Como resultado y no en la configuración: un `{{ }}` en el nombre del archivo no se interpreta.
-        ctx.set_result(node, file.clone());
+    if let (Some(node), Trigger::File(what) | Trigger::Message(what)) = (from, &trigger) {
+        // Como resultado y no en la configuración: un `{{ }}` escrito por otra persona no se interpreta.
+        ctx.set_result(node, what.clone());
     }
     let run = Reported { run_id: run_id.clone(), from: from.map(String::from), trigger };
     let (tell, outcome) = oneshot::channel();

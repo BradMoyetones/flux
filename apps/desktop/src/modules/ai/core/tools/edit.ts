@@ -78,7 +78,7 @@ export const updateNode = defineTool({
         inputs: z
             .record(z.string(), z.unknown())
             .optional()
-            .describe('Only for a schedule or folder node: the values it gives to the inputs of the flow. null goes back to the default.'),
+            .describe('Only for a trigger node that fires by itself (not "manual"): the values it gives to the inputs of the flow. null goes back to the default.'),
     }),
     approval: edit,
     title: ({ node }) => `Cambiar ${node}`,
@@ -213,7 +213,7 @@ async function nextRun(type: string, config: Record<string, unknown>): Promise<{
 /** Los datos de entrada que da un disparador que empieza solo, con los cambios de `patch`. */
 function withInputs(ctx: ToolContext, node: AppNode, patch: Record<string, unknown> | undefined) {
     if (!patch) return undefined;
-    if (!isAutomatic(node)) throw new ToolError('Only a schedule or folder node gives values to the inputs of the flow');
+    if (!isAutomatic(node)) throw new ToolError('Only a trigger node that fires by itself gives values to the inputs of the flow');
     const keys = ctx.flow.getState().inputs.map((i) => i.key);
     const unknown = Object.keys(patch).find((key) => !keys.includes(key));
     if (unknown) throw new ToolError(`The flow has no input "${unknown}". Its inputs are: ${keys.join(', ') || 'none'}`);

@@ -9,7 +9,7 @@ import { Textarea } from '@flux/ui/textarea';
 import { useTabId } from '@/shared/state/tab-context';
 import { isAutomatic, runsAlone, triggersOf } from '../../core/triggers';
 import { useFlowDirty, useFlowStore } from '../../core/use-flow-store';
-import { nodeIcon, useNodeSpecs } from '../../plugins/specs';
+import { activeFields, nodeIcon, useNodeSpecs } from '../../plugins/specs';
 import { useEditor } from '../use-editor';
 import { FlowInputs } from './flow-inputs';
 import { PanelHeader, PanelScroll } from './panel';
@@ -61,6 +61,9 @@ function Triggers() {
             {triggers.map(({ id, type, data }) => {
                 const spec = specs.find((s) => s.type === type);
                 const Icon = nodeIcon(spec?.icon);
+                const shown = activeFields(spec?.fields ?? [], data.config).find(
+                    (f) => f.kind !== 'select' && spec!.summary.includes(f.key)
+                );
                 return (
                     <Button
                         key={id}
@@ -72,7 +75,7 @@ function Triggers() {
                         <Icon style={{ color: spec?.color }} />
                         <span className="flex-1 truncate text-left">{data.label}</span>
                         <span className="max-w-1/2 truncate font-mono text-xs text-muted-foreground">
-                            {data.config[spec?.summary[0] ?? '']}
+                            {shown && data.config[shown.key]}
                         </span>
                         <ChevronRight className="text-muted-foreground" />
                     </Button>
@@ -92,7 +95,7 @@ function Triggers() {
 }
 
 const OVERLAPS: Record<Overlap, { label: string; help: string }> = {
-    skip: { label: 'No ejecutar', help: 'La nueva no empieza. Si es por un archivo, espera.' },
+    skip: { label: 'No ejecutar', help: 'La nueva no empieza. Si es por un archivo o un mensaje, espera.' },
     queue: { label: 'Hacer cola', help: 'La nueva empieza cuando acabe la que está en marcha.' },
     parallel: { label: 'A la vez', help: 'La nueva empieza ya. En el lienzo se ve la última.' },
 };
