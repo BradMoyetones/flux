@@ -1,10 +1,11 @@
 import { api, type AiConfig } from '@flux/api';
 import { providerInfo } from '../providers';
 import { anthropicModel, anthropicSession } from './anthropic';
-import { openAiModels, openAiSession, type Endpoint } from './openai';
+import { openAiCheck, openAiModels, openAiSession, type Endpoint } from './openai';
 import type { ModelOption, ModelSession, SessionOptions } from './types';
 
 export type * from './types';
+export { ModelError } from './errors';
 
 const BASES = {
     openrouter: 'https://openrouter.ai/api/v1',
@@ -34,6 +35,6 @@ export async function checkConnection(config: AiConfig, model: string): Promise<
     if (config.provider === 'claudeCode') {
         if (!(await api.ai.claudeCode.status()).loggedIn) throw new Error('Claude Code no tiene la sesión iniciada.');
     } else if (config.provider === 'anthropic') await anthropicModel(model);
-    else await openAiModels(endpoint(config));
+    else await openAiCheck(endpoint(config), model);
     return Math.round(performance.now() - started);
 }

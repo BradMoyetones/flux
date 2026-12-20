@@ -2,7 +2,6 @@
 //! decide cuáles usa, en qué orden y con qué datos.
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use async_trait::async_trait;
 use serde_json::{json, Value};
@@ -21,9 +20,6 @@ use crate::state::AppState;
 pub struct AgentPlugin {
     pub app: AppHandle,
 }
-
-/// Veces que se repite una petición al modelo que falló por la conexión o porque está saturado.
-const RETRIES: u32 = 2;
 
 pub fn spec() -> NodeSpec {
     let mut fields = vec![
@@ -187,20 +183,9 @@ struct Thread<'a> {
 }
 
 impl Thread<'_> {
-    /// Un fallo pasajero no puede tirar lo que el agente ya hizo.
     async fn next(&mut self) -> Result<Reply, Failure> {
         let state = Arc::clone(self.app.state::<Arc<AppState>>().inner());
-        let mut left = RETRIES;
-        loop {
-            match state.ai.next(&mut self.chat, &self.local_url).await {
-                Err(e) if !e.permanent && left > 0 => {
-                    tracing::warn!("Agente: se repite la petición al modelo (quedan {left}): {}", e.message);
-                    left -= 1;
-                    tokio::time::sleep(Duration::from_secs(3)).await;
-                }
-                reply => return reply.map_err(super::failure),
-            }
-        }
+        state.ai.next(&mut self.chat, &self.local_url).await.map_err(super::failure)
     }
 }
 

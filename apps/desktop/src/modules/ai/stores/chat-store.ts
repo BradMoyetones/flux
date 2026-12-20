@@ -23,6 +23,8 @@ export interface ChatState {
     /** Permisos dados con «Siempre en este flujo». */
     allowed: Approval[];
     running: boolean;
+    /** El modelo falló y se le vuelve a pedir en `at`. */
+    waiting?: { reason: string; attempt: number; of: number; at: number };
 }
 
 /** Lo que no se pinta: la conversación del modelo y cómo pararla. */
@@ -37,6 +39,8 @@ export interface ChatRuntime {
     memory?: Memory;
     /** El flujo del que ya se trajo la última conversación. */
     restoredFor?: string;
+    /** Los modelos que no pudieron contestar desde la última respuesta buena. */
+    failed?: string[];
     /** El título que se está pidiendo al modelo. */
     titling?: AbortController;
 }
@@ -59,6 +63,7 @@ export const EMPTY_CHAT: Omit<ChatState, 'draft' | 'focus'> = {
     mentions: [],
     allowed: [],
     running: false,
+    waiting: undefined,
 };
 
 const chats = new Map<string, Chat>();

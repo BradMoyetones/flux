@@ -5,8 +5,8 @@ import { createSession, type SessionOptions } from './model';
 
 /** Una conversación con el asistente, sea por la API de un proveedor o por Claude Code. */
 export interface Conversation {
-    /** Manda lo que escribió la persona y sigue hasta que el modelo termina de responder. */
-    turn(text: string, options: TurnOptions): Promise<void>;
+    /** Manda lo que escribió la persona y sigue hasta que el modelo termina. Sin texto, retoma la vuelta que falló. */
+    turn(text: string | undefined, options: TurnOptions): Promise<void>;
     /** Lo que recuerda el modelo, para guardarlo y seguir con `SessionOptions.history`. */
     history(): unknown;
 }

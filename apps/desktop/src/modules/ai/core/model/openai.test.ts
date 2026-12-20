@@ -15,27 +15,47 @@ vi.mock('@flux/api', () => ({
     },
 }));
 
-const delta = (tool: object) => ({ choices: [{ delta: { tool_calls: [{ index: 0, ...tool }] } }] });
+const delta = (...tools: object[]) => ({ choices: [{ delta: { tool_calls: tools } }] });
 const handlers = { text() {}, thinking() {}, toolStart() {}, restart() {} };
+
+const session = () =>
+    openAiSession(
+        { provider: 'gemini', base: 'https://gemini.test' },
+        { model: 'gemini-3', system: 'hola', tools: [] }
+    );
+const { signal } = new AbortController();
+
+it('junta las llamadas aunque Gemini no las numere', async () => {
+    chunks = [
+        delta({ id: 'a', function: { name: 'getFlow', arguments: '{}' } }),
+        delta(
+            { id: 'b', function: { name: 'addNode', arguments: '{"x"' } },
+            { id: 'c', function: { name: 'runNode', arguments: '{}' } }
+        ),
+    ];
+    const { toolCalls, stop } = await session().next(handlers, signal);
+    expect(toolCalls.map((c) => [c.id, c.name])).toEqual([
+        ['a', 'getFlow'],
+        ['b', 'addNode'],
+        ['c', 'runNode'],
+    ]);
+    expect(stop).toBe('tools');
+});
 
 it('devuelve a Gemini la firma de la llamada, aunque los argumentos lleguen en trozos', async () => {
     const extra_content = { google: { thought_signature: 'firma' } };
     chunks = [
-        delta({ id: 'a', function: { name: 'getFlow', arguments: '{"x"' }, extra_content }),
-        delta({ function: { arguments: ':1}' } }),
+        delta({ index: 0, id: 'a', function: { name: 'getFlow', arguments: '{"x"' }, extra_content }),
+        delta({ index: 0, function: { arguments: ':1}' } }),
     ];
-    const session = openAiSession(
-        { provider: 'gemini', base: 'https://gemini.test' },
-        { model: 'gemini-3', system: 'hola', tools: [] }
-    );
-    const signal = new AbortController().signal;
-
-    session.push({ text: 'mira el flujo' });
-    const reply = await session.next(handlers, signal);
+    sent.length = 0;
+    const chat = session();
+    chat.push({ text: 'mira el flujo' });
+    const reply = await chat.next(handlers, signal);
     expect(reply.toolCalls).toEqual([{ id: 'a', name: 'getFlow', input: { x: 1 } }]);
 
-    session.push({ results: [{ id: 'a', content: 'listo', isError: false }] });
-    await session.next(handlers, signal);
+    chat.push({ results: [{ id: 'a', content: 'listo', isError: false }] });
+    await chat.next(handlers, signal);
     expect(sent[1].messages[2]).toEqual({
         role: 'assistant',
         content: null,

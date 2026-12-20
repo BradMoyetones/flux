@@ -25,6 +25,7 @@ import { useTabId } from '@/shared/state/tab-context';
 import { shortcut } from '@/shared/utils/platform';
 import type { ChatItem, ToolItem, ToolState } from '../../core/transcript';
 import { answer, toggleCheckpoint } from '../../stores/chat-actions';
+import { Failure, Resume } from './chat-failure';
 
 /** Un elemento de la conversación. Con `memo`, mientras llega texto solo se repinta el que cambia. */
 export const ChatEntry = memo(function ChatEntry({ item }: { item: ChatItem }) {
@@ -39,21 +40,26 @@ export const ChatEntry = memo(function ChatEntry({ item }: { item: ChatItem }) {
             return <ToolCard item={item} />;
         case 'checkpoint':
             return <Checkpoint item={item} />;
+        case 'failure':
+            return <Failure item={item} />;
         case 'notice':
             return (
-                <p
-                    className={cn(
-                        'flex items-start gap-1.5 text-xs',
-                        item.tone === 'error' ? 'text-destructive' : 'text-muted-foreground'
-                    )}
-                >
-                    {item.tone === 'error' ? (
-                        <AlertCircle className="mt-px size-3.5 shrink-0" />
-                    ) : (
-                        <Info className="mt-px size-3.5 shrink-0" />
-                    )}
-                    <span className="text-pretty">{item.text}</span>
-                </p>
+                <>
+                    <p
+                        className={cn(
+                            'flex items-start gap-1.5 text-xs',
+                            item.tone === 'error' ? 'text-destructive' : 'text-muted-foreground'
+                        )}
+                    >
+                        {item.tone === 'error' ? (
+                            <AlertCircle className="mt-px size-3.5 shrink-0" />
+                        ) : (
+                            <Info className="mt-px size-3.5 shrink-0" />
+                        )}
+                        <span className="text-pretty">{item.text}</span>
+                    </p>
+                    {item.resume && <Resume id={item.id} />}
+                </>
             );
     }
 });

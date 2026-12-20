@@ -129,7 +129,7 @@ export function claudeCodeConversation({ model, system, tools, effort, history }
     let sessionId = (history as { sessionId?: string } | undefined)?.sessionId;
     return {
         history: () => (sessionId ? { sessionId } : undefined),
-        async turn(text: string, options: TurnOptions): Promise<void> {
+        async turn(text = 'Continue where you left off.', options: TurnOptions): Promise<void> {
             let state = await runOnce({ text, model, system, tools, effort, resume: sessionId }, options);
             // Claude Code ya no la tiene (se borró o caducó): se empieza otra con este mensaje.
             if (state.missingSession && sessionId) {
