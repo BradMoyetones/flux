@@ -19,7 +19,7 @@ export function CanvasTools() {
             <Zoom />
             {some && (
                 <>
-                    <Separator orientation="vertical" className="mx-0.5 !h-4 self-center" />
+                    <Separator orientation="vertical" className="mx-0.5 my-1" />
                     <Tidy />
                     <NodeSearch />
                 </>
