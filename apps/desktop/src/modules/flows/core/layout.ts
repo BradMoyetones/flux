@@ -1,4 +1,5 @@
 import type { NodeSpec } from '@flux/api';
+import type { Side } from './sides';
 import type { FlowStoreApi } from './use-flow-store';
 
 interface XY {
@@ -45,11 +46,7 @@ export function placeNodes(
         const position = incoming.length
             ? besideParent(incoming, edges, placed, (source) => portsOf(byId.get(source)!))
             : belowAll([...placed.values()]);
-        while (
-            [...placed.values()].some((p) => Math.abs(p.x - position.x) < WIDTH && Math.abs(p.y - position.y) < HEIGHT)
-        ) {
-            position.y += ROW;
-        }
+        while ([...placed.values()].some((p) => overlaps(p, position))) position.y += ROW;
         const rounded = { x: Math.round(position.x), y: Math.round(position.y) };
         placed.set(id, rounded);
         result.set(id, rounded);
@@ -65,6 +62,44 @@ export function arrangeNodes(flow: FlowStoreApi, ids: string[], specs: NodeSpec[
     const positions = placeNodes(nodes, edges, new Set(ids), ports);
     flow.setState({ nodes: nodes.map((n) => (positions.has(n.id) ? { ...n, position: positions.get(n.id)! } : n)) });
 }
+
+/** Hacia dónde avanza una línea que entra por ese lado. */
+const AHEAD: Record<Side, XY> = {
+    left: { x: 1, y: 0 },
+    top: { x: 0, y: 1 },
+    right: { x: -1, y: 0 },
+    bottom: { x: 0, y: -1 },
+};
+
+/**
+ * Sitio para un nodo en medio de una conexión: a mitad de camino si cabe; si no, donde estaba el
+ * destino, y él y todo lo que hay más allá avanzan un puesto. Así nadie tapa a nadie.
+ */
+export function makeRoom<N extends LayoutNode>(
+    nodes: N[],
+    source: N,
+    target: N,
+    toSide: Side
+): { position: XY; nodes: N[] } {
+    const middle = {
+        x: Math.round((source.position.x + target.position.x) / 2),
+        y: Math.round((source.position.y + target.position.y) / 2),
+    };
+    if (!nodes.some((n) => overlaps(n.position, middle))) return { position: middle, nodes };
+
+    const ahead = AHEAD[toSide];
+    const along = (p: XY) => p.x * ahead.x + p.y * ahead.y;
+    return {
+        position: target.position,
+        nodes: nodes.map((n) =>
+            n.id === source.id || along(n.position) < along(target.position)
+                ? n
+                : { ...n, position: { x: n.position.x + ahead.x * COLUMN, y: n.position.y + ahead.y * ROW } }
+        ),
+    };
+}
+
+const overlaps = (a: XY, b: XY) => Math.abs(a.x - b.x) < WIDTH && Math.abs(a.y - b.y) < HEIGHT;
 
 /** Primero los que no dependen de otro que también se mueve. */
 function topological(nodes: LayoutNode[], edges: LayoutEdge[], moving: ReadonlySet<string>): string[] {

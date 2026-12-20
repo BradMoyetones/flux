@@ -1,6 +1,7 @@
 import { api, type AiConfig, type NodeSpec } from '@flux/api';
 import { arrangeNodes } from '@/modules/flows/core/layout';
-import { snapshotOf, type AppNode, type FlowStoreApi } from '@/modules/flows/core/use-flow-store';
+import { snapshotOf, type AppNode } from '@/modules/flows/core/flow-document';
+import type { FlowStoreApi } from '@/modules/flows/core/use-flow-store';
 import { useUserStore } from '@/shared/stores/user-store';
 import { errorMessage } from '@/shared/utils/error-message';
 import type { AgentEvent, PermissionRequest } from '../core/agent';

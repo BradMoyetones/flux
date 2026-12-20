@@ -1,22 +1,19 @@
 import { memo } from 'react';
-import { Position, type NodeProps } from '@xyflow/react';
+import type { NodeProps } from '@xyflow/react';
 import { Copy, Pencil, Play, Sparkles, Trash2 } from 'lucide-react';
 import { cn } from 'cn';
 import { Badge } from '@flux/ui/badge';
-import { BaseHandle } from '@flux/ui/react-flow/base-handle';
 import { BaseNode } from '@flux/ui/react-flow/base-node';
-import { LabeledHandle } from '@flux/ui/react-flow/labeled-handle';
 import { ActionsContextMenu, type Action } from '@/components/actions';
 import { StatusIcon } from '@/components/status';
 import { useChat } from '@/modules/ai/stores/chat-store';
 import { shortcut } from '@/shared/utils/platform';
 import { duration } from '@/shared/utils/time';
-import { useFlowStoreApi, type AppNode } from '../core/use-flow-store';
+import type { AppNode } from '../core/flow-document';
+import { useFlowStoreApi } from '../core/use-flow-store';
 import { useEditor } from '../ui/use-editor';
+import { NodeHandles, NodeOutputs } from './node-handles';
 import { activeFields, fieldChoices, fieldValue, nodeIcon, useNodeSpec } from './specs';
-
-/** A la altura de la cabecera, para que las conexiones salgan rectas aunque un nodo crezca. */
-const HANDLE = { top: 28 };
 
 /** La tarjeta de cualquier nodo en el lienzo. Muestra los campos de `summary`. */
 export const FlowNode = memo(({ id, type, data, selected }: NodeProps<AppNode>) => {
@@ -26,6 +23,7 @@ export const FlowNode = memo(({ id, type, data, selected }: NodeProps<AppNode>) 
     // Lo que tocó la IA brilla mientras sigue trabajando.
     const glowing = useChat((s) => s.running) && !!data.ai;
     const Icon = nodeIcon(spec?.icon);
+    const outputs = spec?.outputs ?? [];
 
     let choice: string | undefined;
     const texts: string[] = [];
@@ -48,7 +46,7 @@ export const FlowNode = memo(({ id, type, data, selected }: NodeProps<AppNode>) 
     return (
         <ActionsContextMenu actions={actions}>
             {/* Solo opacidad: React Flow mide los handles al montar y un transform los dejaría corridos. */}
-            <div className={cn('relative', data.ai === 'new' && 'ai-fade')}>
+            <div className={cn('group/node relative', data.ai === 'new' && 'ai-fade')}>
                 {data.ai && (
                     <span className="absolute -top-2.5 right-2 z-10 flex h-4.5 items-center gap-0.5 rounded-full bg-primary px-1.5 text-[10px] font-medium text-primary-foreground shadow-sm">
                         <Sparkles className="size-2.5" />
@@ -99,22 +97,8 @@ export const FlowNode = memo(({ id, type, data, selected }: NodeProps<AppNode>) 
                             {data.error}
                         </p>
                     )}
-                    <BaseHandle type="target" position={Position.Left} style={HANDLE} />
-                    {spec?.outputs.length ? (
-                        <div className="border-t py-1 text-xs">
-                            {spec.outputs.map((output) => (
-                                <LabeledHandle
-                                    key={output.id}
-                                    id={output.id}
-                                    type="source"
-                                    position={Position.Right}
-                                    title={output.label}
-                                />
-                            ))}
-                        </div>
-                    ) : (
-                        <BaseHandle type="source" position={Position.Right} style={HANDLE} />
-                    )}
+                    <NodeOutputs outputs={outputs} />
+                    <NodeHandles id={id} outputs={outputs} />
                 </BaseNode>
             </div>
         </ActionsContextMenu>

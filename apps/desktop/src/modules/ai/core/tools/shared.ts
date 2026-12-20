@@ -1,6 +1,6 @@
 import type { Edge } from '@xyflow/react';
 import type { NodeSpec } from '@flux/api';
-import type { AppNode } from '@/modules/flows/core/use-flow-store';
+import type { AppNode } from '@/modules/flows/core/flow-document';
 import { ToolError, type ToolContext } from './types';
 
 /** Un nodo por su nombre (el de las expresiones) o, si no, por su id. */

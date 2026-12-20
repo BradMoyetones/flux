@@ -10,6 +10,8 @@ import { useTabId } from '@/shared/state/tab-context';
 import { tabScopedAtom } from '@/shared/state/tab-scoped';
 import { tabActions } from '@/shared/state/tabs';
 import { errorMessage } from '@/shared/utils/error-message';
+import { sidesOf, splitEdge } from '../core/connections';
+import { makeRoom } from '../core/layout';
 import { useFlowStoreApi } from '../core/use-flow-store';
 import { defaultConfig } from '../plugins/specs';
 
@@ -109,6 +111,25 @@ export function useEditor() {
                         .getState()
                         .addNode({ type: spec.type, label: spec.label, config: defaultConfig(spec), position })
                 ),
+            /** Pone un nodo en medio de esa conexión. Si no cabe, aparta lo que sigue. */
+            insert: (edgeId: string, spec: NodeSpec) => {
+                const { nodes, edges, setNodes, setEdges, addNode, beginStep } = flow.getState();
+                const edge = edges.find((e) => e.id === edgeId);
+                const [from, to] = [edge?.source, edge?.target].map((id) => nodes.find((n) => n.id === id));
+                if (!edge || !from || !to) return;
+                const endStep = beginStep();
+                const room = makeRoom(nodes, from, to, sidesOf(edge, from, to).to);
+                setNodes(room.nodes);
+                const id = addNode({
+                    type: spec.type,
+                    label: spec.label,
+                    config: defaultConfig(spec),
+                    position: room.position,
+                });
+                setEdges(splitEdge(edges, edgeId, id, spec.outputs[0]?.id ?? null));
+                endStep();
+                openNode(id);
+            },
             /** Sin `id`, el nodo seleccionado. */
             duplicate: (id = flow.getState().nodes.find((node) => node.selected)?.id) => {
                 const copy = id && flow.getState().duplicateNode(id);

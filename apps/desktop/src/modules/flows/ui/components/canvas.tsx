@@ -1,19 +1,42 @@
 import { useEffect, useMemo, useRef, type DragEvent } from 'react';
-import { Background, Panel, ReactFlow, useNodesInitialized, useReactFlow, useViewport } from '@xyflow/react';
+import {
+    Background,
+    ConnectionMode,
+    Panel,
+    ReactFlow,
+    useNodesInitialized,
+    useReactFlow,
+    useViewport,
+    type AriaLabelConfig,
+} from '@xyflow/react';
 import { Maximize, Minus, Plus, Workflow } from 'lucide-react';
 import { Button } from '@flux/ui/button';
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@flux/ui/empty';
 import { useFlowStore, useFlowStoreApi } from '../../core/use-flow-store';
 import { FlowNode } from '../../plugins/flow-node';
 import { useNodeSpecs } from '../../plugins/specs';
+import { useConnections } from '../use-connections';
 import { useEditor, useEditorLayout } from '../use-editor';
+import { FlowEdge } from './flow-edge';
 import { NODE_DRAG } from './palette';
 
 const FIT = { maxZoom: 1, padding: '6%' } as const;
 const DELETE_KEYS = ['Backspace', 'Delete'];
+const EDGE_TYPES = { flow: FlowEdge };
+const DIRECTIONS: Record<string, string> = { up: 'arriba', down: 'abajo', left: 'la izquierda', right: 'la derecha' };
+const ARIA_LABELS: Partial<AriaLabelConfig> = {
+    'node.a11yDescription.default': 'Enter o Espacio elige el nodo. Suprimir lo elimina y Escape cancela.',
+    'node.a11yDescription.keyboardDisabled':
+        'Enter o Espacio elige el nodo. Las flechas lo mueven, Suprimir lo elimina y Escape cancela.',
+    'node.a11yDescription.ariaLiveMessage': ({ direction, x, y }) =>
+        `El nodo se movió hacia ${DIRECTIONS[direction] ?? direction}. Ahora está en ${x}, ${y}`,
+    'edge.a11yDescription.default': 'Enter o Espacio elige la conexión. Suprimir la elimina y Escape cancela.',
+    'handle.ariaLabel': 'Punto de conexión',
+};
 
 export function Canvas() {
-    const { nodes, edges, onNodesChange, onEdgesChange, onConnect } = useFlowStore();
+    const { nodes, onNodesChange, onEdgesChange } = useFlowStore();
+    const connections = useConnections();
     const flow = useFlowStoreApi();
     const specs = useNodeSpecs();
     const { right, viewport } = useEditorLayout();
@@ -65,8 +88,6 @@ export function Canvas() {
             setNodes(nodes.map((node) => ({ ...node, selected: node.id === picked })));
     }, [ready, picked, flow]);
 
-    const running = new Set(nodes.filter((node) => node.data.status === 'running').map((node) => node.id));
-
     const onDrop = (event: DragEvent) => {
         event.preventDefault();
         const spec = specs.find((s) => s.type === event.dataTransfer.getData(NODE_DRAG));
@@ -75,54 +96,62 @@ export function Canvas() {
 
     return (
         <div ref={box} className="h-full bg-background">
-            <ReactFlow
-                nodes={nodes}
-                edges={edges.map((edge) => ({ ...edge, animated: running.has(edge.target) }))}
-                nodeTypes={nodeTypes}
-                minZoom={0.3}
-                defaultViewport={viewport}
-                deleteKeyCode={DELETE_KEYS}
-                onNodesChange={onNodesChange}
-                onEdgesChange={onEdgesChange}
-                onConnect={onConnect}
-                onMoveEnd={(_, next) => {
-                    // Entre dos píxeles el texto se ve borroso: al soltar, el lienzo cae en uno entero.
-                    const snapped = { ...next, x: Math.round(next.x), y: Math.round(next.y) };
-                    if (snapped.x !== next.x || snapped.y !== next.y) setViewport(snapped);
-                    arrange({ viewport: snapped });
-                }}
-                // Lo mismo con los nodos: se mueven de píxel en píxel.
-                snapToGrid
-                snapGrid={SNAP}
-                onDragOver={(event) => {
-                    event.preventDefault();
-                    event.dataTransfer.dropEffect = 'move';
-                }}
-                onDrop={onDrop}
-                onNodeClick={(_, node) => openNode(node.id)}
-                onPaneClick={() => arrange({ right: null })}
-            >
-                <Background color="color-mix(in srgb, var(--muted-foreground) 45%, transparent)" />
-                <Zoom />
-                {!nodes.length && (
-                    <Panel
-                        position="top-center"
-                        className="pointer-events-none !inset-0 !m-0 flex !transform-none items-center"
-                    >
-                        <Empty>
-                            <EmptyHeader>
-                                <EmptyMedia variant="icon">
-                                    <Workflow />
-                                </EmptyMedia>
-                                <EmptyTitle>Este flujo está vacío</EmptyTitle>
-                                <EmptyDescription>
-                                    Arrastra un nodo desde la izquierda, o haz clic en él para añadirlo.
-                                </EmptyDescription>
-                            </EmptyHeader>
-                        </Empty>
-                    </Panel>
-                )}
-            </ReactFlow>
+            {/* Sin los tipos de nodo todavía no hay salidas a las que unir las conexiones. */}
+            {specs.length > 0 && (
+                <ReactFlow
+                    nodes={nodes}
+                    nodeTypes={nodeTypes}
+                    edgeTypes={EDGE_TYPES}
+                    ariaLabelConfig={ARIA_LABELS}
+                    // Los puntos de un nodo valen tanto para salir como para entrar.
+                    connectionMode={ConnectionMode.Loose}
+                    // Con el de serie (10), en una línea corta los extremos taparían el centro.
+                    reconnectRadius={6}
+                    {...connections}
+                    minZoom={0.3}
+                    defaultViewport={viewport}
+                    deleteKeyCode={DELETE_KEYS}
+                    onNodesChange={onNodesChange}
+                    onEdgesChange={onEdgesChange}
+                    onMoveEnd={(_, next) => {
+                        // Entre dos píxeles el texto se ve borroso: al soltar, el lienzo cae en uno entero.
+                        const snapped = { ...next, x: Math.round(next.x), y: Math.round(next.y) };
+                        if (snapped.x !== next.x || snapped.y !== next.y) setViewport(snapped);
+                        arrange({ viewport: snapped });
+                    }}
+                    // Lo mismo con los nodos: se mueven de píxel en píxel.
+                    snapToGrid
+                    snapGrid={SNAP}
+                    onDragOver={(event) => {
+                        event.preventDefault();
+                        event.dataTransfer.dropEffect = 'move';
+                    }}
+                    onDrop={onDrop}
+                    onNodeClick={(_, node) => openNode(node.id)}
+                    onPaneClick={() => arrange({ right: null })}
+                >
+                    <Background color="color-mix(in srgb, var(--muted-foreground) 45%, transparent)" />
+                    <Zoom />
+                    {!nodes.length && (
+                        <Panel
+                            position="top-center"
+                            className="pointer-events-none !inset-0 !m-0 flex !transform-none items-center"
+                        >
+                            <Empty>
+                                <EmptyHeader>
+                                    <EmptyMedia variant="icon">
+                                        <Workflow />
+                                    </EmptyMedia>
+                                    <EmptyTitle>Este flujo está vacío</EmptyTitle>
+                                    <EmptyDescription>
+                                        Arrastra un nodo desde la izquierda, o haz clic en él para añadirlo.
+                                    </EmptyDescription>
+                                </EmptyHeader>
+                            </Empty>
+                        </Panel>
+                    )}
+                </ReactFlow>
+            )}
         </div>
     );
 }

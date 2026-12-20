@@ -30,6 +30,9 @@ export interface Edge {
   target: string;
   sourceHandle?: string | null;
   targetHandle?: string | null;
+  /** Por qué lado sale y entra la línea, si se eligió a mano: `top`, `right`, `bottom` o `left`. */
+  fromSide?: string | null;
+  toSide?: string | null;
 }
 
 export interface Workflow {
