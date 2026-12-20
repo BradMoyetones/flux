@@ -53,7 +53,7 @@ export const FlowEdge = memo((props: EdgeProps<CanvasEdge>) => {
                 {active ? (
                     <EdgeActions id={id} picking={picking} onPicking={setPicking} />
                 ) : (
-                    <span className="px-2">{data?.label}</span>
+                    <span className="max-w-24 truncate px-2">{data?.label}</span>
                 )}
             </EdgeToolbar>
         </>

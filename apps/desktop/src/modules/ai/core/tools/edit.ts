@@ -219,7 +219,9 @@ function withInputs(ctx: ToolContext, node: AppNode, patch: Record<string, unkno
 /** La salida desde la que se conecta: obligatoria si hay varias, y debe existir. */
 function sourcePort(ctx: ToolContext, node: AppNode, port: string | undefined): string | null {
     const outputs = nodeOutputs(ctx.specs, node);
-    if (outputs.some((o) => o.id === (port ?? null))) return port ?? null;
+    // Un caso también se puede nombrar por su valor.
+    const chosen = outputs.find((o) => o.id === (port ?? null)) ?? outputs.find((o) => port && o.label === port);
+    if (chosen) return chosen.id;
     if (outputs.length === 1 && !outputs[0].id)
         throw new ToolError(`${node.data.name} has a single output: leave port out`);
     const options = outputs.map((o) => (o.id ? `${o.id} (${o.label})` : 'none (its normal output)')).join(', ');

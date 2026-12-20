@@ -1,11 +1,12 @@
 import { useId, useState, type ReactNode } from 'react';
 import { ChevronRight } from 'lucide-react';
-import type { KeyValueRow, NodeField } from '@flux/api';
+import type { CaseRow, KeyValueRow, NodeField } from '@flux/api';
 import { Input } from '@flux/ui/input';
 import { Label } from '@flux/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@flux/ui/select';
 import { Switch } from '@flux/ui/switch';
 import { Textarea } from '@flux/ui/textarea';
+import { CasesField } from '../ui/components/cases-field';
 import { KeyValueBuilder } from '../ui/components/key-value-builder';
 import { activeFields, fieldChoices, fieldValue } from './specs';
 import { DateTimeField } from './date-time-field';
@@ -117,6 +118,16 @@ function FieldRow(props: FieldProps) {
                 label={field.label}
                 rows={Array.isArray(value) ? (value as KeyValueRow[]) : []}
                 files={field.files}
+                onChange={(rows) => onChange({ [field.key]: rows })}
+                help={help}
+            />
+        );
+    }
+    if (field.kind === 'cases') {
+        return (
+            <CasesField
+                label={field.label}
+                rows={Array.isArray(value) ? (value as CaseRow[]) : []}
                 onChange={(rows) => onChange({ [field.key]: rows })}
                 help={help}
             />

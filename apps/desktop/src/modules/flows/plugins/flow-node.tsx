@@ -24,7 +24,7 @@ export const FlowNode = memo(({ id, type, data, selected }: NodeProps<AppNode>) 
     // Lo que tocó la IA brilla mientras sigue trabajando.
     const glowing = useChat((s) => s.running) && !!data.ai;
     const Icon = nodeIcon(spec?.icon);
-    const outputs = outputsOf(spec, data.settings);
+    const outputs = outputsOf(spec, data);
 
     let choice: string | undefined;
     const texts: string[] = [];

@@ -58,7 +58,11 @@ fn resolve_field(field: &Field, saved: Option<&Value>, ctx: &ExecutionContext) -
                 Ok(json!({ "key": row["key"].as_str().map(str::trim), "value": value, "file": row["file"] == true }))
             })
             .collect(),
-        (FieldKind::KeyValue { .. }, _) => Err(format!("«{}» debe ser una lista", field.label)),
+        (FieldKind::Cases, Value::Array(rows)) => rows
+            .iter()
+            .map(|row| Ok(json!({ "id": to_text(&row["id"]), "value": render_text(&to_text(&row["value"]), ctx)? })))
+            .collect(),
+        (FieldKind::KeyValue { .. } | FieldKind::Cases, _) => Err(format!("«{}» debe ser una lista", field.label)),
         (FieldKind::Secret, value) => {
             let secret = render_text(&to_text(value), ctx)?;
             ctx.hide(&secret);

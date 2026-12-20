@@ -82,7 +82,7 @@ export function NodeHandles({ id, outputs }: { id: string; outputs: Output[] }) 
     );
 }
 
-/** Las salidas con nombre de un nodo («Sí», «No», «Si falla»), cada una con su punto. */
+/** Las salidas con nombre de un nodo («Sí», «No», sus casos, «Si falla»), cada una con su punto. */
 export function NodeOutputs({ outputs }: { outputs: Output[] }) {
     const named = outputs.filter((o) => o.id);
     if (!named.length) return null;
@@ -96,6 +96,7 @@ export function NodeOutputs({ outputs }: { outputs: Output[] }) {
                         position={Position.Right}
                         title={output.label}
                         className="justify-start"
+                        labelClassName="truncate"
                         handleClassName={cn(DOT, REACH.right)}
                     />
                     <BaseHandle

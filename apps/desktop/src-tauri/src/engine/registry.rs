@@ -17,7 +17,7 @@ pub struct Call<'a> {
 pub struct Output {
     pub value: Value,
     /// Por cuál de sus salidas sigue el flujo. `None` si solo tiene una.
-    pub port: Option<&'static str>,
+    pub port: Option<String>,
     /// Vale como resultado, pero antes conviene agotar los reintentos.
     pub provisional: bool,
 }

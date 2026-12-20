@@ -52,8 +52,9 @@ function describeSpec(spec: NodeSpec): string {
         `## ${spec.type}: ${spec.label}${spec.trigger ? ' (trigger: it starts the flow)' : ''}${spec.external ? ' (acts outside Flux: testing it really does it)' : ''}`,
         spec.description,
     ];
-    if (spec.outputs.length)
-        lines.push(`Outputs (port): ${spec.outputs.map((o) => `${o.id} (${o.label})`).join(', ')}`);
+    const outputs = spec.outputs.map((o) => `${o.id} (${o.label})`);
+    if (spec.outputsFrom) outputs.unshift(`one per row of "${spec.outputsFrom}", and its port is the id of the row`);
+    if (outputs.length) lines.push(`Outputs (port): ${outputs.join(', ')}`);
     const fields = spec.fields.filter((f) => f.kind !== 'hidden');
     lines.push(fields.length ? `Fields:\n${fields.map(describeField).join('\n')}` : 'No fields.');
     return lines.join('\n');
@@ -94,6 +95,8 @@ function kindOf(field: NodeField): string {
             return field.files
                 ? 'list of {key, value}; with file: true, value is the path of a file'
                 : 'list of {key, value}';
+        case 'cases':
+            return 'list of {id, value}. Keep the id of the rows that already exist, since their connections hang from it';
         case 'custom':
             return 'text that the person usually picks in the node panel';
         default:

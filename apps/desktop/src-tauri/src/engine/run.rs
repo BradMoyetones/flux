@@ -37,10 +37,10 @@ const LOG: &str = "flujo";
 
 pub type Sink = Arc<dyn Fn(RunEvent) + Send + Sync>;
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, PartialEq)]
 enum Done {
     /// Terminó, y sigue por esa salida. `None` si solo tiene una.
-    Passed(Option<&'static str>),
+    Passed(Option<String>),
     /// El flujo fue por otro camino.
     NotTaken,
     Failed,
@@ -135,7 +135,7 @@ impl Run {
         let mut reached = incoming.is_empty();
         for mut edge in incoming {
             // Un `Err` es que el nodo anterior desapareció sin avisar (panic).
-            let done = edge.from.wait_for(Option::is_some).await.map_or(Done::Failed, |done| done.unwrap_or(Done::Failed));
+            let done = edge.from.wait_for(Option::is_some).await.map_or(Done::Failed, |done| done.clone().unwrap_or(Done::Failed));
             match done {
                 Done::Failed => {
                     tracing::warn!(target: LOG, "{} · «{}» omitido: falló un nodo anterior", self.name, node.label);
@@ -144,7 +144,7 @@ impl Run {
                     return Err(Done::Failed);
                 }
                 Done::Passed(None) => reached |= edge.port.as_deref() != Some(ON_FAILURE),
-                Done::Passed(port) => reached |= edge.port.as_deref() == port,
+                Done::Passed(port) => reached |= edge.port == port,
                 Done::NotTaken => {}
             }
         }
@@ -171,7 +171,7 @@ impl Run {
                 let next = match settings.on_error.as_str() {
                     "continue" => Some(Done::Passed(None)),
                     // Sin nada conectado no hay por dónde seguir: el fallo no puede pasar en silencio.
-                    "branch" if self.rescued.contains(&node.id) => Some(Done::Passed(Some(ON_FAILURE))),
+                    "branch" if self.rescued.contains(&node.id) => Some(Done::Passed(Some(ON_FAILURE.into()))),
                     _ => None,
                 };
                 (next, result)
@@ -182,7 +182,7 @@ impl Run {
         match result {
             Ok(Output { mut value, port, .. }) => {
                 let output = Some(self.ctx.for_display(&value));
-                if let (Some(_), Some(value)) = (next, value.as_object_mut()) {
+                if let (Some(_), Some(value)) = (&next, value.as_object_mut()) {
                     value.insert("error".into(), Value::Null);
                 }
                 self.ctx.set_result(&node.id, value);
@@ -330,7 +330,7 @@ async fn run_graph(run: &Arc<Run>, workflow: &Workflow, nodes: &HashMap<&str, &N
                 Ok(()) => run.run_node(&node).await,
                 Err(skipped) => Ok(skipped),
             };
-            let _ = tx.send(Some(*result.as_ref().unwrap_or(&Done::Failed)));
+            let _ = tx.send(Some(result.clone().unwrap_or(Done::Failed)));
             result
         });
     }
@@ -381,7 +381,7 @@ mod tests {
 
         async fn execute(&self, call: Call<'_>) -> Result<Output, Failure> {
             let port = if call.config["texto"] == "si" { "si" } else { "no" };
-            Ok(Output { port: Some(port), ..json!({}).into() })
+            Ok(Output { port: Some(port.into()), ..json!({}).into() })
         }
     }
 
