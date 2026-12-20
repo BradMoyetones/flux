@@ -32,6 +32,8 @@ pub fn schedule() -> NodeSpec {
                 .required()
                 .help("Cinco campos: minuto, hora, día del mes, mes y día de la semana."),
             Field::custom("timezone", "Zona horaria", "timezone", ""),
+            Field::toggle("catchUp", "Recuperar si se perdió", false)
+                .help("Si Flux estaba cerrado a su hora, lo ejecuta al abrirlo. Una sola vez, aunque se perdieran varias."),
             Field::date_time("startsAt", "Empieza").placeholder("Desde ahora").section("Límites"),
             Field::date_time("expiresAt", "Termina").placeholder("Nunca"),
             Field::number("maxRuns", "Máximo de ejecuciones", 0).help("0 es sin límite."),
