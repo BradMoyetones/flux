@@ -9,6 +9,9 @@
 //! | `maxRuns`    | ilimitado                   | contador persistido; al alcanzarlo → `completed`       |
 //! | `timezone`   | zona por defecto de la config (America/Bogota) | cron y fechas se interpretan en esa zona |
 //!
+//! Con `catchUp`, lo que se perdió con Flux cerrado se ejecuta una vez al abrirlo (`StateFile::lost`).
+//! Si el equipo durmió con Flux abierto no hace falta: el cron salta una vez al despertar.
+//!
 //! Las fechas sin offset (lo que envía `<input type="datetime-local">`) se interpretan
 //! en la zona horaria del nodo. Las que traen offset/`Z` (RFC 3339) se respetan tal cual.
 //!
@@ -20,6 +23,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use chrono::{DateTime, NaiveDateTime, TimeZone, Utc};
 use chrono_tz::Tz;
@@ -33,11 +37,14 @@ use crate::core::runs;
 use crate::engine::context::ExecutionContext;
 use crate::engine::interpolate::resolve_fields;
 use crate::errors::AppError;
-use crate::models::workflow::{Given, Workflow, MIGRATED_SCHEDULE, SCHEDULE};
+use crate::models::workflow::{Given, Overlap, Workflow, MIGRATED_SCHEDULE, SCHEDULE};
 use crate::plugins::trigger;
 use crate::storage::file_scanner::write_atomic;
 
 pub const STATE_FILE: &str = "scheduler-state.json";
+
+/// Lo que se espera para recuperar un horario: Flux puede haber abierto con el equipo, aún sin red.
+const CATCH_UP_DELAY: Duration = Duration::from_secs(30);
 
 // ──── Estado persistido ────
 
@@ -59,6 +66,9 @@ struct ScheduleEntry {
     node_id: String,
     runs: u64,
     status: ScheduleStatus,
+    /// Hasta cuándo se sabe que no se perdió nada. Falta en lo guardado por versiones anteriores.
+    #[serde(default)]
+    seen: Option<DateTime<Utc>>,
 }
 
 fn migrated_schedule() -> String {
@@ -91,6 +101,26 @@ impl StateFile {
     /// Un flujo está activo mientras le quede algún horario que pueda saltar.
     fn is_active(&self, workflow_id: &str) -> bool {
         self.entries.values().any(|e| e.workflow.id == workflow_id && e.status == ScheduleStatus::Active)
+    }
+
+    /// Los horarios que no saltaron con Flux cerrado y hay que recuperar. Se siguen debiendo hasta que
+    /// se ejecuten; los demás quedan al día.
+    fn lost(&mut self, default_tz: &str, now: DateTime<Utc>) -> Vec<String> {
+        let mut lost = Vec::new();
+        for (key, entry) in self.entries.iter_mut().filter(|(_, e)| e.status == ScheduleStatus::Active) {
+            let Ok(schedule) = parse_schedule(entry.config(), default_tz) else { continue };
+            if let Some(missed) = entry.seen.and_then(|seen| missed(&schedule, seen, now)) {
+                let what = if schedule.catch_up { "se recupera" } else { "se omite" };
+                let missed = missed.with_timezone(&schedule.tz).format("%Y-%m-%d %H:%M");
+                tracing::info!("Scheduler: '{}' no corrió el {missed} porque Flux estaba cerrado; {what}", entry.workflow.name);
+                if schedule.catch_up {
+                    lost.push(key.clone());
+                    continue;
+                }
+            }
+            entry.seen = Some(now);
+        }
+        lost
     }
 }
 
@@ -144,6 +174,7 @@ struct ParsedSchedule {
     starts_at: Option<DateTime<Utc>>,
     expires_at: Option<DateTime<Utc>>,
     max_runs: Option<u64>,
+    catch_up: bool,
 }
 
 fn parse_tz(name: &str) -> Result<Tz, AppError> {
@@ -199,7 +230,9 @@ fn parse_schedule(config: &serde_json::Value, default_tz: &str) -> Result<Parsed
         .as_u64()
         .ok_or_else(|| AppError::InvalidConfig("El máximo de ejecuciones debe ser un número entero, o 0 sin límite".into()))?;
 
-    Ok(ParsedSchedule { cron_expr, tz, starts_at, expires_at, max_runs: Some(max_runs).filter(|m| *m > 0) })
+    let catch_up = config["catchUp"].as_bool().unwrap_or_default();
+
+    Ok(ParsedSchedule { cron_expr, tz, starts_at, expires_at, max_runs: Some(max_runs).filter(|m| *m > 0), catch_up })
 }
 
 /// Cuándo le toca, con las mismas reglas que aplica `on_tick`.
@@ -212,6 +245,12 @@ fn next_run(schedule: &ParsedSchedule, now: DateTime<Utc>) -> Result<Option<Date
         .map_err(|e| AppError::InvalidConfig(format!("La expresión cron no es válida: {e}")))?;
     let next = cron.iter_from(from).next().map(|d| d.with_timezone(&Utc));
     Ok(next.filter(|n| schedule.expires_at.is_none_or(|e| *n < e)))
+}
+
+/// La primera vez que le tocaba después de `seen`, si ya pasó.
+fn missed(schedule: &ParsedSchedule, seen: DateTime<Utc>, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+    // El cron cuenta por segundos y `seen` cae en el mismo en que saltó.
+    next_run(schedule, seen + chrono::Duration::seconds(1)).ok().flatten().filter(|tick| *tick <= now)
 }
 
 /// Comprueba un horario que todavía no se ha guardado y dice cuándo saltaría.
@@ -239,6 +278,7 @@ fn entries_for(
                 node_id: node.id.clone(),
                 runs: 0,
                 status: ScheduleStatus::Active,
+                seen: Some(now),
             };
             let given = entry.given();
             if let Some(input) = workflow.inputs.iter().find(|i| i.is_missing(&given)) {
@@ -329,14 +369,18 @@ impl SchedulerService {
             .map_err(|e| AppError::Scheduler(format!("Scheduler start failed: {e}")))
     }
 
-    /// Reprograma al arrancar todos los flujos que estaban activos. No reinicia sus cuentas.
+    /// Reprograma al arrancar todos los flujos que estaban activos, y recupera lo que se perdió si así
+    /// lo pide su horario. No reinicia sus cuentas.
     pub async fn restore(&self) {
-        let active: Vec<ScheduleEntry> = {
+        let default_tz = crate::storage::config::get_default_timezone(&self.inner.app);
+        let opened = Utc::now();
+        let (active, lost) = {
             let mut state = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
+            let lost = state.lost(&default_tz, opened);
             let active: Vec<_> = state.entries.values().filter(|e| e.status == ScheduleStatus::Active).cloned().collect();
             // De un flujo terminado ya se avisó. Si solo terminó uno de sus horarios, se recuerda.
             state.entries.retain(|_, e| active.iter().any(|a| a.workflow.id == e.workflow.id));
-            active
+            (active, lost)
         };
         self.inner.persist();
 
@@ -346,6 +390,14 @@ impl SchedulerService {
                 Ok(()) => tracing::info!("Scheduler: workflow '{name}' restaurado"),
                 Err(e) => tracing::error!("Scheduler: no se pudo restaurar '{name}' ({}): {e}", entry.key()),
             }
+        }
+
+        if lost.is_empty() {
+            return;
+        }
+        tokio::time::sleep(CATCH_UP_DELAY).await;
+        for key in lost {
+            self.inner.catch_up(&key, opened);
         }
     }
 
@@ -481,7 +533,7 @@ impl Inner {
         let job = Job::new_async_tz(parsed.cron_expr.as_str(), parsed.tz, move |_uuid, _lock| {
             let inner = Arc::clone(&inner);
             let key = key_for_job.clone();
-            Box::pin(async move { inner.on_tick(&key).await })
+            Box::pin(async move { inner.on_tick(&key) })
         })
         .map_err(|e| AppError::InvalidConfig(format!("Expresión cron inválida '{}': {e}", parsed.cron_expr)))?;
 
@@ -494,16 +546,34 @@ impl Inner {
         Ok(())
     }
 
-    /// Se ejecuta en cada tick del cron: aplica las reglas de fechas / máximo de
-    /// ejecuciones antes de lanzar el workflow.
-    async fn on_tick(self: &Arc<Self>, key: &str) {
-        let entry = {
-            let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            match state.entries.get(key) {
-                Some(e) if e.status == ScheduleStatus::Active => e.clone(),
-                _ => return,
-            }
-        };
+    fn entry(&self, key: &str) -> Option<ScheduleEntry> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).entries.get(key).cloned()
+    }
+
+    fn on_tick(self: &Arc<Self>, key: &str) {
+        if let Some(entry) = self.entry(key) {
+            self.fire(entry);
+        }
+    }
+
+    /// Ejecuta lo que se perdió antes de abrir Flux, en `opened`.
+    fn catch_up(self: &Arc<Self>, key: &str, opened: DateTime<Utc>) {
+        // Si mientras tanto le tocó, o se volvió a guardar, ya no se debe nada.
+        let Some(mut entry) = self.entry(key).filter(|e| e.seen < Some(opened)) else { return };
+        // Se pidió no perderlo: si el flujo está en marcha, espera en vez de saltarse.
+        if entry.workflow.overlap == Overlap::Skip {
+            entry.workflow.overlap = Overlap::Queue;
+        }
+        self.fire(entry);
+    }
+
+    /// A un horario le ha tocado: aplica las reglas de fechas / máximo de ejecuciones antes de
+    /// lanzar el workflow.
+    fn fire(self: &Arc<Self>, entry: ScheduleEntry) {
+        if entry.status != ScheduleStatus::Active {
+            return;
+        }
+        let key = &entry.key();
         let workflow = &entry.workflow;
 
         let default_tz = crate::storage::config::get_default_timezone(&self.app);
@@ -529,6 +599,9 @@ impl Inner {
             return;
         }
 
+        if let Some(entry) = self.state.lock().unwrap_or_else(|e| e.into_inner()).entries.get_mut(key) {
+            entry.seen = Some(now);
+        }
         match runs::start_run(&self.app, workflow.clone(), Some(&entry.node_id), entry.given(), runs::Trigger::Schedule) {
             Ok(()) => {
                 let reached_max = {
@@ -541,7 +614,6 @@ impl Inner {
                         None => false,
                     }
                 };
-                self.persist();
                 if reached_max {
                     // Esta fue la última ejecución permitida: desprogramamos ya.
                     self.finish(&entry, ScheduleStatus::Completed);
@@ -552,6 +624,7 @@ impl Inner {
             }
             Err(e) => tracing::error!("Scheduler: no se pudo lanzar '{}': {e}", workflow.name),
         }
+        self.persist();
     }
 
     /// Marca un horario como terminado (`expired` / `completed`) y quita su job.
@@ -671,6 +744,38 @@ mod tests {
         assert_eq!(next("2030-01-05T09:00", ""), Some(at("2030-01-05T14:00:00Z")));
         assert_eq!(next("", "2030-01-01T08:00"), None);
         assert!(preview(&cron("0 99 * * *", "", "", "", 0), "UTC").is_err());
+    }
+
+    #[test]
+    fn what_was_lost_while_closed_is_recovered_once_if_asked() {
+        let daily = |expires, catch_up| {
+            let mut config = cron("0 9 * * *", "UTC", "", expires, 0);
+            config["catchUp"] = json!(catch_up);
+            config
+        };
+        let flow = workflow(&[("yes", daily("", true)), ("no", daily("", false)), ("over", daily("2030-01-01T08:00", true))]);
+        // Saltó a las 09:00 y unas décimas: esa no se ha perdido.
+        let ran = at("2030-01-01T09:00:00.300Z");
+        let mut state = StateFile::default();
+        for mut entry in entries_for(&flow, &state, "UTC", at("2029-12-31T12:00:00Z")).unwrap() {
+            entry.seen = Some(ran);
+            state.entries.insert(entry.key(), entry);
+        }
+        // Todavía no le tocaba: queda al día.
+        let early = at("2030-01-02T08:59:00Z");
+        assert!(state.lost("UTC", early).is_empty());
+        assert!(state.entries.values().all(|e| e.seen == Some(early)));
+
+        // Perdió tres días. Sigue pendiente hasta que se ejecuta: Flux se puede cerrar antes.
+        let opened = at("2030-01-04T10:00:00Z");
+        assert_eq!(state.lost("UTC", opened), ["wf/yes"]);
+        assert_eq!(state.lost("UTC", opened), ["wf/yes"]);
+        assert_eq!(state.entries["wf/no"].seen, Some(opened));
+
+        // Lo que guardó una versión anterior no dice cuándo corrió: empieza a contar ahora.
+        state.entries.values_mut().for_each(|e| e.seen = None);
+        assert!(state.lost("UTC", opened).is_empty());
+        assert!(state.entries.values().all(|e| e.seen == Some(opened)));
     }
 
     #[test]
