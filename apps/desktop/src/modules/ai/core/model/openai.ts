@@ -16,6 +16,8 @@ interface WireToolCall {
     id: string;
     type: 'function';
     function: { name: string; arguments: string };
+    /** La firma con la que Gemini reconoce lo que pensó: hay que devolverla tal cual o rechaza la petición. */
+    extra_content?: unknown;
 }
 
 interface Chunk {
@@ -25,7 +27,12 @@ interface Chunk {
             /** Lo que piensa, en OpenRouter y en algunos modelos locales. */
             reasoning?: string | null;
             reasoning_content?: string | null;
-            tool_calls?: { index: number; id?: string; function?: { name?: string; arguments?: string } }[];
+            tool_calls?: {
+                index: number;
+                id?: string;
+                function?: { name?: string; arguments?: string };
+                extra_content?: unknown;
+            }[];
         };
         finish_reason?: string | null;
     }[];
@@ -109,6 +116,7 @@ export function openAiSession(
                     }
                     call.function.name += part.function?.name ?? '';
                     call.function.arguments += part.function?.arguments ?? '';
+                    if (part.extra_content) call.extra_content = part.extra_content;
                     if (part.function?.name) handlers.toolStart({ id: call.id, name: call.function.name });
                 }
             }
