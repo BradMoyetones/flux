@@ -4,6 +4,10 @@ import type { ConnectedAccount, Connector } from './connector';
 /** Lo que se puede conectar. Un servicio nuevo se añade aquí. */
 export const CONNECTORS: Connector[] = [whatsapp];
 
+/** Las cuentas de un conector, fuera de un componente. */
+export const accountsOf = (id: string | undefined): ConnectedAccount[] =>
+    CONNECTORS.find((c) => c.id === id)?.accounts() ?? [];
+
 export interface Connection {
     connector: Connector;
     accounts: ConnectedAccount[];

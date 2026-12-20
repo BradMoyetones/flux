@@ -20,7 +20,7 @@ const SEND: [&str; 2] = ["send_message", "send_media"];
 pub fn spec() -> NodeSpec {
     NodeSpec {
         node_type: "whatsapp",
-        label: "WhatsApp",
+        label: "Enviar por WhatsApp",
         description: "Envía mensajes y archivos a contactos o grupos.",
         icon: "MessageSquare",
         color: "#22c55e",

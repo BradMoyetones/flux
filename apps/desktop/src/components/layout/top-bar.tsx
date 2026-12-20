@@ -48,13 +48,7 @@ export function TopBar() {
         >
             {/* Aquí dibuja macOS sus tres botones. */}
             {isMac() && <div data-tauri-drag-region className="w-17 shrink-0 self-stretch" />}
-            <div
-                role="tablist"
-                aria-label="Pestañas"
-                className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none]"
-                onKeyDown={onKeyDown}
-                onWheel={(e) => (e.currentTarget.scrollLeft += e.deltaY)}
-            >
+            <div role="tablist" aria-label="Pestañas" className="flex min-w-0 items-center gap-1" onKeyDown={onKeyDown}>
                 <button
                     type="button"
                     role="tab"
@@ -71,7 +65,9 @@ export function TopBar() {
                     axis="x"
                     values={rest.map((tab) => tab.id)}
                     onReorder={tabActions.reorder}
-                    className="flex min-w-0 items-center gap-1"
+                    // «Inicio» se queda fijo: solo se desplazan las demás.
+                    className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none]"
+                    onWheel={(e) => (e.currentTarget.scrollLeft += e.deltaY)}
                 >
                     {rest.map((tab) => (
                         <TabItem key={tab.id} tab={tab} active={tab.id === activeId} alone={rest.length < 2} />
@@ -178,7 +174,7 @@ function TabItem({ tab, active, alone }: { tab: Tab; active: boolean; alone: boo
             ref={ref}
             value={tab.id}
             transition={{ duration: 0.15 }}
-            className="max-w-48 min-w-20 shrink"
+            className="max-w-48 min-w-28 shrink"
         >
             <ActionsContextMenu actions={actions}>
                 <div

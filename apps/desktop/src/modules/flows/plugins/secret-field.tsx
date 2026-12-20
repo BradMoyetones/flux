@@ -33,7 +33,7 @@ export function SecretField({ id, value, onChange }: { id: string; value: string
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
                             <DropdownMenuLabel>Variables secretas</DropdownMenuLabel>
-                            {names.length === 0 && <DropdownMenuItem disabled>Créalas en Ajustes → Variables</DropdownMenuItem>}
+                            {names.length === 0 && <DropdownMenuItem disabled>Créalas en Ajustes › Variables</DropdownMenuItem>}
                             {names.map((name) => (
                                 <DropdownMenuItem key={name} onSelect={() => onChange(`{{vars.${name}}}`)}>{name}</DropdownMenuItem>
                             ))}
