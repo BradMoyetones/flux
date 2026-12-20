@@ -1,5 +1,5 @@
 import type { Edge, Node } from '@xyflow/react';
-import type { NodeStatus, Trigger, Workflow, WorkflowMetadata } from '@flux/api';
+import type { NodeStatus, Workflow, WorkflowMetadata } from '@flux/api';
 import { isSide, type Side } from './sides';
 
 export type AppNodeData = {
@@ -31,7 +31,6 @@ export type AppEdge = Edge<EdgeSides>;
 export interface FlowDoc {
     name: string;
     description: string;
-    trigger: Trigger;
     nodes: {
         id: string;
         type: string;
@@ -54,7 +53,6 @@ export interface FlowDoc {
 export interface DocState {
     workflowName: string;
     description?: string;
-    trigger: Trigger;
     nodes: AppNode[];
     edges: AppEdge[];
 }
@@ -63,7 +61,6 @@ export function stateToDoc(s: DocState): FlowDoc {
     return {
         name: s.workflowName,
         description: s.description ?? '',
-        trigger: s.trigger,
         nodes: s.nodes.map((n) => ({
             id: n.id,
             type: n.type || 'default',
@@ -90,7 +87,6 @@ export function docToState(doc: FlowDoc): DocState {
     return {
         workflowName: doc.name,
         description: doc.description,
-        trigger: doc.trigger,
         nodes: doc.nodes.map((n) => ({
             id: n.id,
             type: n.type,
@@ -105,7 +101,6 @@ export function workflowToDoc(workflow: Workflow): FlowDoc {
     return {
         name: workflow.name || 'Sin Título',
         description: workflow.description || '',
-        trigger: workflow.trigger ?? { type: 'manual' },
         nodes: workflow.nodes.map((n, index) => ({
             id: n.id,
             type: n.type || 'http',

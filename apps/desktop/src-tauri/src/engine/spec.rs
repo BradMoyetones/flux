@@ -11,6 +11,7 @@ pub struct Category {
     pub icon: &'static str,
 }
 
+pub const START: Category = Category { label: "Inicio", icon: "Play" };
 pub const NETWORK: Category = Category { label: "Red y APIs", icon: "Globe" };
 pub const DATA: Category = Category { label: "Datos", icon: "Database" };
 pub const LOGIC: Category = Category { label: "Lógica", icon: "GitBranch" };
@@ -51,6 +52,8 @@ pub struct NodeSpec {
     pub import: Option<Import>,
     /// Hace algo fuera de Flux (llama a una web, envía un mensaje): probarlo tiene efectos.
     pub external: bool,
+    /// Un flujo puede empezar por él: no tiene entrada y no puede fallar.
+    pub trigger: bool,
     /// Ajustes comunes a todos los nodos. Los pone el registro (`settings_for`).
     pub settings: Vec<Field>,
 }
@@ -80,6 +83,8 @@ pub enum FieldKind {
     /// Texto JSON: los valores insertados entre comillas se escapan.
     Json,
     Number { min: i64 },
+    /// `AAAA-MM-DDTHH:MM`, o vacío.
+    DateTime,
     Toggle,
     /// `retired`: opciones que ya no se ofrecen, pero siguen valiendo en los flujos que las usan.
     Select { options: Vec<Choice>, retired: Vec<Choice> },
@@ -143,6 +148,11 @@ impl Field {
 
     pub fn number(key: &'static str, label: &'static str, default: i64) -> Self {
         Self::new(key, label, FieldKind::Number { min: 0 }, default)
+    }
+
+    /// `placeholder` dice qué significa dejarlo vacío.
+    pub fn date_time(key: &'static str, label: &'static str) -> Self {
+        Self::new(key, label, FieldKind::DateTime, "")
     }
 
     pub fn toggle(key: &'static str, label: &'static str, default: bool) -> Self {
@@ -225,8 +235,11 @@ pub fn active_fields<'a>(fields: &'a [Field], config: &'a Map<String, Value>) ->
     fields.iter().filter(move |f| f.when.iter().all(|c| c.values.contains(value(fields, c.key, config)) != c.negate))
 }
 
-/// Lo que se puede ajustar en cualquier nodo.
+/// Lo que se puede ajustar en cualquier nodo que no sea un disparador.
 pub fn settings_for(spec: &NodeSpec) -> Vec<Field> {
+    if spec.trigger {
+        return Vec::new();
+    }
     let mut fields = vec![
         Field::number("retries", "Reintentos", 0).section("Si falla"),
         Field::number("retryDelayMs", "Espera entre reintentos (ms)", 1_000).unless("retries", [0]),

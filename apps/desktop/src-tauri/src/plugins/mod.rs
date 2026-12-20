@@ -2,6 +2,7 @@ mod assign;
 mod condition;
 mod extract;
 mod http;
+pub mod trigger;
 mod wait;
 pub mod whatsapp;
 
@@ -16,6 +17,8 @@ use crate::services::whatsapp_manager::WhatsAppManager;
 /// aquí y en el test de abajo; la interfaz lo dibuja a partir de su descripción.
 pub fn build_registry(app: &AppHandle, wa: &Arc<WhatsAppManager>) -> PluginRegistry {
     let mut registry = PluginRegistry::default();
+    registry.register(trigger::TriggerPlugin(trigger::manual));
+    registry.register(trigger::TriggerPlugin(trigger::schedule));
     registry.register(http::plugin::HttpPlugin);
     registry.register(extract::ExtractPlugin);
     registry.register(assign::AssignPlugin);
@@ -51,7 +54,16 @@ mod tests {
 
     #[test]
     fn descriptions_only_mention_fields_that_exist() {
-        let specs = [http::plugin::spec(), extract::spec(), assign::spec(), condition::spec(), wait::spec(), whatsapp::plugin::spec()];
+        let specs = [
+            trigger::manual(),
+            trigger::schedule(),
+            http::plugin::spec(),
+            extract::spec(),
+            assign::spec(),
+            condition::spec(),
+            wait::spec(),
+            whatsapp::plugin::spec(),
+        ];
         for spec in specs {
             assert_eq!(spec.mistakes(), Vec::<String>::new());
         }

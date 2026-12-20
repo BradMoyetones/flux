@@ -6,9 +6,9 @@ import { nodeIcon, useNodeSpecs } from '../../plugins/specs';
 const matches = (value: string, search: string, keywords?: string[]) =>
     plain([value, ...(keywords ?? [])].join(' ')).includes(plain(search.trim())) ? 1 : 0;
 
-/** Elegir un nodo sin salir del lienzo: se escribe, se baja con las flechas y Enter. */
+/** Elegir el nodo que sigue a otro sin salir del lienzo: se escribe, se baja con las flechas y Enter. */
 export function NodePicker({ onPick }: { onPick: (spec: NodeSpec) => void }) {
-    const specs = useNodeSpecs();
+    const specs = useNodeSpecs().filter((s) => !s.trigger);
     const categories = [...new Set(specs.map((s) => s.category.label))];
 
     return (

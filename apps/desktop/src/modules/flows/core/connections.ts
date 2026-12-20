@@ -1,5 +1,6 @@
+import type { NodeSpec } from '@flux/api';
 import type { AppEdge, AppNode } from './flow-document';
-import type { Output } from './outputs';
+import { nodeOutputs } from './outputs';
 import { directSides, type Box, type Side } from './sides';
 
 type Link = Pick<AppEdge, 'source' | 'target' | 'sourceHandle'>;
@@ -22,10 +23,15 @@ export function reaches(edges: Pick<Link, 'source' | 'target'>[], from: string, 
 export function connectionProblem(
     link: Link,
     edges: Link[],
-    nodes: Pick<AppNode, 'id' | 'data'>[],
-    outputs: Output[]
+    nodes: Pick<AppNode, 'id' | 'type' | 'data'>[],
+    specs: NodeSpec[]
 ): string | undefined {
     if (link.source === link.target) return 'Un nodo no se puede conectar consigo mismo.';
+    const [from, to] = [link.source, link.target].map((id) => nodes.find((n) => n.id === id));
+    if (specs.find((s) => s.type === to?.type)?.trigger) {
+        return `El flujo empieza por «${to?.data.label}»: no puede ir después de otro nodo.`;
+    }
+    const outputs = from ? nodeOutputs(specs, from) : [];
     const port = link.sourceHandle ?? null;
     if (!outputs.some((o) => o.id === port)) {
         return `Elige de qué salida sale: ${outputs.map((o) => `«${o.label}»`).join(' o ')}.`;
@@ -34,8 +40,7 @@ export function connectionProblem(
         return 'Esos dos nodos ya están conectados.';
     }
     if (reaches(edges, link.target, link.source)) {
-        const name = (id: string) => nodes.find((n) => n.id === id)?.data.label;
-        return `«${name(link.target)}» ya se ejecuta antes que «${name(link.source)}»: el flujo daría vueltas sin terminar.`;
+        return `«${to?.data.label}» ya se ejecuta antes que «${from?.data.label}»: el flujo daría vueltas sin terminar.`;
     }
 }
 

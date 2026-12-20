@@ -1,0 +1,56 @@
+//! Los nodos por los que empieza un flujo. Cuando uno salta, se ejecuta lo que cuelga de él.
+
+use async_trait::async_trait;
+use serde_json::json;
+
+use crate::engine::registry::{Call, Failure, NodePlugin, Output};
+use crate::engine::spec::{Field, NodeSpec, START};
+use crate::models::workflow::SCHEDULE;
+
+/// Un disparador ya hizo su trabajo cuando el flujo empieza: solo cuenta a qué hora fue.
+pub struct TriggerPlugin(pub fn() -> NodeSpec);
+
+pub fn manual() -> NodeSpec {
+    NodeSpec {
+        node_type: "manual",
+        label: "Manual",
+        description: "Empieza cuando pulsas «Ejecutar».",
+        icon: "Hand",
+        ..base()
+    }
+}
+
+pub fn schedule() -> NodeSpec {
+    NodeSpec {
+        node_type: SCHEDULE,
+        label: "Horario",
+        description: "Empieza solo, a las horas que digas.",
+        icon: "Clock",
+        summary: &["expression"],
+        fields: vec![
+            Field::custom("expression", "Expresión cron", "cron", "0 * * * *")
+                .required()
+                .help("Cinco campos: minuto, hora, día del mes, mes y día de la semana."),
+            Field::custom("timezone", "Zona horaria", "timezone", ""),
+            Field::date_time("startsAt", "Empieza").placeholder("Desde ahora").section("Límites"),
+            Field::date_time("expiresAt", "Termina").placeholder("Nunca"),
+            Field::number("maxRuns", "Máximo de ejecuciones", 0).help("0 es sin límite."),
+        ],
+        ..base()
+    }
+}
+
+fn base() -> NodeSpec {
+    NodeSpec { color: "#10b981", category: START, trigger: true, ..Default::default() }
+}
+
+#[async_trait]
+impl NodePlugin for TriggerPlugin {
+    fn spec(&self) -> NodeSpec {
+        (self.0)()
+    }
+
+    async fn execute(&self, _: Call<'_>) -> Result<Output, Failure> {
+        Ok(json!({ "startedAt": chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, false) }).into())
+    }
+}

@@ -15,6 +15,7 @@ import type { AppNodeData } from '../core/flow-document';
 import { makeRoom } from '../core/layout';
 import { configureNode, nodeOutputs, outputsOf } from '../core/outputs';
 import { tidyEdges, tidyNodes, type Direction } from '../core/tidy';
+import { leadWith, startOf } from '../core/triggers';
 import { useFlowStoreApi } from '../core/use-flow-store';
 import { defaultConfig, useNodeSpecs } from '../plugins/specs';
 import { toLink } from './use-connections';
@@ -111,17 +112,24 @@ export function useEditor() {
                 }
                 useHomeStore.getState().load();
             },
-            execute: () => {
+            /** Desde ese disparador o, sin decir cuál, desde el que toque (`startOf`). */
+            execute: (from?: string) => {
                 const { nodes, isExecuting, executeWorkflow } = flow.getState();
                 if (!nodes.length || isExecuting) return;
                 arrange({ run: null, bottom: true });
-                executeWorkflow();
+                executeWorkflow(from ?? startOf(nodes, specs)?.id);
             },
             test: (id: string) => {
                 arrange({ run: null, right: { kind: 'node', id, tab: 'result' } });
                 flow.getState().testNode(id);
             },
-            add: (spec: NodeSpec, position?: { x: number; y: number }) => openNode(create(spec, position)),
+            add: (spec: NodeSpec, position?: { x: number; y: number }) => {
+                const endStep = flow.getState().beginStep();
+                const id = create(spec, position);
+                if (spec.trigger) leadWith(flow, specs, id, !position);
+                endStep();
+                openNode(id);
+            },
             /** Crea el nodo que sigue a ese punto de otro, ya unido a él. */
             append: ({ source, sourceHandle, position }: NextNode, spec: NodeSpec) => {
                 const { onConnect, beginStep } = flow.getState();

@@ -1,4 +1,4 @@
-import { Clock, Hand, PanelLeft, Play, Redo2, RotateCcw, Save, Settings2, Sparkles, Square, Undo2 } from 'lucide-react';
+import { Clock, Hand, PanelLeft, Redo2, RotateCcw, Save, Settings2, Sparkles, Undo2 } from 'lucide-react';
 import { Button } from '@flux/ui/button';
 import { ActionsMenu } from '@/components/actions';
 import { InlineEdit } from '@/components/inline-edit';
@@ -9,28 +9,27 @@ import { useMinute } from '@/shared/hooks/use-minute';
 import { useTabId } from '@/shared/state/tab-context';
 import { shiftShortcut, shortcut } from '@/shared/utils/platform';
 import { soon } from '@/shared/utils/time';
+import { hasSchedule } from '../../core/triggers';
 import { useFlowDirty, useFlowStore, type FlowState } from '../../core/use-flow-store';
 import { useEditor, useEditorLayout } from '../use-editor';
+import { RunButton } from './run-button';
 
-function whenItRuns({ trigger, savedTrigger, schedule }: FlowState): string {
-    if (trigger.type !== 'cron') return 'Manual';
+function whenItRuns({ nodes, savedWithSchedule, schedule }: FlowState): string {
+    if (!hasSchedule(nodes)) return 'Manual';
     if (schedule) return schedule.nextRun ? `Programado · próxima ${soon(schedule.nextRun)}` : 'Programado';
-    return savedTrigger.type === 'cron' ? 'Programado · en pausa' : 'Programado · se activa al guardar';
+    return savedWithSchedule ? 'Programado · en pausa' : 'Programado · se activa al guardar';
 }
 
 export function FlowBar({ left }: { left: boolean }) {
     useMinute();
-    const { save, execute, arrange, toggleLeft, toggleChat } = useEditor();
+    const { save, arrange, toggleLeft, toggleChat } = useEditor();
     const chat = useEditorLayout().chat;
     const dirty = useFlowDirty(useTabId());
     const path = useFlowStore((s) => s.workflowPath)!;
     const name = useFlowStore((s) => s.workflowName);
-    const empty = useFlowStore((s) => s.nodes.length === 0);
-    const scheduled = useFlowStore((s) => s.trigger.type === 'cron');
+    const scheduled = useFlowStore((s) => hasSchedule(s.nodes));
     const when = useFlowStore(whenItRuns);
-    const isExecuting = useFlowStore((s) => s.isExecuting);
     const setWorkflowName = useFlowStore((s) => s.setWorkflowName);
-    const stopWorkflow = useFlowStore((s) => s.stopWorkflow);
     const canUndo = useFlowStore((s) => s.past.length > 0);
     const canRedo = useFlowStore((s) => s.future.length > 0);
     const undo = useFlowStore((s) => s.undo);
@@ -95,19 +94,7 @@ export function FlowBar({ left }: { left: boolean }) {
                     {dirty ? 'Guardar' : 'Guardado'}
                 </Button>
             </Tip>
-            {isExecuting ? (
-                <Button variant="destructive" size="sm" onClick={stopWorkflow}>
-                    <Square />
-                    Detener
-                </Button>
-            ) : (
-                <Tip text="Ejecutar el flujo" keys={shortcut('↵')}>
-                    <Button size="sm" disabled={empty} onClick={execute}>
-                        <Play />
-                        Ejecutar
-                    </Button>
-                </Tip>
-            )}
+            <RunButton />
             <Tip text={chat ? 'Ocultar el asistente' : 'Pedirle algo a la IA'} keys={shortcut('I')}>
                 <Button variant="ghost" size="sm" aria-pressed={chat} onClick={toggleChat} className={chat ? 'bg-accent' : undefined}>
                     <Sparkles className="text-primary" />

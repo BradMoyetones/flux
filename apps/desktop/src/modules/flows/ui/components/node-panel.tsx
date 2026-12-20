@@ -23,8 +23,9 @@ import { LINE_TAB, LINE_TABS, PanelHeader, PanelScroll } from './panel';
 export function NodePanel({ id, tab }: { id: string; tab: NodeTab }) {
     const node = useFlowStore((s) => s.nodes.find((n) => n.id === id));
     const renameNode = useFlowStore((s) => s.renameNode);
-    const { openNode, configure, test, arrange, askAi } = useEditor();
+    const { openNode, configure, test, execute, arrange, askAi } = useEditor();
     const spec = useNodeSpec(node?.type);
+    const isExecuting = useFlowStore((s) => s.isExecuting);
     if (!node) return null;
 
     const { data } = node;
@@ -65,15 +66,21 @@ export function NodePanel({ id, tab }: { id: string; tab: NodeTab }) {
                     </Button>
                 ) : (
                     spec && (
-                        <Tip text="Ejecuta solo este nodo, con los datos que dejaron los anteriores">
+                        <Tip
+                            text={
+                                spec.trigger
+                                    ? 'Ejecuta ahora lo que cuelga de este nodo'
+                                    : 'Ejecuta solo este nodo, con los datos que dejaron los anteriores'
+                            }
+                        >
                             <Button
                                 variant="outline"
                                 size="sm"
-                                disabled={data.status === 'running'}
-                                onClick={() => test(id)}
+                                disabled={spec.trigger ? isExecuting : data.status === 'running'}
+                                onClick={() => (spec.trigger ? execute(id) : test(id))}
                             >
                                 <Play />
-                                Probar
+                                {spec.trigger ? 'Ejecutar' : 'Probar'}
                             </Button>
                         </Tip>
                     )
@@ -110,6 +117,9 @@ export function NodePanel({ id, tab }: { id: string; tab: NodeTab }) {
                                 <div className="px-3 pt-3">
                                     <ImportDialog spec={spec} onImport={(config) => configure(id, { config })} />
                                 </div>
+                            )}
+                            {!spec.fields.length && (
+                                <p className="p-3 text-xs text-muted-foreground">{spec.description}</p>
                             )}
                             <ConfigForm
                                 fields={spec.fields}

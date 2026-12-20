@@ -3,11 +3,6 @@ export interface WorkflowMetadata {
   total_executions: number;
 }
 
-export type Trigger = 
-  | { type: 'manual'; config?: any }
-  | { type: 'cron'; expression: string; timezone?: string; starts_at?: string; expires_at?: string; max_runs?: number }
-  | { type: 'webhook'; path: string; method?: string };
-
 export interface XYPosition {
   x: number;
   y: number;
@@ -36,12 +31,13 @@ export interface Edge {
 }
 
 export interface Workflow {
+  /** El formato del flujo. Solo viene al leerlo. */
+  schemaVersion?: number;
   id: string;
   name: string;
   description?: string;
   path?: string;
   metadata?: WorkflowMetadata;
-  trigger: Trigger;
   nodes: Node[];
   edges: Edge[];
 }
@@ -61,6 +57,7 @@ export type NodeFieldKind =
   | { kind: 'secret' }
   | { kind: 'json' }
   | { kind: 'number'; min: number }
+  | { kind: 'dateTime' }
   | { kind: 'toggle' }
   | { kind: 'select'; options: NodeFieldChoice[]; retired: NodeFieldChoice[] }
   | { kind: 'keyValue'; files: boolean }
@@ -105,6 +102,8 @@ export interface NodeSpec {
   import: { label: string; placeholder: string } | null;
   /** Hace algo fuera de Flux (llama a una web, envía un mensaje): probarlo tiene efectos. */
   external: boolean;
+  /** Un flujo puede empezar por él: no tiene entrada. */
+  trigger: boolean;
   /** Ajustes comunes a todos los nodos. */
   settings: NodeField[];
 }

@@ -150,6 +150,12 @@ pub async fn cmd_get_workflow(
     .map_err(join_error)?
 }
 
+/// Lleva a la versión actual un flujo que no está en un archivo, como un borrador de una versión anterior.
+#[command]
+pub async fn cmd_upgrade_workflow(file: serde_json::Value) -> Result<Workflow, AppError> {
+    Workflow::from_saved(file).map(|(workflow, _)| workflow)
+}
+
 /// Crea un flujo vacío en un workspace y devuelve su ruta.
 #[command]
 pub async fn cmd_create_workflow(state: State<'_, Arc<AppState>>, workspace: String) -> Result<String, AppError> {

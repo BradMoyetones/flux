@@ -1,35 +1,21 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { Plus, Settings2, X } from 'lucide-react';
-import { api, type Trigger } from '@flux/api';
+import type { ReactNode } from 'react';
+import { ChevronRight, Plus, Settings2 } from 'lucide-react';
 import { Button } from '@flux/ui/button';
-import { Input } from '@flux/ui/input';
 import { Label } from '@flux/ui/label';
 import { Switch } from '@flux/ui/switch';
-import { Tabs, TabsList, TabsTrigger } from '@flux/ui/tabs';
 import { Textarea } from '@flux/ui/textarea';
-import { TimezoneSelect } from '@/components/timezone-select';
 import { useTabId } from '@/shared/state/tab-context';
-import { useUserStore } from '@/shared/stores/user-store';
-import { errorMessage } from '@/shared/utils/error-message';
-import { soon } from '@/shared/utils/time';
+import { hasSchedule, SCHEDULE, triggersOf } from '../../core/triggers';
 import { useFlowDirty, useFlowStore } from '../../core/use-flow-store';
+import { nodeIcon, useNodeSpecs } from '../../plugins/specs';
+import { useEditor } from '../use-editor';
 import { PanelHeader, PanelScroll } from './panel';
-
-type Cron = Extract<Trigger, { type: 'cron' }>;
 
 /** La descripción del flujo y cuándo se ejecuta. */
 export function FlowPanel() {
     const description = useFlowStore((s) => s.description);
     const setDescription = useFlowStore((s) => s.setDescription);
-    const trigger = useFlowStore((s) => s.trigger);
-    const savedTrigger = useFlowStore((s) => s.savedTrigger);
-    const setTrigger = useFlowStore((s) => s.setTrigger);
-
-    const changeType = (type: string) => {
-        if (type === 'manual') return setTrigger({ type });
-        // Volver a «Programado» sin haber guardado recupera lo que había.
-        setTrigger(savedTrigger.type === 'cron' ? savedTrigger : { type: 'cron', expression: '0 * * * *' });
-    };
+    const scheduled = useFlowStore((s) => hasSchedule(s.nodes));
 
     return (
         <div className="flex h-full flex-col bg-background">
@@ -48,74 +34,59 @@ export function FlowPanel() {
                             className="min-h-16"
                         />
                     </Field>
-                    <Field label="Se ejecuta">
-                        <Tabs value={trigger.type} onValueChange={changeType}>
-                            <TabsList className="w-full">
-                                <TabsTrigger value="manual">Manual</TabsTrigger>
-                                <TabsTrigger value="cron">Programado</TabsTrigger>
-                            </TabsList>
-                        </Tabs>
+                    <Field label="Cuándo se ejecuta">
+                        <Triggers />
                     </Field>
-                    {trigger.type === 'cron' && <CronFields trigger={trigger} />}
+                    {scheduled && <ActiveRow />}
                 </div>
             </PanelScroll>
         </div>
     );
 }
 
-function CronFields({ trigger }: { trigger: Cron }) {
-    const setTrigger = useFlowStore((s) => s.setTrigger);
-    const defaultTimezone = useUserStore((s) => s.timezone);
-    const change = (patch: Partial<Cron>) => setTrigger({ ...trigger, ...patch });
+/** Los disparadores del flujo: un clic abre el suyo. */
+function Triggers() {
+    const specs = useNodeSpecs();
+    const nodes = useFlowStore((s) => s.nodes);
+    const { add, openNode } = useEditor();
+    const triggers = triggersOf(nodes, specs);
+    const schedule = specs.find((s) => s.type === SCHEDULE);
 
     return (
-        <>
-            <ActiveRow />
-            <Field label="Expresión cron" help={<NextRun trigger={trigger} />}>
-                <Input
-                    aria-label="Expresión cron"
-                    value={trigger.expression}
-                    onChange={(e) => change({ expression: e.target.value })}
-                    className="font-mono"
-                />
-            </Field>
-            <Field label="Zona horaria">
-                <TimezoneSelect
-                    value={trigger.timezone || defaultTimezone}
-                    onChange={(timezone) => change({ timezone })}
-                />
-            </Field>
-            <DateRow
-                label="Empieza"
-                empty="Desde ahora"
-                value={trigger.starts_at}
-                onChange={(starts_at) => change({ starts_at })}
-            />
-            <DateRow
-                label="Termina"
-                empty="Nunca"
-                value={trigger.expires_at}
-                onChange={(expires_at) => change({ expires_at })}
-            />
-            <Field label="Máximo de ejecuciones">
-                <Input
-                    type="number"
-                    min={1}
-                    placeholder="Sin límite"
-                    aria-label="Máximo de ejecuciones"
-                    value={trigger.max_runs ?? ''}
-                    onChange={(e) => change({ max_runs: Number(e.target.value) || undefined })}
-                    className="w-28"
-                />
-            </Field>
-        </>
+        <div className="flex flex-col items-start gap-1">
+            {triggers.map(({ id, type, data }) => {
+                const spec = specs.find((s) => s.type === type);
+                const Icon = nodeIcon(spec?.icon);
+                return (
+                    <Button
+                        key={id}
+                        variant="outline"
+                        size="sm"
+                        className="w-full justify-start font-normal"
+                        onClick={() => openNode(id)}
+                    >
+                        <Icon style={{ color: spec?.color }} />
+                        <span className="flex-1 truncate text-left">{data.label}</span>
+                        <span className="font-mono text-xs text-muted-foreground">{data.config.expression}</span>
+                        <ChevronRight className="text-muted-foreground" />
+                    </Button>
+                );
+            })}
+            {!triggers.length && <p>Solo cuando pulsas «Ejecutar».</p>}
+            {schedule && (
+                <Button variant="ghost" size="xs" className="-ml-2" onClick={() => add(schedule)}>
+                    <Plus />
+                    Añadir un horario
+                </Button>
+            )}
+        </div>
     );
 }
 
-/** Pausar un flujo programado sin perder su horario. */
+/** Pausar un flujo programado sin perder sus horarios. */
 function ActiveRow() {
     const dirty = useFlowDirty(useTabId());
-    const saved = useFlowStore((s) => s.savedTrigger.type === 'cron');
+    const saved = useFlowStore((s) => s.savedWithSchedule);
     const active = useFlowStore((s) => s.schedule !== null);
     const setActive = useFlowStore((s) => s.setActive);
     return (
@@ -136,81 +107,11 @@ function ActiveRow() {
     );
 }
 
-/** Cuándo se ejecutaría con lo que hay escrito. */
-function NextRun({ trigger }: { trigger: Cron }) {
-    const [result, setResult] = useState<{ text: string; error?: boolean } | null>(null);
-    useEffect(() => {
-        let current = true;
-        const show = (next: typeof result) => current && setResult(next);
-        api.scheduler.nextRun(trigger).then(
-            (next) =>
-                show({ text: next ? `Próxima ejecución: ${soon(next)}` : 'Con estas fechas no se ejecutará nunca.' }),
-            (error) => show({ text: errorMessage(error), error: true })
-        );
-        return () => {
-            current = false;
-        };
-    }, [trigger]);
-    return result && <span className={result.error ? 'text-destructive' : undefined}>{result.text}</span>;
-}
-
-function Field({ label, help, children }: { label: string; help?: ReactNode; children: ReactNode }) {
+function Field({ label, children }: { label: string; children: ReactNode }) {
     return (
         <div className="space-y-1">
             <Label className="text-[13px] font-normal text-muted-foreground">{label}</Label>
             {children}
-            {help && <p className="text-[11px] leading-4 text-muted-foreground">{help}</p>}
-        </div>
-    );
-}
-
-/** El momento de ahora, como lo escribe un campo de fecha y hora. */
-function now() {
-    const date = new Date();
-    return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
-}
-
-/** WebKit dibuja la fecha de hoy en un campo vacío, así que el campo solo aparece al poner una. */
-function DateRow({
-    label,
-    empty,
-    value,
-    onChange,
-}: {
-    label: string;
-    empty: string;
-    value?: string;
-    onChange: (value?: string) => void;
-}) {
-    return (
-        <div className="flex min-h-7 items-center justify-between gap-2">
-            <span className="text-muted-foreground">{label}</span>
-            {value ? (
-                <span className="flex items-center gap-1">
-                    <Input
-                        type="datetime-local"
-                        aria-label={label}
-                        value={value}
-                        onChange={(e) => onChange(e.target.value || undefined)}
-                    />
-                    <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label={`Quitar la fecha: ${label}`}
-                        onClick={() => onChange(undefined)}
-                    >
-                        <X />
-                    </Button>
-                </span>
-            ) : (
-                <span className="flex items-center gap-1">
-                    {empty}
-                    <Button variant="ghost" size="xs" className="-mr-2" onClick={() => onChange(now())}>
-                        <Plus />
-                        Poner fecha
-                    </Button>
-                </span>
-            )}
         </div>
     );
 }

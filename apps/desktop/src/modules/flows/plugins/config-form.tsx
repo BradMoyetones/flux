@@ -8,6 +8,8 @@ import { Switch } from '@flux/ui/switch';
 import { Textarea } from '@flux/ui/textarea';
 import { KeyValueBuilder } from '../ui/components/key-value-builder';
 import { activeFields, fieldChoices, fieldValue } from './specs';
+import { DateTimeField } from './date-time-field';
+import { CronField, TimezoneField } from './schedule-fields';
 import { SecretField } from './secret-field';
 import { WhatsAppAccountField, WhatsAppContactField, WhatsAppGroupField } from './whatsapp-fields';
 
@@ -23,6 +25,8 @@ export interface CustomFieldProps {
 
 /** Campos que no se pueden dibujar solo con su descripción. */
 const CUSTOM_FIELDS: Record<string, React.ComponentType<CustomFieldProps>> = {
+    cron: CronField,
+    timezone: TimezoneField,
     'whatsapp-account': WhatsAppAccountField,
     'whatsapp-group': WhatsAppGroupField,
     'whatsapp-contact': WhatsAppContactField,
@@ -100,7 +104,7 @@ interface FieldProps {
 }
 
 /** Los controles cortos van en la misma línea que su nombre. */
-const SHORT = ['toggle', 'select', 'number'];
+const SHORT = ['toggle', 'select', 'number', 'dateTime'];
 
 function FieldRow(props: FieldProps) {
     const { field, value, onChange } = props;
@@ -177,6 +181,8 @@ function FieldControl({ id, field, value, config, onChange }: FieldProps & { id:
                     className="w-24 text-right tabular-nums"
                 />
             );
+        case 'dateTime':
+            return <DateTimeField id={id} empty={placeholder} value={text} onChange={set} />;
         case 'secret':
             return <SecretField id={id} value={text} onChange={set} />;
         case 'custom': {

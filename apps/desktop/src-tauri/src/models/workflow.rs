@@ -7,10 +7,17 @@ use serde_json::{json, Map, Value};
 use crate::errors::AppError;
 
 /// Versión del formato `.flux` que escribe esta app. Un archivo sin versión es la 0.
-pub const SCHEMA_VERSION: u64 = 2;
+pub const SCHEMA_VERSION: u64 = 3;
 
 /// `MIGRATIONS[n]` lleva un archivo de la versión `n` a la `n + 1`.
-const MIGRATIONS: [fn(&mut Value); SCHEMA_VERSION as usize] = [v0_to_v1, v1_to_v2];
+const MIGRATIONS: [fn(&mut Value); SCHEMA_VERSION as usize] = [v0_to_v1, v1_to_v2, v2_to_v3];
+
+/// El tipo del nodo que lanza el flujo a unas horas.
+pub const SCHEDULE: &str = "schedule";
+
+/// El id que recibe el horario de un flujo anterior a la v3. Es fijo: el archivo se vuelve a
+/// convertir cada vez que se abre, hasta que se guarda.
+pub const MIGRATED_SCHEDULE: &str = "trigger";
 
 fn current_version() -> u64 {
     SCHEMA_VERSION
@@ -38,35 +45,8 @@ pub struct Workflow {
     pub path: Option<String>,
     #[serde(default)]
     pub metadata: Option<WorkflowMetadata>,
-    pub trigger: Trigger,
     pub nodes: Vec<Node>,
     pub edges: Vec<Edge>,
-}
-
-#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
-#[serde(tag = "type", rename_all = "camelCase")]
-pub enum Trigger {
-    Manual {
-        #[serde(default)]
-        config: Option<Value>, // for backwards compatibility
-    },
-    Cron {
-        expression: String,
-        timezone: Option<String>,
-        starts_at: Option<String>,
-        expires_at: Option<String>,
-        max_runs: Option<u64>,
-    },
-    Webhook {
-        path: String,
-        method: Option<String>,
-    },
-}
-
-impl Default for Trigger {
-    fn default() -> Self {
-        Trigger::Manual { config: None }
-    }
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -161,6 +141,50 @@ fn v1_to_v2(file: &mut Value) {
     }
 }
 
+/// v3: cuándo se ejecuta un flujo pasa a ser un nodo. El horario que tenía queda delante de los
+/// nodos por los que empezaba. Uno manual sigue igual: sin disparadores se ejecuta entero.
+fn v2_to_v3(file: &mut Value) {
+    let Some(trigger) = file.as_object_mut().and_then(|f| f.remove("trigger")) else { return };
+    if trigger["type"] != "cron" {
+        return;
+    }
+    let nodes = file["nodes"].as_array().cloned().unwrap_or_default();
+    let exists = |id: &Value| nodes.iter().any(|n| n["id"] == *id);
+    let Some(edges) = file["edges"].as_array_mut() else { return };
+    let first: Vec<&Value> = nodes
+        .iter()
+        .filter(|n| !edges.iter().any(|e| e["target"] == n["id"] && exists(&e["source"])))
+        .collect();
+    for node in &first {
+        edges.push(json!({
+            "id": format!("{MIGRATED_SCHEDULE}-{}", node["id"].as_str().unwrap_or_default()),
+            "source": MIGRATED_SCHEDULE,
+            "target": node["id"],
+        }));
+    }
+
+    let along = |axis: &str| first.iter().map(|n| n["position"][axis].as_f64().unwrap_or(0.0)).collect::<Vec<_>>();
+    let x = along("x").into_iter().reduce(f64::min).map_or(0.0, |x| x - 272.0);
+    let y = along("y").iter().sum::<f64>() / first.len().max(1) as f64;
+    let name = ["horario".to_string()]
+        .into_iter()
+        .chain((2..).map(|n| format!("horario_{n}")))
+        .find(|name| !nodes.iter().any(|n| n["name"] == *name));
+    let text = |key: &str| trigger[key].as_str().unwrap_or_default();
+    let schedule = json!({
+        "id": MIGRATED_SCHEDULE, "type": SCHEDULE, "name": name, "label": "Horario",
+        "position": { "x": x, "y": y.round() },
+        "config": {
+            "expression": text("expression"), "timezone": text("timezone"),
+            "startsAt": text("starts_at"), "expiresAt": text("expires_at"),
+            "maxRuns": trigger["max_runs"].as_u64().unwrap_or(0),
+        },
+    });
+    if let Some(nodes) = file["nodes"].as_array_mut() {
+        nodes.insert(0, schedule);
+    }
+}
+
 /// Lleva el contenido de un `.flux` a la versión actual.
 fn migrate(file: &mut Value) -> Result<(), AppError> {
     if !file.is_object() {
@@ -216,16 +240,23 @@ impl Workflow {
         // Una conexión con un nodo que ya no existe no se ve en el editor: no es un daño.
         edges.retain(|e| ids.contains(&e.source) && ids.contains(&e.target));
 
-        let trigger = serde_json::from_value(file["trigger"].take()).unwrap_or_else(|e| {
-            problems.push(format!("No se pudo leer cuándo se ejecuta y ha quedado en manual: {e}"));
-            Trigger::default()
-        });
-
         file["nodes"] = json!([]);
         file["edges"] = json!([]);
-        file["trigger"] = json!(Trigger::default());
-        let workflow = Self { nodes, edges, trigger, ..serde_json::from_value(file)? };
+        let workflow = Self { nodes, edges, ..serde_json::from_value(file)? };
         Ok((workflow, problems))
+    }
+
+    /// Solo ese nodo y lo que cuelga de él. `None` si no está en el flujo.
+    pub fn starting_at(&self, id: &str) -> Option<Self> {
+        let mut reached = HashSet::from([self.nodes.iter().find(|n| n.id == id)?.id.as_str()]);
+        while let Some(edge) =
+            self.edges.iter().find(|e| reached.contains(e.source.as_str()) && !reached.contains(e.target.as_str()))
+        {
+            reached.insert(&edge.target);
+        }
+        let nodes = self.nodes.iter().filter(|n| reached.contains(n.id.as_str())).cloned().collect();
+        let edges = self.edges.iter().filter(|e| reached.contains(e.source.as_str())).cloned().collect();
+        Some(Self { nodes, edges, ..self.clone() })
     }
 
     /// Contenido que se escribe en el `.flux`. De lo que ya hay en `disk` conserva las
@@ -301,10 +332,49 @@ mod tests {
         let (flow, problems) = Workflow::from_saved(old_file()).unwrap();
         assert!(problems.is_empty(), "{problems:?}");
         assert_eq!(flow.schema_version, SCHEMA_VERSION);
-        assert_eq!(flow.nodes[0].name, "node_1");
-        assert_eq!(flow.nodes[1].name, "aviso");
+        assert_eq!(flow.nodes[1].name, "node_1");
+        assert_eq!(flow.nodes[2].name, "aviso");
         assert_eq!(flow.edges[0].source_handle.as_deref(), Some("true"));
-        assert!(matches!(flow.trigger, Trigger::Cron { .. }));
+    }
+
+    #[test]
+    fn the_schedule_of_older_files_becomes_a_node_before_the_first_ones() {
+        let mut file = old_file();
+        file["trigger"] = json!({ "type": "cron", "expression": "0 8 * * *", "timezone": null, "expires_at": "2030-01-01T00:00", "max_runs": 5 });
+        file["nodes"].as_array_mut().unwrap().push(json!({ "id": "c", "name": "horario", "type": "wait", "position": { "x": 100, "y": 101 } }));
+        let (flow, _) = Workflow::from_saved(file.clone()).unwrap();
+        let schedule = &flow.nodes[0];
+        assert_eq!((schedule.node_type.as_str(), schedule.name.as_str()), (SCHEDULE, "horario_2"));
+        assert_eq!(schedule.config, json!({
+            "expression": "0 8 * * *", "timezone": "", "startsAt": "", "expiresAt": "2030-01-01T00:00", "maxRuns": 5,
+        }));
+        let position = schedule.position.as_ref().unwrap();
+        assert_eq!((position.x, position.y), (-271.0, 52.0));
+        // Solo delante de los que no dependían de otro.
+        let targets: Vec<_> = flow.edges.iter().filter(|e| e.source == schedule.id).map(|e| e.target.as_str()).collect();
+        assert_eq!(targets, ["a", "c"]);
+        // Al guardar encima del archivo antiguo, el horario de antes no vuelve.
+        assert!(flow.to_saved(Some(file.clone())).unwrap().get("trigger").is_none());
+
+        file["trigger"] = json!({ "type": "manual" });
+        assert_eq!(Workflow::from_saved(file).unwrap().0.nodes.len(), 3);
+    }
+
+    #[test]
+    fn a_run_only_takes_what_hangs_from_its_trigger() {
+        let node = |id: &str| json!({ "id": id, "type": "wait" });
+        let edge = |a: &str, b: &str| json!({ "id": format!("{a}{b}"), "source": a, "target": b });
+        let (flow, _) = Workflow::from_saved(json!({
+            "schemaVersion": SCHEMA_VERSION,
+            "nodes": (["t", "u", "a", "b", "suelto"].map(node)),
+            "edges": [edge("a", "b"), edge("t", "a"), edge("u", "b")],
+        }))
+        .unwrap();
+        let from_t = flow.starting_at("t").unwrap();
+        assert_eq!(from_t.nodes.iter().map(|n| n.id.as_str()).collect::<Vec<_>>(), ["t", "a", "b"]);
+        assert_eq!(from_t.edges.len(), 2, "lo que llega desde el otro disparador no se espera");
+        assert_eq!(flow.starting_at("u").unwrap().nodes.len(), 2);
+        assert!(flow.starting_at("nadie").is_none());
     }
 
     #[test]
@@ -318,6 +388,7 @@ mod tests {
             { "id": "c", "type": "whatsapp", "label": "WA", "config": { "message": "hola" } },
         ]);
         file["edges"] = json!([]);
+        file["trigger"] = json!({ "type": "manual" });
         let (flow, problems) = Workflow::from_saved(file).unwrap();
         assert!(problems.is_empty(), "{problems:?}");
         assert_eq!(flow.nodes[0].config, json!({
@@ -344,15 +415,14 @@ mod tests {
     #[test]
     fn damaged_parts_are_left_out_and_reported() {
         let mut file = old_file();
-        file["trigger"] = json!({ "type": "cron" });
+        file["trigger"] = json!({ "type": "manual" });
         file["nodes"].as_array_mut().unwrap().push(json!({ "id": "c", "label": "Roto" }));
         file["edges"].as_array_mut().unwrap().push(json!({ "id": "f", "source": "b", "target": "c" }));
 
         let (flow, problems) = Workflow::from_saved(file).unwrap();
         assert_eq!(flow.nodes.len(), 2);
         assert_eq!(flow.edges.len(), 1, "la conexión con el nodo roto también se va");
-        assert!(matches!(flow.trigger, Trigger::Manual { .. }));
-        assert_eq!(problems.len(), 2, "{problems:?}");
+        assert_eq!(problems.len(), 1, "{problems:?}");
         assert!(problems[0].contains("Roto"));
         assert!(Workflow::from_saved(json!([])).is_err());
     }
@@ -361,6 +431,7 @@ mod tests {
     fn saving_keeps_statistics_and_unknown_fields() {
         let mut disk = old_file();
         disk["color"] = json!("azul");
+        disk["trigger"] = json!({ "type": "manual" });
         disk["nodes"][0]["notes"] = json!("no tocar");
         let (mut flow, _) = Workflow::from_saved(disk.clone()).unwrap();
         flow.path = Some("/ws/a.flux".into());

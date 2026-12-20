@@ -1,16 +1,16 @@
-//! Scheduler de workflows con trigger `cron`.
+//! Lanza los flujos a la hora que dicen sus nodos «Horario». Cada nodo lleva su propia cuenta.
 //!
-//! Reglas de los campos opcionales del trigger (`null` = sin restricción):
+//! Reglas de los campos opcionales del nodo (vacío o 0 = sin restricción):
 //!
-//! | campo        | `null`                      | no `null`                                              |
+//! | campo        | vacío                       | con valor                                              |
 //! |--------------|-----------------------------|--------------------------------------------------------|
-//! | `starts_at`  | activo desde que se programa| los ticks anteriores a esa fecha se ignoran            |
-//! | `expires_at` | nunca expira                | pasada la fecha → se desprograma (`expired`)           |
-//! | `max_runs`   | ilimitado                   | contador persistido; al alcanzarlo → `completed`       |
+//! | `startsAt`   | activo desde que se programa| los ticks anteriores a esa fecha se ignoran            |
+//! | `expiresAt`  | nunca expira                | pasada la fecha → se desprograma (`expired`)           |
+//! | `maxRuns`    | ilimitado                   | contador persistido; al alcanzarlo → `completed`       |
 //! | `timezone`   | zona por defecto de la config (America/Bogota) | cron y fechas se interpretan en esa zona |
 //!
 //! Las fechas sin offset (lo que envía `<input type="datetime-local">`) se interpretan
-//! en la zona horaria del trigger. Las que traen offset/`Z` (RFC 3339) se respetan tal cual.
+//! en la zona horaria del nodo. Las que traen offset/`Z` (RFC 3339) se respetan tal cual.
 //!
 //! Persistencia: los workflows programados (y su contador de ejecuciones) se guardan en
 //! `scheduler-state.json` y se **restauran al arrancar** (`restore`). Cada entrada guarda
@@ -30,8 +30,11 @@ use tokio_cron_scheduler::{Job, JobScheduler};
 use uuid::Uuid;
 
 use crate::core::runs;
+use crate::engine::context::ExecutionContext;
+use crate::engine::interpolate::resolve_fields;
 use crate::errors::AppError;
-use crate::models::workflow::{Trigger, Workflow};
+use crate::models::workflow::{Workflow, MIGRATED_SCHEDULE, SCHEDULE};
+use crate::plugins::trigger;
 use crate::storage::file_scanner::write_atomic;
 
 pub const STATE_FILE: &str = "scheduler-state.json";
@@ -46,17 +49,43 @@ enum ScheduleStatus {
     Completed,
 }
 
+/// Un nodo «Horario» de un flujo programado.
 #[derive(Serialize, Deserialize, Clone)]
 struct ScheduleEntry {
     #[serde(deserialize_with = "read_workflow")]
     workflow: Workflow,
+    /// El id del nodo. Antes de la v3 el horario era del flujo, y al convertirlo recibe este.
+    #[serde(default = "migrated_schedule")]
+    node_id: String,
     runs: u64,
     status: ScheduleStatus,
 }
 
+fn migrated_schedule() -> String {
+    MIGRATED_SCHEDULE.to_string()
+}
+
+impl ScheduleEntry {
+    fn key(&self) -> String {
+        format!("{}/{}", self.workflow.id, self.node_id)
+    }
+
+    fn config(&self) -> &serde_json::Value {
+        self.workflow.nodes.iter().find(|n| n.id == self.node_id).map_or(&serde_json::Value::Null, |n| &n.config)
+    }
+}
+
 #[derive(Serialize, Default)]
 struct StateFile {
+    /// Por flujo y nodo (`ScheduleEntry::key`).
     entries: HashMap<String, ScheduleEntry>,
+}
+
+impl StateFile {
+    /// Un flujo está activo mientras le quede algún horario que pueda saltar.
+    fn is_active(&self, workflow_id: &str) -> bool {
+        self.entries.values().any(|e| e.workflow.id == workflow_id && e.status == ScheduleStatus::Active)
+    }
 }
 
 /// Un flujo programado se ejecuta sin nadie delante: si le falta una parte, no se restaura.
@@ -88,8 +117,8 @@ fn parse_state(content: &str) -> (StateFile, Vec<String>) {
         .into_iter()
         .filter_map(|(id, entry)| {
             let name = entry["workflow"]["name"].as_str().unwrap_or(&id).to_string();
-            match serde_json::from_value(entry) {
-                Ok(entry) => Some((id, entry)),
+            match serde_json::from_value::<ScheduleEntry>(entry) {
+                Ok(entry) => Some((entry.key(), entry)),
                 Err(e) => {
                     problems.push(format!("'{name}': {e}"));
                     None
@@ -100,7 +129,7 @@ fn parse_state(content: &str) -> (StateFile, Vec<String>) {
     (StateFile { entries }, problems)
 }
 
-// ──── Trigger validado ────
+// ──── Horario validado ────
 
 #[derive(Debug)]
 struct ParsedSchedule {
@@ -116,11 +145,11 @@ fn parse_tz(name: &str) -> Result<Tz, AppError> {
         .map_err(|_| AppError::InvalidConfig(format!("Zona horaria desconocida: '{name}'")))
 }
 
-/// `None` para vacío/null; `Err` para un valor presente pero ilegible.
-fn parse_datetime(raw: &Option<String>, tz: Tz, field: &str) -> Result<Option<DateTime<Utc>>, AppError> {
-    let Some(raw) = raw.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
+/// `None` para vacío; `Err` para un valor presente pero ilegible.
+fn parse_datetime(raw: &str, tz: Tz, field: &str) -> Result<Option<DateTime<Utc>>, AppError> {
+    if raw.is_empty() {
         return Ok(None);
-    };
+    }
 
     if let Ok(dt) = DateTime::parse_from_rfc3339(raw) {
         return Ok(Some(dt.with_timezone(&Utc)));
@@ -137,36 +166,34 @@ fn parse_datetime(raw: &Option<String>, tz: Tz, field: &str) -> Result<Option<Da
     Err(AppError::InvalidConfig(format!("'{field}' tiene un formato de fecha inválido: '{raw}'")))
 }
 
-fn parse_schedule(trigger: &Trigger, default_tz: &str) -> Result<ParsedSchedule, AppError> {
-    let Trigger::Cron { expression, timezone, starts_at, expires_at, max_runs } = trigger else {
-        return Err(AppError::InvalidConfig("El workflow no tiene un trigger de tipo cron".into()));
-    };
+/// `config` es la de un nodo «Horario».
+fn parse_schedule(config: &serde_json::Value, default_tz: &str) -> Result<ParsedSchedule, AppError> {
+    // Se lee antes de que el flujo empiece: todavía no hay datos que insertar.
+    let nothing = ExecutionContext::new(Arc::new(|_| Err("Un horario no puede usar variables".into())), Arc::new(|_| None));
+    let config = resolve_fields(&trigger::schedule().fields, config, &nothing).map_err(AppError::InvalidConfig)?;
+    let text = |key: &str| config[key].as_str().unwrap_or_default().trim();
 
-    let tz_name = timezone.as_deref().map(str::trim).filter(|s| !s.is_empty()).unwrap_or(default_tz);
-    let tz = parse_tz(tz_name)?;
+    let tz = parse_tz(Some(text("timezone")).filter(|s| !s.is_empty()).unwrap_or(default_tz))?;
 
-    let mut cron_expr = expression.trim().to_string();
-    if cron_expr.is_empty() {
-        return Err(AppError::InvalidConfig("La expresión cron está vacía".into()));
-    }
+    let mut cron_expr = text("expression").to_string();
     // tokio-cron-scheduler exige 6 campos (con segundos). Un cron UNIX de 5 campos
     // se interpreta en el segundo 0.
     if cron_expr.split_whitespace().count() == 5 {
         cron_expr = format!("0 {cron_expr}");
     }
 
-    let starts_at = parse_datetime(starts_at, tz, "Inicia en")?;
-    let expires_at = parse_datetime(expires_at, tz, "Expira en")?;
+    let starts_at = parse_datetime(text("startsAt"), tz, "Empieza")?;
+    let expires_at = parse_datetime(text("expiresAt"), tz, "Termina")?;
     if let (Some(s), Some(e)) = (starts_at, expires_at) {
         if e <= s {
-            return Err(AppError::InvalidConfig("La fecha de expiración debe ser posterior a la de inicio".into()));
+            return Err(AppError::InvalidConfig("«Termina» debe ser posterior a «Empieza»".into()));
         }
     }
-    if *max_runs == Some(0) {
-        return Err(AppError::InvalidConfig("El máximo de ejecuciones debe ser al menos 1 (o vacío para ilimitado)".into()));
-    }
+    let max_runs = config["maxRuns"]
+        .as_u64()
+        .ok_or_else(|| AppError::InvalidConfig("El máximo de ejecuciones debe ser un número entero, o 0 sin límite".into()))?;
 
-    Ok(ParsedSchedule { cron_expr, tz, starts_at, expires_at, max_runs: *max_runs })
+    Ok(ParsedSchedule { cron_expr, tz, starts_at, expires_at, max_runs: Some(max_runs).filter(|m| *m > 0) })
 }
 
 /// Cuándo le toca, con las mismas reglas que aplica `on_tick`.
@@ -181,16 +208,42 @@ fn next_run(schedule: &ParsedSchedule, now: DateTime<Utc>) -> Result<Option<Date
     Ok(next.filter(|n| schedule.expires_at.is_none_or(|e| *n < e)))
 }
 
-/// Comprueba un trigger que todavía no se ha guardado y dice cuándo se ejecutaría.
-pub fn preview(trigger: &Trigger, default_tz: &str) -> Result<Option<DateTime<Utc>>, AppError> {
-    next_run(&parse_schedule(trigger, default_tz)?, Utc::now())
+/// Comprueba un horario que todavía no se ha guardado y dice cuándo saltaría.
+pub fn preview(config: &serde_json::Value, default_tz: &str) -> Result<Option<DateTime<Utc>>, AppError> {
+    next_run(&parse_schedule(config, default_tz)?, Utc::now())
 }
 
-/// Guardar un flujo activo lo reprograma: solo vuelve a contar desde cero si cambió cuándo se ejecuta.
-fn runs_to_keep(previous: Option<&ScheduleEntry>, workflow: &Workflow) -> u64 {
-    previous
-        .filter(|e| e.status == ScheduleStatus::Active && e.workflow.trigger == workflow.trigger)
-        .map_or(0, |e| e.runs)
+/// Los horarios de un flujo que se programa. Guardar uno activo lo reprograma, y entonces un
+/// horario que no cambió sigue con su cuenta, o terminado si ya lo estaba. Los demás empiezan de cero.
+fn entries_for(
+    workflow: &Workflow,
+    state: &StateFile,
+    default_tz: &str,
+    now: DateTime<Utc>,
+) -> Result<Vec<ScheduleEntry>, AppError> {
+    let saving_again = state.is_active(&workflow.id);
+    let nodes = workflow.nodes.iter().filter(|n| n.node_type == SCHEDULE);
+    nodes
+        .map(|node| {
+            let schedule = parse_schedule(&node.config, default_tz)
+                .and_then(|schedule| next_run(&schedule, now).map(|_| schedule))
+                .map_err(|e| AppError::InvalidConfig(format!("«{}»: {e}", node.label)))?;
+            let mut entry = ScheduleEntry {
+                workflow: workflow.clone(),
+                node_id: node.id.clone(),
+                runs: 0,
+                status: ScheduleStatus::Active,
+            };
+            let before = state.entries.get(&entry.key()).filter(|e| saving_again && e.config() == &node.config);
+            if let Some(before) = before {
+                (entry.runs, entry.status) = (before.runs, before.status);
+            }
+            if entry.status == ScheduleStatus::Active && schedule.expires_at.is_some_and(|e| e <= now) {
+                entry.status = ScheduleStatus::Expired;
+            }
+            Ok(entry)
+        })
+        .collect()
 }
 
 /// Un flujo activo y cuándo le toca.
@@ -213,6 +266,8 @@ struct SchedulerStatusEvent {
 #[derive(Serialize, Clone)]
 struct TickEvent {
     workflow_id: String,
+    /// El nodo «Horario» que saltó.
+    node_id: String,
 }
 
 struct Inner {
@@ -271,53 +326,50 @@ impl SchedulerService {
             .map_err(|e| AppError::Scheduler(format!("Scheduler start failed: {e}")))
     }
 
-    /// Reprograma al arrancar todos los workflows que estaban activos. No reinicia
-    /// los contadores de `max_runs`.
+    /// Reprograma al arrancar todos los flujos que estaban activos. No reinicia sus cuentas.
     pub async fn restore(&self) {
-        let active: Vec<Workflow> = {
+        let active: Vec<ScheduleEntry> = {
             let mut state = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
-            // Las entradas ya expiradas/completadas no se restauran (ya se avisó al usuario).
-            state.entries.retain(|_, e| e.status == ScheduleStatus::Active);
-            state.entries.values().map(|e| e.workflow.clone()).collect()
+            let active: Vec<_> = state.entries.values().filter(|e| e.status == ScheduleStatus::Active).cloned().collect();
+            // De un flujo terminado ya se avisó. Si solo terminó uno de sus horarios, se recuerda.
+            state.entries.retain(|_, e| active.iter().any(|a| a.workflow.id == e.workflow.id));
+            active
         };
         self.inner.persist();
 
-        for workflow in active {
-            let id = workflow.id.clone();
-            let name = workflow.name.clone();
-            match self.inner.register_job(&workflow).await {
+        for entry in active {
+            let name = &entry.workflow.name;
+            match self.inner.register_job(&entry).await {
                 Ok(()) => tracing::info!("Scheduler: workflow '{name}' restaurado"),
-                Err(e) => tracing::error!("Scheduler: no se pudo restaurar '{name}' ({id}): {e}"),
+                Err(e) => tracing::error!("Scheduler: no se pudo restaurar '{name}' ({}): {e}", entry.key()),
             }
         }
     }
 
-    /// Programa (o reprograma) un workflow. Es idempotente: si ya había un job para
-    /// este workflow se elimina primero.
+    /// Programa (o reprograma) todos los horarios de un flujo. Lo que hubiera de antes se quita.
     pub async fn schedule_workflow(&self, workflow: Workflow) -> Result<(), AppError> {
         let default_tz = crate::storage::config::get_default_timezone(&self.inner.app);
-        let parsed = parse_schedule(&workflow.trigger, &default_tz)?;
-        if let Some(exp) = parsed.expires_at {
-            if exp <= Utc::now() {
-                return Err(AppError::InvalidConfig("La fecha de expiración ya pasó".into()));
-            }
+        let id = workflow.id.clone();
+        let entries = {
+            let state = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
+            entries_for(&workflow, &state, &default_tz, Utc::now())?
+        };
+        if !entries.iter().any(|e| e.status == ScheduleStatus::Active) {
+            self.unschedule_workflow(&id).await?;
+            return Err(AppError::InvalidConfig("Ningún horario volverá a saltar: revisa cuándo terminan".into()));
         }
 
-        let id = workflow.id.clone();
-        self.inner.remove_job(&id).await?;
-
-        // El estado se inserta ANTES de registrar el job para que un tick inmediato lo encuentre.
+        self.inner.forget(&id).await?;
+        // El estado se inserta ANTES de registrar los jobs para que un tick inmediato lo encuentre.
         {
             let mut state = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
-            let runs = runs_to_keep(state.entries.get(&id), &workflow);
-            state.entries.insert(
-                id.clone(),
-                ScheduleEntry { workflow: workflow.clone(), runs, status: ScheduleStatus::Active },
-            );
+            state.entries.extend(entries.iter().map(|e| (e.key(), e.clone())));
         }
-        if let Err(e) = self.inner.register_job(&workflow).await {
-            self.inner.state.lock().unwrap_or_else(|e| e.into_inner()).entries.remove(&id);
-            return Err(e);
+        for entry in entries.iter().filter(|e| e.status == ScheduleStatus::Active) {
+            if let Err(e) = self.inner.register_job(entry).await {
+                self.inner.forget(&id).await?;
+                return Err(e);
+            }
         }
         self.inner.persist();
         self.inner.emit_status(&id, "scheduled");
@@ -325,36 +377,37 @@ impl SchedulerService {
     }
 
     pub async fn unschedule_workflow(&self, workflow_id: &str) -> Result<(), AppError> {
-        let had_job = self.inner.remove_job(workflow_id).await?;
-        let had_entry = {
-            let mut state = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
-            state.entries.remove(workflow_id).is_some()
-        };
-        if had_entry {
+        if self.inner.forget(workflow_id).await? {
             self.inner.persist();
-        }
-        if had_job || had_entry {
             self.inner.emit_status(workflow_id, "unscheduled");
         }
         Ok(())
     }
 
-    /// Flujos programados y activos, estén o no restaurados todavía.
-    pub fn active_workflows(&self) -> Vec<Workflow> {
+    /// Los horarios que pueden saltar, estén o no restaurados todavía, agrupados por flujo.
+    fn active_entries(&self) -> Vec<Vec<ScheduleEntry>> {
         let state = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
-        state
-            .entries
-            .values()
-            .filter(|e| e.status == ScheduleStatus::Active)
-            .map(|e| e.workflow.clone())
-            .collect()
+        let mut flows: HashMap<&str, Vec<ScheduleEntry>> = HashMap::new();
+        for entry in state.entries.values().filter(|e| e.status == ScheduleStatus::Active) {
+            flows.entry(&entry.workflow.id).or_default().push(entry.clone());
+        }
+        flows.into_values().collect()
     }
 
+    pub fn active_workflows(&self) -> Vec<Workflow> {
+        self.active_entries().into_iter().filter_map(|mut entries| entries.pop()).map(|e| e.workflow).collect()
+    }
+
+    /// Los flujos activos, con lo primero que le toque a cada uno.
     pub fn scheduled(&self) -> Vec<Scheduled> {
         let default_tz = crate::storage::config::get_default_timezone(&self.inner.app);
-        self.active_workflows()
+        self.active_entries()
             .into_iter()
-            .map(|w| Scheduled { next_run: preview(&w.trigger, &default_tz).ok().flatten(), workflow_id: w.id, path: w.path })
+            .filter_map(|mut entries| {
+                let next_run = entries.iter().filter_map(|e| preview(e.config(), &default_tz).ok().flatten()).min();
+                let workflow = entries.pop()?.workflow;
+                Some(Scheduled { next_run, workflow_id: workflow.id, path: workflow.path })
+            })
             .collect()
     }
 
@@ -390,33 +443,42 @@ impl Inner {
         );
     }
 
-    /// Quita el job de cron (si existe). Devuelve si había uno.
-    async fn remove_job(&self, workflow_id: &str) -> Result<bool, AppError> {
-        let uuid = self.jobs.lock().await.remove(workflow_id);
-        match uuid {
-            Some(uuid) => {
-                self.scheduler
-                    .remove(&uuid)
-                    .await
-                    .map_err(|e| AppError::Scheduler(format!("Failed to remove job: {e}")))?;
-                Ok(true)
-            }
-            None => Ok(false),
+    /// Quita los horarios de un flujo, con sus jobs. Devuelve si tenía alguno.
+    async fn forget(&self, workflow_id: &str) -> Result<bool, AppError> {
+        let keys: Vec<String> = {
+            let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            state.entries.iter().filter(|(_, e)| e.workflow.id == workflow_id).map(|(key, _)| key.clone()).collect()
+        };
+        for key in &keys {
+            self.remove_job(key).await?;
+            self.state.lock().unwrap_or_else(|e| e.into_inner()).entries.remove(key);
         }
+        Ok(!keys.is_empty())
+    }
+
+    /// Quita el job de cron, si existe.
+    async fn remove_job(&self, key: &str) -> Result<(), AppError> {
+        let uuid = self.jobs.lock().await.remove(key);
+        if let Some(uuid) = uuid {
+            self.scheduler
+                .remove(&uuid)
+                .await
+                .map_err(|e| AppError::Scheduler(format!("Failed to remove job: {e}")))?;
+        }
+        Ok(())
     }
 
     /// Crea el job en el scheduler (sin tocar el estado persistido).
-    async fn register_job(self: &Arc<Self>, workflow: &Workflow) -> Result<(), AppError> {
+    async fn register_job(self: &Arc<Self>, entry: &ScheduleEntry) -> Result<(), AppError> {
         let default_tz = crate::storage::config::get_default_timezone(&self.app);
-        let parsed = parse_schedule(&workflow.trigger, &default_tz)?;
-        let workflow_id = workflow.id.clone();
+        let parsed = parse_schedule(entry.config(), &default_tz)?;
 
         let inner = Arc::clone(self);
-        let id_for_job = workflow_id.clone();
+        let key_for_job = entry.key();
         let job = Job::new_async_tz(parsed.cron_expr.as_str(), parsed.tz, move |_uuid, _lock| {
             let inner = Arc::clone(&inner);
-            let id = id_for_job.clone();
-            Box::pin(async move { inner.on_tick(&id).await })
+            let key = key_for_job.clone();
+            Box::pin(async move { inner.on_tick(&key).await })
         })
         .map_err(|e| AppError::InvalidConfig(format!("Expresión cron inválida '{}': {e}", parsed.cron_expr)))?;
 
@@ -425,23 +487,24 @@ impl Inner {
             .add(job)
             .await
             .map_err(|e| AppError::Scheduler(format!("Failed to add job: {e}")))?;
-        self.jobs.lock().await.insert(workflow_id, uuid);
+        self.jobs.lock().await.insert(entry.key(), uuid);
         Ok(())
     }
 
     /// Se ejecuta en cada tick del cron: aplica las reglas de fechas / máximo de
     /// ejecuciones antes de lanzar el workflow.
-    async fn on_tick(self: &Arc<Self>, workflow_id: &str) {
-        let (workflow, runs_so_far) = {
+    async fn on_tick(self: &Arc<Self>, key: &str) {
+        let entry = {
             let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            match state.entries.get(workflow_id) {
-                Some(e) if e.status == ScheduleStatus::Active => (e.workflow.clone(), e.runs),
+            match state.entries.get(key) {
+                Some(e) if e.status == ScheduleStatus::Active => e.clone(),
                 _ => return,
             }
         };
+        let workflow = &entry.workflow;
 
         let default_tz = crate::storage::config::get_default_timezone(&self.app);
-        let parsed = match parse_schedule(&workflow.trigger, &default_tz) {
+        let parsed = match parse_schedule(entry.config(), &default_tz) {
             Ok(p) => p,
             Err(e) => {
                 tracing::error!("Scheduler: configuración inválida para '{}': {e}", workflow.name);
@@ -455,26 +518,26 @@ impl Inner {
             return;
         }
         if parsed.expires_at.map(|x| now >= x).unwrap_or(false) {
-            self.finish(workflow_id, ScheduleStatus::Expired);
+            self.finish(&entry, ScheduleStatus::Expired);
             return;
         }
-        if parsed.max_runs.map(|m| runs_so_far >= m).unwrap_or(false) {
-            self.finish(workflow_id, ScheduleStatus::Completed);
+        if parsed.max_runs.map(|m| entry.runs >= m).unwrap_or(false) {
+            self.finish(&entry, ScheduleStatus::Completed);
             return;
         }
 
         // Política de solapamiento: skip.
-        if runs::is_running(&self.app, workflow_id) {
+        if runs::is_running(&self.app, &workflow.id) {
             tracing::warn!("Scheduler: '{}' sigue ejecutándose; tick omitido", workflow.name);
             return;
         }
 
-        let _ = self.app.emit("workflow://started-tick", TickEvent { workflow_id: workflow_id.to_string() });
-        match runs::start_run(&self.app, workflow, "cron") {
+        let _ = self.app.emit("workflow://started-tick", TickEvent { workflow_id: workflow.id.clone(), node_id: entry.node_id.clone() });
+        match runs::start_run(&self.app, workflow.clone(), Some(&entry.node_id), "cron") {
             Ok(()) => {
                 let reached_max = {
                     let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-                    match state.entries.get_mut(workflow_id) {
+                    match state.entries.get_mut(key) {
                         Some(entry) => {
                             entry.runs += 1;
                             parsed.max_runs.map(|m| entry.runs >= m).unwrap_or(false)
@@ -485,19 +548,20 @@ impl Inner {
                 self.persist();
                 if reached_max {
                     // Esta fue la última ejecución permitida: desprogramamos ya.
-                    self.finish(workflow_id, ScheduleStatus::Completed);
+                    self.finish(&entry, ScheduleStatus::Completed);
                 }
             }
             Err(AppError::AlreadyRunning(_)) => {}
-            Err(e) => tracing::error!("Scheduler: no se pudo lanzar el workflow {workflow_id}: {e}"),
+            Err(e) => tracing::error!("Scheduler: no se pudo lanzar '{}': {e}", workflow.name),
         }
     }
 
-    /// Marca el schedule como terminado (`expired` / `completed`) y quita el job.
-    fn finish(self: &Arc<Self>, workflow_id: &str, status: ScheduleStatus) {
+    /// Marca un horario como terminado (`expired` / `completed`) y quita su job.
+    fn finish(self: &Arc<Self>, entry: &ScheduleEntry, status: ScheduleStatus) {
+        let key = entry.key();
         {
             let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(entry) = state.entries.get_mut(workflow_id) {
+            if let Some(entry) = state.entries.get_mut(&key) {
                 entry.status = status;
             }
         }
@@ -508,146 +572,138 @@ impl Inner {
             ScheduleStatus::Completed => "completed",
             ScheduleStatus::Active => "scheduled",
         };
-        tracing::info!("Scheduler: workflow {workflow_id} → {label}");
+        tracing::info!("Scheduler: {key} → {label}");
 
         // Se quita el job desde otra tarea: no se elimina un job desde dentro de su propio callback.
         let inner = Arc::clone(self);
-        let id = workflow_id.to_string();
+        let workflow_id = entry.workflow.id.clone();
         tauri::async_runtime::spawn(async move {
-            if let Err(e) = inner.remove_job(&id).await {
-                tracing::error!("Scheduler: no se pudo quitar el job de {id}: {e}");
+            if let Err(e) = inner.remove_job(&key).await {
+                tracing::error!("Scheduler: no se pudo quitar el job de {key}: {e}");
             }
-            inner.emit_status(&id, label);
+            inner.emit_status(&workflow_id, label);
         });
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::models::workflow::Workflow;
+    use serde_json::{json, Value};
 
-    fn cron_workflow(
-        expr: &str,
-        tz: Option<&str>,
-        starts: Option<&str>,
-        expires: Option<&str>,
-        max: Option<u64>,
-    ) -> Workflow {
-        Workflow {
-            schema_version: crate::models::workflow::SCHEMA_VERSION,
-            id: "wf".into(),
-            name: "wf".into(),
-            description: None,
-            path: None,
-            metadata: None,
-            trigger: Trigger::Cron {
-                expression: expr.into(),
-                timezone: tz.map(String::from),
-                starts_at: starts.map(String::from),
-                expires_at: expires.map(String::from),
-                max_runs: max,
-            },
-            nodes: vec![],
-            edges: vec![],
-        }
+    use super::*;
+
+    fn cron(expr: &str, tz: &str, starts: &str, expires: &str, max: u64) -> Value {
+        json!({ "expression": expr, "timezone": tz, "startsAt": starts, "expiresAt": expires, "maxRuns": max })
+    }
+
+    /// Un flujo con un nodo «Horario» por cada (id, configuración).
+    fn workflow(schedules: &[(&str, Value)]) -> Workflow {
+        let nodes: Vec<_> =
+            schedules.iter().map(|(id, config)| json!({ "id": id, "type": SCHEDULE, "label": id, "config": config })).collect();
+        serde_json::from_value(json!({ "id": "wf", "nodes": nodes, "edges": [] })).unwrap()
+    }
+
+    fn at(date: &str) -> DateTime<Utc> {
+        DateTime::parse_from_rfc3339(date).unwrap().with_timezone(&Utc)
     }
 
     #[test]
     fn an_unreadable_entry_does_not_drop_the_others() {
-        // Formato de la v2.2.2, sin `schemaVersion`.
-        let good = serde_json::json!({
+        // Formato de la v2.2.2, sin `schemaVersion` y con el horario en el flujo.
+        let good = json!({
             "runs": 3, "status": "active",
             "workflow": { "id": "a", "name": "Bueno", "trigger": { "type": "cron", "expression": "0 9 * * *" }, "nodes": [], "edges": [] },
         });
         let mut bad = good.clone();
         bad["workflow"]["name"] = "Roto".into();
-        bad["workflow"]["nodes"] = serde_json::json!([{ "id": "n" }]);
+        bad["workflow"]["nodes"] = json!([{ "id": "n" }]);
 
-        let content = serde_json::json!({ "entries": { "a": good, "b": bad } }).to_string();
-        let (state, problems) = parse_state(&content);
-        assert_eq!(state.entries["a"].runs, 3);
-        assert!(!state.entries.contains_key("b"));
+        let (state, problems) = parse_state(&json!({ "entries": { "a": good, "b": bad } }).to_string());
+        assert_eq!(state.entries.len(), 1);
+        let entry = &state.entries["a/trigger"];
+        assert_eq!((entry.runs, entry.config()["expression"].as_str()), (3, Some("0 9 * * *")));
         assert!(problems.len() == 1 && problems[0].contains("Roto"), "{problems:?}");
+
+        // Lo que se guarda ahora se vuelve a leer igual.
+        let (again, problems) = parse_state(&serde_json::to_string(&state).unwrap());
+        assert!(problems.is_empty() && again.entries["a/trigger"].runs == 3, "{problems:?}");
     }
 
     #[test]
-    fn null_fields_mean_unbounded() {
-        let p = parse_schedule(&cron_workflow("0 9 * * *", None, None, None, None).trigger, "America/Bogota").unwrap();
-        assert_eq!(p.cron_expr, "0 0 9 * * *");
-        assert!(p.starts_at.is_none() && p.expires_at.is_none() && p.max_runs.is_none());
-        assert_eq!(p.tz, chrono_tz::America::Bogota);
+    fn empty_fields_mean_unbounded() {
+        for config in [json!({ "expression": "0 9 * * *" }), cron("0 9 * * *", "", "", "  ", 0)] {
+            let p = parse_schedule(&config, "America/Bogota").unwrap();
+            assert_eq!(p.cron_expr, "0 0 9 * * *");
+            assert!(p.starts_at.is_none() && p.expires_at.is_none() && p.max_runs.is_none());
+            assert_eq!(p.tz, chrono_tz::America::Bogota);
+        }
     }
 
     #[test]
-    fn empty_strings_are_treated_as_null() {
-        let p = parse_schedule(&cron_workflow("0 9 * * *", Some(""), Some(""), Some("  "), None).trigger, "America/Bogota").unwrap();
-        assert!(p.starts_at.is_none() && p.expires_at.is_none());
-        assert_eq!(p.tz, chrono_tz::America::Bogota);
-    }
-
-    #[test]
-    fn naive_dates_use_the_trigger_timezone() {
+    fn naive_dates_use_the_timezone_of_the_node_and_an_offset_is_respected() {
+        let starts = |tz, date, default| parse_schedule(&cron("0 9 * * *", tz, date, "", 0), default).unwrap().starts_at.unwrap();
         // 09:00 en Bogotá (UTC-5) == 14:00 UTC
-        let p = parse_schedule(
-            &cron_workflow("0 9 * * *", Some("America/Bogota"), Some("2030-01-01T09:00"), None, None).trigger,
-            "UTC",
-        )
-        .unwrap();
-        assert_eq!(p.starts_at.unwrap().to_rfc3339(), "2030-01-01T14:00:00+00:00");
-    }
-
-    #[test]
-    fn rfc3339_offset_is_respected() {
-        let p = parse_schedule(
-            &cron_workflow("0 9 * * *", None, Some("2030-01-01T09:00:00Z"), None, None).trigger,
-            "America/Bogota",
-        )
-        .unwrap();
-        assert_eq!(p.starts_at.unwrap().to_rfc3339(), "2030-01-01T09:00:00+00:00");
+        assert_eq!(starts("America/Bogota", "2030-01-01T09:00", "UTC"), at("2030-01-01T14:00:00Z"));
+        assert_eq!(starts("", "2030-01-01T09:00:00Z", "America/Bogota"), at("2030-01-01T09:00:00Z"));
     }
 
     #[test]
     fn rejects_bad_input() {
-        assert!(parse_schedule(&cron_workflow("0 9 * * *", Some("Mars/Base"), None, None, None).trigger, "UTC").is_err());
-        assert!(parse_schedule(&cron_workflow("0 9 * * *", None, Some("mañana"), None, None).trigger, "UTC").is_err());
-        assert!(parse_schedule(&cron_workflow("0 9 * * *", None, None, None, Some(0)).trigger, "UTC").is_err());
-        assert!(parse_schedule(&cron_workflow("", None, None, None, None).trigger, "UTC").is_err());
-        assert!(parse_schedule(
-            &cron_workflow("0 9 * * *", None, Some("2030-02-01T00:00"), Some("2030-01-01T00:00"), None).trigger,
-            "UTC"
-        )
-        .is_err());
-    }
-
-    #[test]
-    fn manual_trigger_is_not_schedulable() {
-        let mut wf = cron_workflow("0 9 * * *", None, None, None, None);
-        wf.trigger = Trigger::Manual { config: None };
-        assert!(parse_schedule(&wf.trigger, "UTC").is_err());
+        let bad = [
+            cron("0 9 * * *", "Mars/Base", "", "", 0),
+            cron("0 9 * * *", "", "mañana", "", 0),
+            cron("", "", "", "", 0),
+            cron("0 9 * * *", "", "2030-02-01T00:00", "2030-01-01T00:00", 0),
+            cron("{{vars.cuando}}", "", "", "", 0),
+            json!({ "expression": "0 9 * * *", "maxRuns": -1 }),
+        ];
+        for config in bad {
+            assert!(parse_schedule(&config, "UTC").is_err(), "{config}");
+        }
     }
 
     #[test]
     fn next_run_respects_the_start_and_end_dates() {
-        let now = DateTime::parse_from_rfc3339("2030-01-01T12:00:00Z").unwrap().with_timezone(&Utc);
         let next = |starts, expires| {
-            let trigger = cron_workflow("0 9 * * *", Some("America/Bogota"), starts, expires, None).trigger;
-            next_run(&parse_schedule(&trigger, "UTC").unwrap(), now).unwrap().map(|d| d.to_rfc3339())
+            let schedule = parse_schedule(&cron("0 9 * * *", "America/Bogota", starts, expires, 0), "UTC").unwrap();
+            next_run(&schedule, at("2030-01-01T12:00:00Z")).unwrap()
         };
         // 09:00 en Bogotá (UTC-5) == 14:00 UTC
-        assert_eq!(next(None, None).as_deref(), Some("2030-01-01T14:00:00+00:00"));
-        assert_eq!(next(Some("2030-01-05T09:00"), None).as_deref(), Some("2030-01-05T14:00:00+00:00"));
-        assert_eq!(next(None, Some("2030-01-01T08:00")), None);
-        assert!(preview(&cron_workflow("0 99 * * *", None, None, None, None).trigger, "UTC").is_err());
+        assert_eq!(next("", ""), Some(at("2030-01-01T14:00:00Z")));
+        assert_eq!(next("2030-01-05T09:00", ""), Some(at("2030-01-05T14:00:00Z")));
+        assert_eq!(next("", "2030-01-01T08:00"), None);
+        assert!(preview(&cron("0 99 * * *", "", "", "", 0), "UTC").is_err());
     }
 
     #[test]
-    fn saving_again_keeps_the_run_count_unless_the_schedule_changes() {
-        let workflow = cron_workflow("0 9 * * *", None, None, None, Some(5));
-        let entry = |status| ScheduleEntry { workflow: workflow.clone(), runs: 3, status };
-        assert_eq!(runs_to_keep(Some(&entry(ScheduleStatus::Active)), &workflow), 3);
-        assert_eq!(runs_to_keep(Some(&entry(ScheduleStatus::Completed)), &workflow), 0);
-        assert_eq!(runs_to_keep(Some(&entry(ScheduleStatus::Active)), &cron_workflow("0 8 * * *", None, None, None, Some(5))), 0);
-        assert_eq!(runs_to_keep(None, &workflow), 0);
+    fn saving_again_only_restarts_the_schedules_that_changed() {
+        let now = at("2030-01-01T12:00:00Z");
+        let flow = workflow(&[("diario", cron("0 9 * * *", "", "", "", 5)), ("una vez", cron("0 8 * * *", "", "", "", 1))]);
+        let mut state = StateFile::default();
+        for mut entry in entries_for(&flow, &state, "UTC", now).unwrap() {
+            assert!(entry.runs == 0 && entry.status == ScheduleStatus::Active);
+            (entry.runs, entry.status) = match entry.node_id.as_str() {
+                "diario" => (3, ScheduleStatus::Active),
+                _ => (1, ScheduleStatus::Completed),
+            };
+            state.entries.insert(entry.key(), entry);
+        }
+        let saved = |flow: &Workflow, state: &StateFile| -> Vec<_> {
+            entries_for(flow, state, "UTC", now).unwrap().iter().map(|e| (e.runs, e.status)).collect()
+        };
+        assert_eq!(saved(&flow, &state), [(3, ScheduleStatus::Active), (1, ScheduleStatus::Completed)], "el terminado no revive");
+
+        let changed = workflow(&[
+            ("diario", cron("0 10 * * *", "", "", "", 5)),
+            ("otro", cron("0 8 * * *", "", "", "2029-01-01T00:00", 0)),
+        ]);
+        assert_eq!(saved(&changed, &state), [(0, ScheduleStatus::Active), (0, ScheduleStatus::Expired)]);
+
+        // Con todo terminado, volver a activarlo es empezar de nuevo.
+        state.entries.values_mut().for_each(|e| e.status = ScheduleStatus::Completed);
+        assert_eq!(saved(&flow, &state), [(0, ScheduleStatus::Active); 2]);
+
+        let error = entries_for(&workflow(&[("Mal", cron("0 99 * * *", "", "", "", 0))]), &state, "UTC", now).err().unwrap();
+        assert!(error.to_string().starts_with("«Mal»"), "{error}");
     }
 }

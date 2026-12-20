@@ -34,6 +34,7 @@ pub fn get_handlers() -> impl Fn(tauri::ipc::Invoke) -> bool {
         workflows::cmd_save_workflow,
         workflows::cmd_rename_workflow,
         workflows::cmd_get_workflow,
+        workflows::cmd_upgrade_workflow,
         workflows::cmd_open_workspace,
         workflows::cmd_delete_workflow,
         execution::cmd_execute_workflow,

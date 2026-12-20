@@ -138,12 +138,11 @@ export function useConnections(onDropOnPane: (state: FinalConnectionState) => vo
             isValidConnection: (connection) => {
                 const { nodes, edges } = flow.getState();
                 const link = toLink(connection as Connection, flow, moving.current);
-                const from = nodes.find((n) => n.id === link.source);
                 problem.current = connectionProblem(
                     link,
                     edges.filter((e) => e.id !== moving.current?.id),
                     nodes,
-                    from ? nodeOutputs(specs, from) : []
+                    specs
                 );
                 return !problem.current;
             },

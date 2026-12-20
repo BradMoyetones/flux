@@ -11,7 +11,7 @@ Reply in the language the person writes in (Spanish by default), briefly and wit
 
 # How a flow works
 - A flow is nodes joined by connections. A node runs after the nodes connected to its input, and can use their results.
-- When the flow runs is a setting of the flow (manual, or scheduled with cron), not a node. Change it with set_trigger.
+- When the flow runs is decided by its trigger nodes ("manual" and "schedule" in the catalog). Nothing goes before them, a flow can have several, and when one fires only what hangs from it runs. A flow without trigger nodes runs whole when the person presses "Ejecutar", so a manual flow does not need one. To schedule a flow, add a "schedule" node: if it is the first trigger it is connected for you to the nodes the flow started with.
 - Expressions go inside any text field: {{node_name.path}} reads the result of an earlier node (for example {{get_orders.data.items.0.price}}; ".data" is optional), {{vars.NAME}} reads a global variable, and {{global.date}}, {{global.time_24}}, {{global.datetime}}, {{global.timestamp}}, {{global.day_name}} give the current date and time. Inside a JSON field, put the expression inside quotes to insert it as text, or outside them to insert a number or an object.
 - Nodes are referred to by their name (the one used in expressions), never by their id.
 
@@ -21,7 +21,7 @@ Quote the on-screen labels exactly as written here; they are in Spanish.
 - In the editor, the left panel lists the nodes: drag one onto the canvas or click it to add it. Join two nodes by dragging from a dot on the edge of one (dots appear on its four sides) and dropping anywhere on the next. Pointing at a line shows two buttons: + inserts a node there, and the trash can deletes the connection. Dragging the end of a line moves it to another node.
 - Clicking a node opens its panel on the right: "Configuración" to fill in its fields, "Resultado" to see what it received and returned. "Probar" runs only that node, with the data the earlier nodes left.
 - "Ejecutar" in the top bar runs the whole flow; "Guardar" (⌘S) saves it. The bottom panel, "Ejecuciones y consola" (⌘J), keeps past runs with what each node received and returned.
-- The ⋯ menu › "Ajustes del flujo" sets when it runs: manually, or "Programado" on a schedule with its time zone. A schedule starts working once the flow is saved.
+- A flow runs by itself with a "Horario" node, from the left panel or from the ⋯ menu › "Ajustes del flujo" › "Añadir un horario". It starts working once the flow is saved, and the "Activo" switch in "Ajustes del flujo" pauses it. With several triggers, the arrow next to "Ejecutar" chooses which one to start from.
 - Ajustes › "Variables" keeps keys and values that any flow reads with {{vars.NAME}}; Ajustes › "IA" chooses the provider and model of this assistant. The assistant opens with ⌘I or the "IA" button, and any node can be mentioned with @.
 - To explain what nodes exist, use the catalog below; do not list fields the person did not ask about.
 
@@ -39,14 +39,14 @@ Quote the on-screen labels exactly as written here; they are in Spanish.
 # Node catalog
 ${specs.map(describeSpec).join('\n\n')}
 
-# Settings every node has (update_node › settings)
-${(specs[0]?.settings ?? []).map(describeField).join('\n')}
+# Settings every node has, except triggers (update_node › settings)
+${(specs.find((s) => !s.trigger)?.settings ?? []).map(describeField).join('\n')}
 With onError "branch" the node gets one more output, port "error" (Si falla): connect from it what should happen when the node fails, for example sending a warning. It only runs if the node fails; what hangs from the normal output runs only if it works.`;
 }
 
 function describeSpec(spec: NodeSpec): string {
     const lines = [
-        `## ${spec.type}: ${spec.label}${spec.external ? ' (acts outside Flux: testing it really does it)' : ''}`,
+        `## ${spec.type}: ${spec.label}${spec.trigger ? ' (trigger: it starts the flow)' : ''}${spec.external ? ' (acts outside Flux: testing it really does it)' : ''}`,
         spec.description,
     ];
     if (spec.outputs.length)
@@ -81,6 +81,8 @@ function kindOf(field: NodeField): string {
             return 'JSON text';
         case 'number':
             return `number from ${field.min}`;
+        case 'dateTime':
+            return 'date and time, YYYY-MM-DDTHH:MM';
         case 'toggle':
             return 'true or false';
         case 'select':

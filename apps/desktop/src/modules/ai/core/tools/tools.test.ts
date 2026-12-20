@@ -6,7 +6,6 @@ const workflow = {
     id: 'wf-1',
     name: 'Precios',
     description: '',
-    trigger: { type: 'manual' },
     nodes: [
         { id: 'a', name: 'pedir', type: 'http', label: 'Pedir', config: { url: 'https://a.test', token: 's3creto' }, position: { x: 0, y: 0 } },
         { id: 'b', name: 'decidir', type: 'if', label: 'Decidir', config: {}, position: { x: 272, y: 0 } },
@@ -37,6 +36,7 @@ const spec = (type: string, fields: NodeField[], extra: Partial<NodeSpec> = {}):
     outputs: [],
     import: null,
     external: false,
+    trigger: false,
     settings: [
         { ...base, key: 'retries', kind: 'number', min: 0, default: 0 },
         {
@@ -62,6 +62,11 @@ const specs = [
     spec('if', [{ ...base, key: 'left', label: 'Valor', kind: 'text', multiline: false, default: '' }], {
         outputs: [{ id: 'yes', label: 'Sí' }, { id: 'no', label: 'No' }],
     }),
+    spec(
+        'schedule',
+        [{ ...base, key: 'expression', label: 'Cron', kind: 'custom', component: 'cron', default: '0 * * * *' }],
+        { trigger: true, settings: [] }
+    ),
 ];
 
 async function setup() {
@@ -112,7 +117,7 @@ describe('herramientas del asistente sobre el flujo', () => {
 
     it('no inventa: un tipo o un campo que no existen fallan sin tocar el flujo', async () => {
         const { call, flow } = await setup();
-        await expect(call('add_node', { type: 'gmail' })).rejects.toThrow('The types are: http, if');
+        await expect(call('add_node', { type: 'gmail' })).rejects.toThrow('The types are: http, if, schedule');
         await expect(call('update_node', { node: 'pedir', config: { method: 'GET' } })).rejects.toThrow('Its fields are: url, token');
         await expect(call('update_node', { node: 'nadie' })).rejects.toThrow('The nodes are: pedir, decidir');
         expect(flow.getState().nodes).toHaveLength(2);
@@ -162,10 +167,15 @@ describe('herramientas del asistente sobre el flujo', () => {
     it('programa con un cron válido y rechaza uno que el motor no entiende', async () => {
         const { call, flow } = await setup();
         nextRun.mockRejectedValueOnce({ message: 'Cron no válido' }).mockResolvedValueOnce('2026-12-21T09:00:00Z');
-        await expect(call('set_trigger', { type: 'cron', expression: 'cada día' })).rejects.toThrow('Cron no válido');
-        expect(flow.getState().trigger).toEqual({ type: 'manual' });
-        await call('set_trigger', { type: 'cron', expression: '0 9 * * 1-5', timezone: 'America/Bogota' });
-        expect(flow.getState().trigger).toEqual({ type: 'cron', expression: '0 9 * * 1-5', timezone: 'America/Bogota' });
+        await expect(call('add_node', { type: 'schedule', config: { expression: 'cada día' } })).rejects.toThrow('Cron no válido');
+        expect(flow.getState().nodes).toHaveLength(2);
+
+        const { content } = await call('add_node', { type: 'schedule', config: { expression: '0 9 * * 1-5' } });
+        // Queda delante de lo que ya había, y nada puede ir antes que él.
+        expect(content).toMatchObject({ nextRun: '2026-12-21T09:00:00Z', connectedTo: ['pedir'] });
+        const added = flow.getState().nodes[2];
+        expect(added.position).toEqual({ x: -272, y: 0 });
+        await expect(call('connect', { from: 'decidir', to: added.data.name, port: 'yes' })).rejects.toThrow('nothing can go before it');
     });
 
     it('pide permiso para editar siempre y para probar solo lo que sale de Flux', async () => {
