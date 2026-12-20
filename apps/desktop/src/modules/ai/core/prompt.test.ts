@@ -1,6 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { NodeField, NodeSpec } from '@flux/api';
 import { systemPrompt } from './prompt';
+
+const platform = vi.hoisted(() => vi.fn(() => 'windows'));
+vi.mock('@flux/api', () => ({ api: { system: { platform } } }));
 
 const base = { label: 'Campo', required: false, help: null, placeholder: null, section: null, when: [] };
 const fields: NodeField[] = [
@@ -32,5 +35,13 @@ describe('instrucciones del asistente', () => {
         expect(prompt).toContain('- right (Campo): text; required; only when operator is not "empty"');
         expect(prompt).not.toContain('groupName');
         expect(prompt).not.toContain('"old"');
+    });
+
+    it('nombra los atajos del sistema de la persona', () => {
+        expect(systemPrompt([spec])).toContain('"Guardar" (Ctrl+S)');
+        expect(systemPrompt([spec])).not.toContain('⌘');
+        platform.mockReturnValue('macos');
+        expect(systemPrompt([spec])).toContain('"Guardar" (⌘S)');
+        platform.mockReturnValue('windows');
     });
 });

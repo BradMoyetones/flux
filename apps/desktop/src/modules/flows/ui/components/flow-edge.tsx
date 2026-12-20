@@ -12,6 +12,7 @@ import { Plus, Trash2 } from 'lucide-react';
 import { Button } from '@flux/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@flux/ui/popover';
 import { Tip } from '@/components/tip';
+import { deleteKey } from '@/shared/utils/platform';
 import type { CanvasEdge } from '../use-connections';
 import { useEditor } from '../use-editor';
 import { NodePicker } from './node-picker';
@@ -95,7 +96,7 @@ function EdgeActions({ id, picking, onPicking }: EdgeActionsProps) {
                     />
                 </PopoverContent>
             </Popover>
-            <Tip text="Eliminar la conexión" keys="⌫" side="top">
+            <Tip text="Eliminar la conexión" keys={deleteKey()} side="top">
                 <Button
                     variant="ghost"
                     size="icon-xs"
