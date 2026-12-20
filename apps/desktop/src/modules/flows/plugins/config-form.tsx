@@ -12,6 +12,7 @@ import { activeFields, fieldChoices, fieldValue } from './specs';
 import { DateTimeField } from './date-time-field';
 import { CronField, TimezoneField } from './schedule-fields';
 import { SecretField } from './secret-field';
+import { WorkflowField, WorkflowInputsField } from './subflow-fields';
 import { WhatsAppAccountField, WhatsAppContactField, WhatsAppGroupField } from './whatsapp-fields';
 
 type Config = Record<string, unknown>;
@@ -28,6 +29,7 @@ export interface CustomFieldProps {
 const CUSTOM_FIELDS: Record<string, React.ComponentType<CustomFieldProps>> = {
     cron: CronField,
     timezone: TimezoneField,
+    workflow: WorkflowField,
     'whatsapp-account': WhatsAppAccountField,
     'whatsapp-group': WhatsAppGroupField,
     'whatsapp-contact': WhatsAppContactField,
@@ -108,7 +110,7 @@ interface FieldProps {
 const SHORT = ['toggle', 'select', 'number', 'dateTime'];
 
 function FieldRow(props: FieldProps) {
-    const { field, value, onChange } = props;
+    const { field, value, config, onChange } = props;
     const id = useId();
     const help = field.help && <p className="text-[11px] leading-snug text-muted-foreground">{field.help}</p>;
 
@@ -120,6 +122,16 @@ function FieldRow(props: FieldProps) {
                 files={field.files}
                 onChange={(rows) => onChange({ [field.key]: rows })}
                 help={help}
+            />
+        );
+    }
+    if (field.kind === 'workflowInputs') {
+        return (
+            <WorkflowInputsField
+                label={field.label}
+                workflowId={config[field.workflow]}
+                rows={value}
+                onChange={(rows) => onChange({ [field.key]: rows })}
             />
         );
     }

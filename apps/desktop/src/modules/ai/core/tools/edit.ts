@@ -4,6 +4,7 @@ import { reaches } from '@/modules/flows/core/connections';
 import type { AppNode } from '@/modules/flows/core/flow-document';
 import { givenBy, toInputKey } from '@/modules/flows/core/inputs';
 import { arrangeNodes } from '@/modules/flows/core/layout';
+import { mixedLoop } from '@/modules/flows/core/loops';
 import { configureNode, nodeOutputs } from '@/modules/flows/core/outputs';
 import { nodeNameError } from '@/modules/flows/core/node-names';
 import { leadWith, SCHEDULE } from '@/modules/flows/core/triggers';
@@ -12,6 +13,7 @@ import { errorMessage } from '@/shared/utils/error-message';
 import { applyConfig } from './config';
 import { findNode, markNode, shown, specOf } from './shared';
 import { defineTool, ToolError, type FieldDiff, type ToolContext } from './types';
+import { withWorkflow } from './workflows';
 
 const edit = () => 'edit' as const;
 
@@ -40,11 +42,12 @@ export const addNode = defineTool({
         const previous = after ? findNode(ctx, after) : undefined;
         const handle = previous ? sourcePort(ctx, previous, port) : null;
         const next = await nextRun(type, change.config);
+        const ready = await withWorkflow(ctx, spec, change.config);
 
         const id = ctx.flow.getState().addNode({
             type,
             label: label ?? spec.label,
-            config: change.config,
+            config: ready,
         });
         if (previous) connect(ctx, previous, findNode(ctx, id), handle);
         const connected = spec.trigger ? leadWith(ctx.flow, ctx.specs, id, true).map((n) => n.data.name) : [];
@@ -93,17 +96,18 @@ export const updateNode = defineTool({
         ];
         if (problems.length) throw new ToolError(problems.join('\n'));
         const next = config ? await nextRun(spec.type, fields.config) : {};
+        const ready = config ? await withWorkflow(ctx, spec, fields.config) : fields.config;
 
         const diff: FieldDiff[] = [
             ...(renamed ? [{ key: 'name', field: 'Nombre', before: node.data.name, after: name }] : []),
             ...(label !== undefined && label !== node.data.label ? [{ key: 'label', field: 'Título', before: node.data.label, after: label }] : []),
-            ...diffOf(spec.fields, node.data.config, fields.config),
+            ...diffOf(spec.fields, node.data.config, ready),
             ...diffOf(spec.settings, node.data.settings ?? {}, common.config),
             ...(given ? diffOf([], givenBy(node), given) : []),
         ];
         configureNode(ctx.flow, ctx.specs, node.id, {
             ...(label !== undefined && { label }),
-            config: fields.config,
+            config: ready,
             settings: given ? { ...common.config, inputs: given } : common.config,
         });
         // Al final: también cambia las expresiones que lo usan, las de este nodo incluidas.
@@ -240,7 +244,16 @@ function connect(ctx: ToolContext, source: AppNode, target: AppNode, port: strin
             `${target.data.name} already runs before ${source.data.name}: connecting them would create a cycle`
         );
     }
-    onConnect({ source: source.id, target: target.id, sourceHandle: port, targetHandle: null });
+    const { nodes } = ctx.flow.getState();
+    const link = { source: source.id, target: target.id, sourceHandle: port };
+    const mixed = mixedLoop([...edges, link], nodes, ctx.specs);
+    if (mixed && !mixedLoop(edges, nodes, ctx.specs)) {
+        const name = (id: string) => nodes.find((n) => n.id === id)?.data.name;
+        throw new ToolError(
+            `${name(mixed.node)} would be both inside and outside of the repetition of ${name(mixed.repeat)}. Connect what runs after all the rounds from port "done"`
+        );
+    }
+    onConnect({ ...link, targetHandle: null });
 }
 
 function diffOf(

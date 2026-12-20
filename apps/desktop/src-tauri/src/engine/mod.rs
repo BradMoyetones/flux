@@ -3,6 +3,8 @@
 
 pub mod context;
 pub mod interpolate;
+mod plan;
 pub mod registry;
+mod repeat;
 pub mod run;
 pub mod spec;

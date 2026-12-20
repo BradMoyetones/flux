@@ -1,5 +1,4 @@
 import { memo, useState, type ReactNode } from 'react';
-import { Streamdown, type Components } from 'streamdown';
 import {
     AlertCircle,
     AtSign,
@@ -18,6 +17,7 @@ import { Badge } from '@flux/ui/badge';
 import { Button } from '@flux/ui/button';
 import { Spinner } from '@flux/ui/spinner';
 import { CodeView } from '@/components/code-view';
+import { Markdown } from '@/components/markdown';
 import { Tip } from '@/components/tip';
 import { snapshotOf } from '@/modules/flows/core/flow-document';
 import { useFlowStore, useFlowStoreApi } from '@/modules/flows/core/use-flow-store';
@@ -72,38 +72,6 @@ function UserMessage({ item }: { item: Extract<ChatItem, { kind: 'user' }> }) {
                 </div>
             )}
             {item.text}
-        </div>
-    );
-}
-
-const MARKDOWN: Components = {
-    p: ({ children }) => <p className="mb-2 text-pretty last:mb-0">{children}</p>,
-    ul: ({ children }) => (
-        <ul className="mb-2 list-disc space-y-1 pl-5 marker:text-muted-foreground last:mb-0">{children}</ul>
-    ),
-    ol: ({ children }) => (
-        <ol className="mb-2 list-decimal space-y-1 pl-5 marker:text-muted-foreground last:mb-0">{children}</ol>
-    ),
-    strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
-    a: ({ children, href }) => (
-        <a href={href} target="_blank" rel="noopener noreferrer" className="font-medium underline underline-offset-3">
-            {children}
-        </a>
-    ),
-    code: ({ children }) => <code className="rounded bg-muted px-1 py-0.5 font-mono text-[12px]">{children}</code>,
-    pre: ({ children }) => (
-        <pre className="mb-2 overflow-x-auto rounded-md border bg-muted/50 p-2 font-mono text-[12px] [&_code]:bg-transparent [&_code]:p-0">
-            {children}
-        </pre>
-    ),
-};
-
-function Markdown({ text }: { text: string }) {
-    return (
-        <div className="leading-relaxed">
-            <Streamdown controls={false} components={MARKDOWN}>
-                {text}
-            </Streamdown>
         </div>
     );
 }

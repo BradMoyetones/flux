@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::{AppHandle, Manager};
 
-use crate::engine::run::NodeReport;
+use crate::engine::run::{NodeReport, Round};
 use crate::errors::AppError;
 use crate::storage::file_scanner::FluxEntry;
 
@@ -80,6 +80,22 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX idx_ai_chats_workflow ON ai_chats(workflow_id, updated_at DESC);
     ",
+    // v4: lo que pasó en cada vuelta de los nodos que se repiten. `round` es «2» o, en una
+    // repetición dentro de otra, «2.0». En `node_runs` queda el nodo en conjunto.
+    "
+    CREATE TABLE node_rounds (
+        run_id      TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+        node_id     TEXT NOT NULL,
+        round       TEXT NOT NULL,
+        status      TEXT NOT NULL,
+        started_at  TEXT,
+        finished_at TEXT,
+        error       TEXT,
+        input       TEXT,
+        output      TEXT,
+        PRIMARY KEY (run_id, node_id, round)
+    );
+    ",
 ];
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -104,6 +120,20 @@ pub struct NodeRunRecord {
     pub node_id: String,
     /// Como se llamaba el nodo entonces. Vacío en ejecuciones anteriores a guardarlo.
     pub label: String,
+    pub status: String,
+    pub started_at: Option<String>,
+    pub finished_at: Option<String>,
+    pub error: Option<String>,
+    pub input: Option<Value>,
+    pub output: Option<Value>,
+}
+
+/// Una vuelta de un nodo que se repite.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct NodeRoundRecord {
+    /// La posición en cada repetición que lo contiene, de fuera a dentro y desde 0.
+    pub round: Round,
     pub status: String,
     pub started_at: Option<String>,
     pub finished_at: Option<String>,
@@ -159,6 +189,10 @@ pub struct Db {
 
 fn now() -> String {
     Utc::now().to_rfc3339()
+}
+
+fn is_terminal(status: &str) -> bool {
+    matches!(status, "success" | "error" | "cancelled" | "skipped")
 }
 
 impl Db {
@@ -347,7 +381,6 @@ impl Db {
     /// Actualiza el estado de un nodo. `started_at` se fija al pasar a `running`;
     /// `finished_at` al pasar a un estado terminal.
     pub fn node_status(&self, run_id: &str, node_id: &str, status: &str, report: &NodeReport) -> Result<(), AppError> {
-        let terminal = matches!(status, "success" | "error" | "cancelled" | "skipped");
         self.conn().execute(
             "UPDATE node_runs SET
                 status      = ?3,
@@ -357,9 +390,50 @@ impl Db {
                 started_at  = CASE WHEN ?3 = 'running' THEN ?5 ELSE started_at END,
                 finished_at = CASE WHEN ?6 THEN ?5 ELSE finished_at END
              WHERE run_id = ?1 AND node_id = ?2",
-            params![run_id, node_id, status, report.error, now(), terminal, report.input, report.output],
+            params![run_id, node_id, status, report.error, now(), is_terminal(status), report.input, report.output],
         )?;
         Ok(())
+    }
+
+    /// Como `node_status`, de una sola vuelta. Las vueltas no se conocen al empezar: se apuntan al llegar.
+    pub fn round_status(&self, run_id: &str, node_id: &str, round: &Round, status: &str, report: &NodeReport) -> Result<(), AppError> {
+        let round = round.iter().map(usize::to_string).collect::<Vec<_>>().join(".");
+        self.conn().execute(
+            "INSERT INTO node_rounds (run_id, node_id, round, status, error, input, output, started_at, finished_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?8, ?9, CASE WHEN ?4 = 'running' THEN ?6 END, CASE WHEN ?7 THEN ?6 END)
+             ON CONFLICT (run_id, node_id, round) DO UPDATE SET
+                status      = excluded.status,
+                error       = excluded.error,
+                input       = COALESCE(excluded.input, input),
+                output      = COALESCE(excluded.output, output),
+                started_at  = COALESCE(excluded.started_at, started_at),
+                finished_at = excluded.finished_at",
+            params![run_id, node_id, round, status, report.error, now(), is_terminal(status), report.input, report.output],
+        )?;
+        Ok(())
+    }
+
+    /// Las vueltas guardadas de un nodo, en su orden.
+    pub fn node_rounds(&self, run_id: &str, node_id: &str) -> Result<Vec<NodeRoundRecord>, AppError> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT round, status, started_at, finished_at, error, input, output
+             FROM node_rounds WHERE run_id = ?1 AND node_id = ?2",
+        )?;
+        let rows = stmt.query_map([run_id, node_id], |r| {
+            Ok(NodeRoundRecord {
+                round: r.get::<_, String>(0)?.split('.').filter_map(|i| i.parse().ok()).collect(),
+                status: r.get(1)?,
+                started_at: r.get(2)?,
+                finished_at: r.get(3)?,
+                error: r.get(4)?,
+                input: r.get(5)?,
+                output: r.get(6)?,
+            })
+        })?;
+        let mut rounds = rows.collect::<Result<Vec<_>, _>>()?;
+        rounds.sort_by(|a, b| a.round.cmp(&b.round));
+        Ok(rounds)
     }
 
     pub fn run_finished(&self, run_id: &str, status: &str, error: Option<&str>) -> Result<(), AppError> {
@@ -373,11 +447,15 @@ impl Db {
     /// Tras un crash/cierre forzado quedan runs en `running`: se marcan `interrupted`.
     pub fn mark_orphan_runs_interrupted(&self) -> Result<usize, AppError> {
         let conn = self.conn();
-        conn.execute(
-            "UPDATE node_runs SET status = 'cancelled', finished_at = ?1
-             WHERE status IN ('pending','running') AND run_id IN (SELECT id FROM runs WHERE status = 'running')",
-            [now()],
-        )?;
+        for table in ["node_runs", "node_rounds"] {
+            conn.execute(
+                &format!(
+                    "UPDATE {table} SET status = 'cancelled', finished_at = ?1
+                     WHERE status IN ('pending','running') AND run_id IN (SELECT id FROM runs WHERE status = 'running')"
+                ),
+                [now()],
+            )?;
+        }
         Ok(conn.execute(
             "UPDATE runs SET status = 'interrupted', finished_at = ?1 WHERE status = 'running'",
             [now()],
@@ -641,6 +719,27 @@ mod tests {
         assert_eq!((&detail.nodes[0].input, &detail.nodes[0].output), (&Some(json!({ "url": "x" })), &Some(json!({ "total": 4 }))));
         assert_eq!(detail.nodes[1].error.as_deref(), Some("boom"));
         assert!(db.get_run("nope").unwrap().is_none());
+    }
+
+    #[test]
+    fn the_rounds_of_a_node_are_kept_apart_and_go_with_their_run() {
+        let db = Db::open_in_memory().unwrap();
+        db.run_started("r1", "wf", "Ventas", None, "manual", &[node("n1")]).unwrap();
+        let status = |round: &[usize], status: &str, report: NodeReport| db.round_status("r1", "n1", &round.to_vec(), status, &report).unwrap();
+        status(&[10], "running", NodeReport { input: Some(json!({ "n": 10 })), ..Default::default() });
+        status(&[10], "success", NodeReport { output: Some(json!("diez")), ..Default::default() });
+        status(&[2, 1], "error", NodeReport { error: Some("boom".into()), ..Default::default() });
+
+        let rounds = db.node_rounds("r1", "n1").unwrap();
+        assert_eq!(rounds.iter().map(|r| r.round.clone()).collect::<Vec<_>>(), [vec![2, 1], vec![10]]);
+        assert_eq!((rounds[0].error.as_deref(), rounds[0].started_at.as_ref()), (Some("boom"), None));
+        assert_eq!((&rounds[1].input, &rounds[1].output), (&Some(json!({ "n": 10 })), &Some(json!("diez"))));
+        assert!(rounds[1].started_at.is_some() && rounds[1].finished_at.is_some());
+        assert_eq!(db.get_run("r1").unwrap().unwrap().nodes[0].status, "pending");
+
+        db.run_finished("r1", "success", None).unwrap();
+        db.clear_runs(None).unwrap();
+        assert!(db.node_rounds("r1", "n1").unwrap().is_empty());
     }
 
     #[test]

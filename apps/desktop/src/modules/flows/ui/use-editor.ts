@@ -11,8 +11,10 @@ import { tabScopedAtom } from '@/shared/state/tab-scoped';
 import { tabActions } from '@/shared/state/tabs';
 import { errorMessage } from '@/shared/utils/error-message';
 import { sidesOf, splitEdge } from '../core/connections';
-import type { AppNodeData } from '../core/flow-document';
+import type { AppNode, AppNodeData } from '../core/flow-document';
 import { makeRoom } from '../core/layout';
+import { mixedLoop } from '../core/loops';
+import { groupsOf, regroup } from '../core/notes';
 import { configureNode, nodeOutputs, outputsOf } from '../core/outputs';
 import { tidyEdges, tidyNodes, type Direction } from '../core/tidy';
 import { leadWith, startOf } from '../core/triggers';
@@ -150,24 +152,32 @@ export function useEditor() {
             },
             /** Coloca todo el flujo. Los lados elegidos a mano eran para como estaba antes. */
             tidy: (direction: Direction) => {
-                const { nodes, edges, setNodes, setEdges, beginStep } = flow.getState();
+                const { nodes, edges, notes, setNodes, setEdges, setNotes, beginStep } = flow.getState();
                 const endStep = beginStep();
-                const placed = tidyNodes(nodes, edges, direction, (node) => nodeOutputs(specs, node));
+                const outputs = (node: AppNode) => nodeOutputs(specs, node);
+                const placed = tidyNodes(nodes, edges, direction, outputs, groupsOf(notes, nodes));
                 setNodes(placed);
+                setNotes(regroup(notes, nodes, placed));
                 setEdges(tidyEdges(edges, placed, direction));
                 endStep();
             },
             /** Pone un nodo en medio de esa conexión. Si no cabe, aparta lo que sigue. */
             insert: (edgeId: string, spec: NodeSpec) => {
-                const { nodes, edges, setNodes, setEdges, beginStep } = flow.getState();
+                const { nodes, edges, notes, setNodes, setEdges, setNotes, beginStep } = flow.getState();
                 const edge = edges.find((e) => e.id === edgeId);
                 const [from, to] = [edge?.source, edge?.target].map((id) => nodes.find((n) => n.id === id));
                 if (!edge || !from || !to) return;
                 const endStep = beginStep();
                 const room = makeRoom(nodes, from, to, sidesOf(edge, from, to).to);
                 setNodes(room.nodes);
+                setNotes(regroup(notes, nodes, room.nodes));
                 const id = create(spec, room.position);
-                setEdges(splitEdge(edges, edgeId, id, outputsOf(spec, { config: defaultConfig(spec) })[0].id));
+                const split = outputsOf(spec, { config: defaultConfig(spec) }).map((o) =>
+                    splitEdge(edges, edgeId, id, o.id)
+                );
+                // Por la primera salida, salvo que lo que sigue quede a medias dentro de una repetición.
+                const all = flow.getState().nodes;
+                setEdges(split.find((next) => !mixedLoop(next, all, specs)) ?? split[0]);
                 endStep();
                 openNode(id);
             },

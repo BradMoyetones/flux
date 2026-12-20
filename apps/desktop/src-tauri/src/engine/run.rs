@@ -1,10 +1,10 @@
 use std::collections::{HashMap, HashSet};
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use petgraph::algo::toposort;
-use petgraph::graphmap::DiGraphMap;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::sync::watch;
@@ -12,8 +12,10 @@ use tokio::task::JoinSet;
 
 use super::context::ExecutionContext;
 use super::interpolate::{resolve_fields, resolve_inputs};
+use super::plan::Plan;
 use super::registry::{Call, Failure, NodePlugin, Output, PluginRegistry};
-use super::spec::{NodeSpec, ON_FAILURE};
+use super::repeat::repeat;
+use super::spec::{NodeSpec, EACH, ON_FAILURE};
 use crate::models::runtime::NodeStatus;
 use crate::models::workflow::{Given, Node, Workflow};
 
@@ -25,9 +27,15 @@ pub struct NodeReport {
     pub error: Option<String>,
 }
 
+/// La vuelta de cada repetición que contiene a un nodo, de fuera a dentro y desde 0. Vacía si se
+/// habla del nodo en conjunto.
+pub type Round = Vec<usize>;
+
 pub enum RunEvent {
     Started,
-    Node { node_id: String, status: NodeStatus, report: NodeReport },
+    Node { node_id: String, round: Round, status: NodeStatus, report: NodeReport },
+    /// Cuántas vueltas lleva una repetición.
+    Progress { node_id: String, done: usize, total: usize },
     /// Siempre el último, también si la ejecución se cancela. `node_id`: el nodo que detuvo el flujo.
     Finished { status: NodeStatus, error: Option<String>, node_id: Option<String> },
 }
@@ -64,69 +72,145 @@ struct Settings {
     on_error: String,
 }
 
-struct Run {
+/// Lo que es igual en toda la ejecución.
+pub(super) struct Run {
     /// Nombre del flujo, para los mensajes.
     name: String,
-    ctx: Arc<ExecutionContext>,
+    pub plan: Plan,
     registry: Arc<PluginRegistry>,
     emit: Sink,
-    statuses: Mutex<HashMap<String, NodeStatus>>,
     finished: AtomicBool,
     /// El primer nodo cuyo fallo detuvo el flujo. Uno que falla y sigue no cuenta.
     failed: OnceLock<String>,
-    /// Los nodos con algo conectado a su salida «Si falla».
-    rescued: HashSet<String>,
+    /// Se prueba un nodo suelto.
+    pub alone: bool,
+}
+
+/// Cómo va un nodo dentro de una pasada, con lo último que contó.
+pub(super) struct State {
+    pub status: NodeStatus,
+    pub error: Option<String>,
+    pub output: Option<Value>,
+}
+
+/// Una pasada por un grupo de nodos: el flujo entero o una vuelta de una repetición.
+pub(super) struct Pass {
+    pub run: Arc<Run>,
+    pub ctx: Arc<ExecutionContext>,
+    round: Round,
+    /// La que contiene a esta, si es una vuelta.
+    outer: Option<Arc<Pass>>,
+    states: Mutex<HashMap<String, State>>,
 }
 
 impl Run {
-    fn new<'a>(
-        workflow: &Workflow,
-        node_ids: impl Iterator<Item = &'a str>,
-        registry: Arc<PluginRegistry>,
-        ctx: Arc<ExecutionContext>,
-        emit: Sink,
-    ) -> Self {
-        ctx.name_nodes(workflow);
-        Self {
+    fn new(workflow: &Workflow, registry: Arc<PluginRegistry>, emit: Sink, alone: bool) -> Arc<Self> {
+        Arc::new(Self {
             name: workflow.name.clone(),
-            ctx,
+            plan: Plan::new(workflow, &registry),
             registry,
             emit,
-            statuses: Mutex::new(node_ids.map(|id| (id.to_string(), NodeStatus::Pending)).collect()),
             finished: AtomicBool::new(false),
             failed: OnceLock::new(),
-            rescued: workflow
-                .edges
-                .iter()
-                .filter(|e| e.source_handle.as_deref() == Some(ON_FAILURE))
-                .map(|e| e.source.clone())
-                .collect(),
-        }
-    }
-
-    fn node(&self, node_id: &str, status: NodeStatus, report: NodeReport) {
-        self.statuses.lock().unwrap_or_else(|e| e.into_inner()).insert(node_id.to_string(), status.clone());
-        (self.emit)(RunEvent::Node { node_id: node_id.to_string(), status, report });
-    }
-
-    /// Cierra los nodos que no llegaron a terminar.
-    fn close_open_nodes(&self, status: NodeStatus, error: Option<&str>) {
-        let open: Vec<String> = {
-            let statuses = self.statuses.lock().unwrap_or_else(|e| e.into_inner());
-            statuses
-                .iter()
-                .filter(|(_, s)| matches!(s, NodeStatus::Pending | NodeStatus::Running))
-                .map(|(id, _)| id.clone())
-                .collect()
-        };
-        for id in open {
-            self.node(&id, status.clone(), NodeReport { error: error.map(String::from), ..Default::default() });
-        }
+            alone,
+        })
     }
 
     fn finish(&self, status: NodeStatus, error: Option<String>) {
         self.finished.store(true, Ordering::SeqCst);
         (self.emit)(RunEvent::Finished { status, error, node_id: self.failed.get().cloned() });
+    }
+}
+
+impl Pass {
+    fn new<'a>(
+        run: Arc<Run>,
+        ctx: Arc<ExecutionContext>,
+        nodes: impl Iterator<Item = &'a String>,
+        round: Round,
+        outer: Option<Arc<Pass>>,
+    ) -> Arc<Self> {
+        let pending = |id: &String| (id.clone(), State { status: NodeStatus::Pending, error: None, output: None });
+        Arc::new(Self { run, ctx, round, outer, states: Mutex::new(nodes.map(pending).collect()) })
+    }
+
+    /// La vuelta número `index` de `repeat`.
+    pub fn round(outer: Arc<Pass>, repeat: &str, index: usize, ctx: Arc<ExecutionContext>) -> Arc<Self> {
+        let run = Arc::clone(&outer.run);
+        let round = outer.round.iter().copied().chain([index]).collect();
+        Self::new(Arc::clone(&run), ctx, run.plan.inside(repeat), round, Some(outer))
+    }
+
+    fn states(&self) -> std::sync::MutexGuard<'_, HashMap<String, State>> {
+        self.states.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn take_states(&self) -> HashMap<String, State> {
+        std::mem::take(&mut *self.states())
+    }
+
+    pub fn node(&self, node_id: &str, status: NodeStatus, report: NodeReport) {
+        if let (NodeStatus::Running, Some(outer)) = (&status, &self.outer) {
+            outer.begin(node_id);
+        }
+        let state = State { status: status.clone(), error: report.error.clone(), output: report.output.clone() };
+        self.states().insert(node_id.to_string(), state);
+        (self.run.emit)(RunEvent::Node { node_id: node_id.to_string(), round: self.round.clone(), status, report });
+    }
+
+    /// Un nodo empieza en conjunto cuando empieza en su primera vuelta.
+    fn begin(&self, node_id: &str) {
+        let pending = self.states().get(node_id).is_some_and(|s| s.status == NodeStatus::Pending);
+        if pending {
+            self.node(node_id, NodeStatus::Running, NodeReport::default());
+        }
+    }
+
+    pub fn progress(&self, node_id: &str, done: usize, total: usize) {
+        (self.run.emit)(RunEvent::Progress { node_id: node_id.to_string(), done, total });
+    }
+
+    /// Cierra los nodos que no llegaron a terminar.
+    fn close_open_nodes(&self, status: NodeStatus, error: Option<&str>) {
+        let open: Vec<String> = self
+            .states()
+            .iter()
+            .filter(|(_, s)| matches!(s.status, NodeStatus::Pending | NodeStatus::Running))
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in open {
+            self.node(&id, status.clone(), NodeReport { error: error.map(String::from), ..Default::default() });
+        }
+    }
+
+    /// Cierra lo que una repetición lleva dentro y ninguna vuelta ejecutó.
+    fn skip_inside(&self, repeat: &str) {
+        for id in self.run.plan.inside(repeat) {
+            let open = self.states().get(id).is_some_and(|s| matches!(s.status, NodeStatus::Pending | NodeStatus::Running));
+            if open {
+                self.node(id, NodeStatus::Skipped, NodeReport::default());
+            }
+        }
+    }
+
+    /// Lo que deja un nivel: el resultado del nodo en el que termina o, si termina en varios, el de
+    /// cada uno por su nombre.
+    fn outcome(&self, level: &[&Node]) -> Value {
+        let ran: HashSet<&str> = {
+            let states = self.states();
+            let ran = |n: &&&Node| states.get(&n.id).is_some_and(|s| matches!(s.status, NodeStatus::Success | NodeStatus::Error));
+            level.iter().filter(ran).map(|n| n.id.as_str()).collect()
+        };
+        let is_last = |n: &&&Node| ran.contains(n.id.as_str()) && !self.run.plan.outgoing(&n.id).any(|e| ran.contains(e.target.as_str()));
+        let mut last: Vec<_> = level
+            .iter()
+            .filter(is_last)
+            .map(|n| (n.name.clone(), self.ctx.result(&n.id).unwrap_or_default()))
+            .collect();
+        match last.len() {
+            0 | 1 => last.pop().map_or(Value::Null, |(_, value)| value),
+            _ => Value::Object(last.into_iter().collect()),
+        }
     }
 
     /// Espera a los nodos anteriores. Se ejecuta si el flujo llega por alguna de las
@@ -138,7 +222,7 @@ impl Run {
             let done = edge.from.wait_for(Option::is_some).await.map_or(Done::Failed, |done| done.clone().unwrap_or(Done::Failed));
             match done {
                 Done::Failed => {
-                    tracing::warn!(target: LOG, "{} · «{}» omitido: falló un nodo anterior", self.name, node.label);
+                    tracing::warn!(target: LOG, "{} · «{}» omitido: falló un nodo anterior", self.run.name, node.label);
                     let error = Some("Omitido: un nodo previo falló".into());
                     self.node(&node.id, NodeStatus::Skipped, NodeReport { error, ..Default::default() });
                     return Err(Done::Failed);
@@ -156,22 +240,28 @@ impl Run {
     }
 
     /// El `Err` es por qué falla el flujo.
-    async fn run_node(&self, node: &Node) -> Result<Done, String> {
-        tracing::info!(target: LOG, "{} · «{}» en marcha ({})", self.name, node.label, node.node_type);
+    async fn run_node(self: &Arc<Self>, node: &Node) -> Result<Done, String> {
+        tracing::info!(target: LOG, "{} · «{}» en marcha ({})", self.run.name, node.label, node.node_type);
         let (next, result) = match self.prepare(node) {
             Ok((spec, plugin, settings)) => {
                 let result = match resolve_fields(&spec.fields, &node.config, &self.ctx) {
                     Ok(config) => {
                         let input = Some(self.ctx.for_display(&config));
                         self.node(&node.id, NodeStatus::Running, NodeReport { input, ..Default::default() });
-                        self.attempt(node, plugin, &config, &settings).await
+                        match self.attempt(node, plugin, &config, &settings).await {
+                            Ok(Output { value: Value::Object(mut list), .. }) if spec.repeats => {
+                                let items = list.remove("items").and_then(|items| items.as_array().cloned());
+                                repeat(self, &node.id, items.unwrap_or_default(), &config).await
+                            }
+                            result => result,
+                        }
                     }
                     Err(error) => Err(Failure::permanent(error)),
                 };
                 let next = match settings.on_error.as_str() {
                     "continue" => Some(Done::Passed(None)),
                     // Sin nada conectado no hay por dónde seguir: el fallo no puede pasar en silencio.
-                    "branch" if self.rescued.contains(&node.id) => Some(Done::Passed(Some(ON_FAILURE.into()))),
+                    "branch" if self.run.plan.is_rescued(&node.id) => Some(Done::Passed(Some(ON_FAILURE.into()))),
                     _ => None,
                 };
                 (next, result)
@@ -186,17 +276,20 @@ impl Run {
                     value.insert("error".into(), Value::Null);
                 }
                 self.ctx.set_result(&node.id, value);
-                tracing::info!(target: LOG, "{} · «{}» completado", self.name, node.label);
+                tracing::info!(target: LOG, "{} · «{}» completado", self.run.name, node.label);
                 self.node(&node.id, NodeStatus::Success, NodeReport { output, ..Default::default() });
                 Ok(Done::Passed(port))
             }
             Err(failure) => {
                 let error = self.ctx.redact(&failure.message);
-                tracing::error!(target: LOG, "{} · «{}» falló: {error}", self.name, node.label);
+                tracing::error!(target: LOG, "{} · «{}» falló: {error}", self.run.name, node.label);
                 let output = failure.output.as_ref().map(|o| self.ctx.for_display(o));
                 self.node(&node.id, NodeStatus::Error, NodeReport { output, error: Some(error.clone()), input: None });
                 let Some(next) = next else {
-                    let _ = self.failed.set(node.id.clone());
+                    // Dentro de una repetición, si el flujo se detiene lo decide ella.
+                    if self.outer.is_none() {
+                        let _ = self.run.failed.set(node.id.clone());
+                    }
                     return Err(format!("Falló «{}»: {error}", node.label));
                 };
                 let mut value = failure.output.filter(Value::is_object).unwrap_or_else(|| json!({}));
@@ -209,6 +302,7 @@ impl Run {
 
     fn prepare(&self, node: &Node) -> Result<(&NodeSpec, &dyn NodePlugin, Settings), String> {
         let (spec, plugin) = self
+            .run
             .registry
             .get(&node.node_type)
             .ok_or_else(|| format!("Esta versión de Flux no tiene el nodo '{}'", node.node_type))?;
@@ -229,19 +323,25 @@ impl Run {
                 return result;
             }
             let reason = result.err().map(|f| self.ctx.redact(&f.message)).unwrap_or_default();
-            tracing::warn!(target: LOG, "{} · «{}» se repite (quedan {left}) {reason}", self.name, node.label);
+            tracing::warn!(target: LOG, "{} · «{}» se repite (quedan {left}) {reason}", self.run.name, node.label);
             left -= 1;
             tokio::time::sleep(Duration::from_millis(settings.retry_delay_ms)).await;
         }
     }
 }
 
-/// Si la ejecución se cancela, el future se descarta a medias. Esto se ejecuta cuando ya
-/// no queda ningún nodo corriendo y deja constancia, para que nada se quede "ejecutando".
+/// Si la ejecución se cancela, el future se descarta a medias. Esto se ejecuta cuando ya no queda
+/// ningún nodo corriendo en la pasada, para que nada se quede "ejecutando".
+impl Drop for Pass {
+    fn drop(&mut self) {
+        self.close_open_nodes(NodeStatus::Cancelled, None);
+    }
+}
+
+/// Cada pasada guarda su `Run`: para cuando esto se ejecuta ya se cerraron todas.
 impl Drop for Run {
     fn drop(&mut self) {
         if !self.finished.load(Ordering::SeqCst) {
-            self.close_open_nodes(NodeStatus::Cancelled, None);
             tracing::warn!(target: LOG, "{} · ejecución cancelada", self.name);
             self.finish(NodeStatus::Cancelled, None);
         }
@@ -250,28 +350,33 @@ impl Drop for Run {
 
 /// Ejecuta el flujo: cada nodo empieza cuando terminan bien los que tiene delante, y las
 /// ramas independientes van en paralelo. Para cancelarlo basta con descartar el future.
+/// Devuelve lo que deja el flujo (`Pass::outcome`).
 pub async fn execute(
     workflow: &Workflow,
     given: &Given,
     registry: Arc<PluginRegistry>,
     ctx: Arc<ExecutionContext>,
     emit: Sink,
-) -> Result<(), String> {
-    let nodes: HashMap<&str, &Node> = workflow.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
-    let run = Arc::new(Run::new(workflow, nodes.keys().copied(), registry, ctx, emit));
+) -> Result<Value, String> {
+    ctx.name_nodes(workflow);
+    let run = Run::new(workflow, registry, emit, false);
+    let pass = Pass::new(Arc::clone(&run), ctx, workflow.nodes.iter().map(|n| &n.id), Round::new(), None);
     (run.emit)(RunEvent::Started);
-    tracing::info!(target: LOG, "{} · empieza ({} nodos)", workflow.name, nodes.len());
+    tracing::info!(target: LOG, "{} · empieza ({} nodos)", workflow.name, workflow.nodes.len());
 
-    let result = match resolve_inputs(&workflow.inputs, given, &run.ctx) {
-        Ok(()) => run_graph(&run, workflow, &nodes).await,
+    let ready = resolve_inputs(&workflow.inputs, given, &pass.ctx)
+        .map_err(|error| pass.ctx.redact(&error))
+        .and_then(|()| run.plan.problem().map_or(Ok(()), Err));
+    let result = match ready {
+        Ok(()) => run_level(&pass, None).await,
         Err(error) => {
-            run.close_open_nodes(NodeStatus::Skipped, None);
-            Err(run.ctx.redact(&error))
+            pass.close_open_nodes(NodeStatus::Skipped, None);
+            Err(error)
         }
     };
 
     match &result {
-        Ok(()) => {
+        Ok(_) => {
             tracing::info!(target: LOG, "{} · terminado", workflow.name);
             run.finish(NodeStatus::Success, None);
         }
@@ -284,72 +389,73 @@ pub async fn execute(
 }
 
 /// Ejecuta un solo nodo con lo que `ctx` recuerda de los anteriores. El resultado llega por
-/// `emit` y queda en `ctx` para probar el siguiente.
+/// `emit` y queda en `ctx` para probar el siguiente. Uno que se repite usa la última vuelta.
 pub async fn execute_one(workflow: &Workflow, node: &Node, registry: Arc<PluginRegistry>, ctx: Arc<ExecutionContext>, emit: Sink) {
-    let run = Run::new(workflow, std::iter::once(node.id.as_str()), registry, ctx, emit);
-    let error = run.run_node(node).await.err();
+    ctx.name_nodes(workflow);
+    let run = Run::new(workflow, registry, emit, true);
+    let last_round = |ctx: Arc<ExecutionContext>, repeat: &str| ctx.last_round(repeat).unwrap_or_else(|| ctx.round(repeat));
+    let ctx = run.plan.around(&node.id).into_iter().fold(ctx, last_round);
+    let pass = Pass::new(Arc::clone(&run), ctx, std::iter::once(&node.id), Round::new(), None);
+    let error = pass.run_node(node).await.err();
     run.finish(if error.is_some() { NodeStatus::Error } else { NodeStatus::Success }, error);
 }
 
-async fn run_graph(run: &Arc<Run>, workflow: &Workflow, nodes: &HashMap<&str, &Node>) -> Result<(), String> {
-    // Una conexión con un nodo borrado no cuenta: esperarlo dejaría el flujo colgado.
-    let known = |id: &str| nodes.contains_key(id);
-    let edges: Vec<_> = workflow.edges.iter().filter(|e| known(&e.source) && known(&e.target)).collect();
+/// Recorre los nodos del flujo, o los de una vuelta de `repeat`, y devuelve lo que dejan.
+/// El tipo va escrito porque es recursivo: un nodo de aquí puede ser otra repetición.
+pub(super) fn run_level<'a>(
+    pass: &'a Arc<Pass>,
+    repeat: Option<&'a str>,
+) -> Pin<Box<dyn Future<Output = Result<Value, String>> + Send + 'a>> {
+    Box::pin(async move {
+        let plan = &pass.run.plan;
+        let level = plan.level(repeat);
 
-    let mut graph = DiGraphMap::new();
-    for edge in &edges {
-        graph.add_edge(edge.source.as_str(), edge.target.as_str(), ());
-    }
-    if let Err(cycle) = toposort(&graph, None) {
-        run.close_open_nodes(NodeStatus::Skipped, None);
-        return Err(format!(
-            "Las conexiones forman un círculo que pasa por «{}». Quita una para poder ejecutarlo.",
-            nodes[cycle.node_id()].label
-        ));
-    }
+        let mut waiting: HashMap<&str, Waiting> = HashMap::new();
+        if let Some(repeat) = repeat {
+            // Para los de dentro, la repetición ya terminó y sigue por «Cada uno».
+            waiting.insert(repeat, watch::channel(Some(Done::Passed(Some(EACH.into())))).1);
+        }
+        let mut starts = Vec::new();
+        for node in &level {
+            let (tx, rx) = watch::channel(None);
+            waiting.insert(&node.id, rx);
+            starts.push((*node, tx));
+        }
 
-    let mut senders = HashMap::new();
-    let mut waiting: HashMap<&str, Waiting> = HashMap::new();
-    for id in nodes.keys() {
-        let (tx, rx) = watch::channel(None);
-        senders.insert(*id, tx);
-        waiting.insert(*id, rx);
-    }
+        let mut tasks = JoinSet::new();
+        for (node, tx) in starts {
+            let incoming = plan
+                .incoming(&node.id)
+                .filter_map(|e| Some(Incoming { from: waiting.get(e.source.as_str())?.clone(), port: e.source_handle.clone() }))
+                .collect();
+            let (node, pass) = (node.clone(), Arc::clone(pass));
+            tasks.spawn(async move {
+                let result = match pass.wait_turn(&node, incoming).await {
+                    Ok(()) => pass.run_node(&node).await,
+                    Err(skipped) => Ok(skipped),
+                };
+                pass.skip_inside(&node.id);
+                let _ = tx.send(Some(result.clone().unwrap_or(Done::Failed)));
+                result
+            });
+        }
 
-    let mut tasks = JoinSet::new();
-    for (id, tx) in senders {
-        let incoming = edges
-            .iter()
-            .filter(|e| e.target == id)
-            .map(|e| Incoming { from: waiting[e.source.as_str()].clone(), port: e.source_handle.clone() })
-            .collect();
-        let node = nodes[id].clone();
-        let run = Arc::clone(run);
-        tasks.spawn(async move {
-            let result = match run.wait_turn(&node, incoming).await {
-                Ok(()) => run.run_node(&node).await,
-                Err(skipped) => Ok(skipped),
-            };
-            let _ = tx.send(Some(result.clone().unwrap_or(Done::Failed)));
-            result
-        });
-    }
-
-    let mut first_error = None;
-    while let Some(task) = tasks.join_next().await {
-        match task {
-            Ok(Ok(_)) => {}
-            Ok(Err(error)) => {
-                first_error.get_or_insert(error);
-            }
-            Err(e) => {
-                tracing::error!("Motor: un nodo se interrumpió: {e}");
-                first_error.get_or_insert("Un nodo se detuvo por un error interno".to_string());
+        let mut first_error = None;
+        while let Some(task) = tasks.join_next().await {
+            match task {
+                Ok(Ok(_)) => {}
+                Ok(Err(error)) => {
+                    first_error.get_or_insert(error);
+                }
+                Err(e) => {
+                    tracing::error!("Motor: un nodo se interrumpió: {e}");
+                    first_error.get_or_insert("Un nodo se detuvo por un error interno".to_string());
+                }
             }
         }
-    }
-    run.close_open_nodes(NodeStatus::Error, Some("Se detuvo por un error interno"));
-    first_error.map_or(Ok(()), Err)
+        pass.close_open_nodes(NodeStatus::Error, Some("Se detuvo por un error interno"));
+        first_error.map_or_else(|| Ok(pass.outcome(&level)), Err)
+    })
 }
 
 #[cfg(test)]
@@ -357,7 +463,7 @@ mod tests {
     use std::sync::atomic::AtomicU32;
 
     use super::*;
-    use crate::engine::spec::{Field, Port};
+    use crate::engine::spec::{Field, Port, DONE};
 
     /// Nodo de prueba: devuelve su texto, falla, se queda esperando o revienta.
     #[derive(Default)]
@@ -382,6 +488,27 @@ mod tests {
         async fn execute(&self, call: Call<'_>) -> Result<Output, Failure> {
             let port = if call.config["texto"] == "si" { "si" } else { "no" };
             Ok(Output { port: Some(port.into()), ..json!({}).into() })
+        }
+    }
+
+    /// Nodo de prueba que repite por cada elemento de su texto, separados por comas.
+    struct Each;
+
+    #[async_trait::async_trait]
+    impl NodePlugin for Each {
+        fn spec(&self) -> NodeSpec {
+            NodeSpec {
+                node_type: "repetir",
+                fields: vec![Field::text("texto", "Texto"), Field::number("parallel", "A la vez", 1)],
+                outputs: &[Port { id: EACH, label: "Cada uno" }, Port { id: DONE, label: "Al terminar" }],
+                repeats: true,
+                ..Default::default()
+            }
+        }
+
+        async fn execute(&self, call: Call<'_>) -> Result<Output, Failure> {
+            let items: Vec<_> = call.config["texto"].as_str().unwrap().split(',').filter(|t| !t.is_empty()).collect();
+            Ok(json!({ "items": items }).into())
         }
     }
 
@@ -419,6 +546,9 @@ mod tests {
     struct Log {
         /// Estado y resultado (o error) de cada nodo.
         nodes: HashMap<String, (NodeStatus, Option<Value>)>,
+        /// Lo mismo, de los que se repiten, en cada vuelta.
+        rounds: HashMap<(String, Round), (NodeStatus, Option<Value>)>,
+        progress: Vec<(usize, usize)>,
         finished: Vec<(NodeStatus, Option<String>)>,
         /// El nodo que detuvo el flujo.
         culprit: Option<String>,
@@ -430,14 +560,19 @@ mod tests {
         (log, Arc::new(move |event| {
             let mut log = sink.lock().unwrap();
             match event {
-                RunEvent::Node { node_id, status, report } => {
+                RunEvent::Node { node_id, round, status, report } => {
                     assert!(log.finished.is_empty(), "un nodo cambió después de terminar");
-                    log.nodes.insert(node_id, (status, report.output));
+                    if round.is_empty() {
+                        log.nodes.insert(node_id, (status, report.output));
+                    } else {
+                        log.rounds.insert((node_id, round), (status, report.output));
+                    }
                 }
                 RunEvent::Finished { status, error, node_id } => {
                     log.finished.push((status, error));
                     log.culprit = node_id;
                 }
+                RunEvent::Progress { done, total, .. } => log.progress.push((done, total)),
                 RunEvent::Started => {}
             }
         }))
@@ -447,6 +582,7 @@ mod tests {
         let mut registry = PluginRegistry::default();
         registry.register(Probe::default());
         registry.register(Fork);
+        registry.register(Each);
         Arc::new(registry)
     }
 
@@ -457,7 +593,7 @@ mod tests {
     /// Ejecuta el flujo entero. Ninguno de estos casos puede quedarse colgado.
     async fn run(workflow: Workflow) -> Log {
         let (log, sink) = recorder();
-        let result = tokio::time::timeout(Duration::from_secs(5), execute(&workflow, &Given::new(), registry(), ctx(), sink))
+        let result = tokio::time::timeout(Duration::from_secs(5), execute(&workflow, &Given::default(), registry(), ctx(), sink))
             .await
             .expect("la ejecución se quedó colgada");
         let log = std::mem::take(&mut *log.lock().unwrap());
@@ -472,8 +608,9 @@ mod tests {
         workflow.inputs =
             serde_json::from_value(json!([{ "key": "total", "type": "number" }, { "key": "sede", "default": "Norte" }])).unwrap();
         let (log, sink) = recorder();
-        let given = json!({ "total": "3" }).as_object().unwrap().clone();
-        execute(&workflow, &given, registry(), ctx(), sink).await.unwrap();
+        let given = json!({ "total": "3" }).as_object().unwrap().clone().into();
+        let left = execute(&workflow, &given, registry(), ctx(), sink).await.unwrap();
+        assert_eq!(left, json!({ "texto": "3 de Norte" }));
         assert_eq!(log.lock().unwrap().nodes["a"].1, Some(json!({ "texto": "3 de Norte" })));
 
         let log = run(workflow).await;
@@ -664,7 +801,7 @@ mod tests {
     async fn cancelling_closes_every_open_node() {
         let (log, sink) = recorder();
         let workflow = flow(&[("a", "x"), ("b", "espera"), ("c", "x")], &[("a", "b"), ("b", "c")]);
-        let task = tokio::spawn(async move { execute(&workflow, &Given::new(), registry(), ctx(), sink).await });
+        let task = tokio::spawn(async move { execute(&workflow, &Given::default(), registry(), ctx(), sink).await });
 
         let wait = |ready: fn(&Log) -> bool| {
             let log = Arc::clone(&log);
@@ -683,5 +820,135 @@ mod tests {
         assert_eq!(log.nodes["a"].0, NodeStatus::Success);
         assert_eq!(log.nodes["b"].0, NodeStatus::Cancelled);
         assert_eq!(log.nodes["c"].0, NodeStatus::Cancelled);
+    }
+
+    /// `a` → `r`, que por «Cada uno» sigue por `d` → `e` y por «Al terminar» por `f`.
+    fn repeated(list: &str, inside: &str) -> Workflow {
+        let mut workflow = flow(
+            &[("a", list), ("r", "{{a.texto}}"), ("d", inside), ("e", "{{d.texto}}!"), ("f", "{{r.results}}")],
+            &[("a", "r"), ("r", "d"), ("d", "e"), ("r", "f")],
+        );
+        workflow.nodes[1].node_type = "repetir".into();
+        workflow.edges[1].source_handle = Some(EACH.into());
+        workflow.edges[3].source_handle = Some(DONE.into());
+        workflow
+    }
+
+    #[tokio::test]
+    async fn what_hangs_from_each_runs_once_per_item_and_the_rest_once_at_the_end() {
+        for parallel in [1, 3] {
+            let mut workflow = repeated("uno,dos,tres", "{{r.number}}/{{r.total}} {{r.item}}");
+            workflow.nodes[1].config["parallel"] = json!(parallel);
+            let log = run(workflow).await;
+            assert_eq!(log.finished[0], (NodeStatus::Success, None));
+            assert_eq!(log.rounds[&("e".into(), vec![1])], (NodeStatus::Success, Some(json!({ "texto": "2/3 dos!" }))));
+            assert_eq!(log.rounds.len(), 6);
+            let results = json!([{ "texto": "1/3 uno!" }, { "texto": "2/3 dos!" }, { "texto": "3/3 tres!" }]);
+            assert_eq!(log.nodes["r"], (NodeStatus::Success, Some(json!({ "total": 3, "results": results, "errors": [] }))));
+            assert_eq!(log.nodes["f"].1, Some(json!({ "texto": results.to_string() })), "espera a que acaben todas");
+            assert_eq!(log.nodes["d"].0, NodeStatus::Success);
+            assert_eq!(log.progress.last(), Some(&(3, 3)));
+        }
+    }
+
+    #[tokio::test]
+    async fn an_empty_list_or_one_that_is_never_reached_skips_what_is_inside() {
+        let log = run(repeated("", "x")).await;
+        assert_eq!((&log.nodes["d"].0, &log.nodes["e"].0), (&NodeStatus::Skipped, &NodeStatus::Skipped));
+        assert_eq!(log.nodes["f"].1, Some(json!({ "texto": "[]" })));
+
+        let log = run(repeated("falla", "x")).await;
+        assert!(["r", "d", "e", "f"].iter().all(|id| log.nodes[*id].0 == NodeStatus::Skipped));
+        assert_eq!(log.culprit.as_deref(), Some("a"));
+    }
+
+    #[tokio::test]
+    async fn a_failing_round_stops_the_flow_unless_it_is_told_to_go_on() {
+        let mut workflow = repeated("x,falla,y", "{{r.item}}");
+        let log = run(workflow.clone()).await;
+        let error = "Falló «r»: vuelta 2 de 3. Falló «d»: no se pudo";
+        assert_eq!((log.finished[0].1.as_deref(), log.culprit.as_deref()), (Some(error), Some("r")));
+        assert!(!log.rounds.contains_key(&("d".into(), vec![2])), "no empieza la tercera");
+        assert_eq!((&log.nodes["d"].0, &log.nodes["f"].0), (&NodeStatus::Error, &NodeStatus::Skipped));
+
+        workflow.nodes[1].config["onItemError"] = json!("continue");
+        let log = run(workflow).await;
+        assert_eq!((&log.finished[0].0, log.culprit), (&NodeStatus::Success, None));
+        let left = log.nodes["r"].1.clone().unwrap();
+        assert_eq!(left["results"], json!([{ "texto": "x!" }, null, { "texto": "y!" }]));
+        assert_eq!(left["errors"], json!([{ "index": 1, "item": "falla", "error": "Falló «d»: no se pudo" }]));
+        assert_eq!(log.rounds[&("e".into(), vec![1])].0, NodeStatus::Skipped);
+        assert_eq!((&log.nodes["d"].0, &log.nodes["e"].0), (&NodeStatus::Error, &NodeStatus::Success));
+    }
+
+    #[tokio::test]
+    async fn repetitions_can_go_one_inside_another() {
+        // `f` pasa a repetirse por cada vuelta de `r`: `r` → `f` (otra repetición) → `g`.
+        let mut workflow = flow(
+            &[("r", "a,b"), ("f", "1,2"), ("g", "{{r.item}}{{f.item}}"), ("h", "{{f.results.1.texto}}")],
+            &[("r", "f"), ("f", "g"), ("f", "h")],
+        );
+        for (i, port) in [(0, EACH), (1, EACH), (2, DONE)] {
+            workflow.edges[i].source_handle = Some(port.into());
+        }
+        workflow.nodes[0].node_type = "repetir".into();
+        workflow.nodes[1].node_type = "repetir".into();
+        let log = run(workflow.clone()).await;
+        assert_eq!(log.rounds[&("g".into(), vec![1, 0])].1, Some(json!({ "texto": "b1" })));
+        assert_eq!(log.nodes["r"].1.as_ref().unwrap()["results"], json!([{ "texto": "a2" }, { "texto": "b2" }]));
+        assert_eq!((&log.nodes["g"].0, &log.nodes["h"].0), (&NodeStatus::Success, &NodeStatus::Success));
+
+        // Probar un nodo de dentro usa la última vuelta de cada una.
+        let (ctx, (log, sink)) = (ctx(), recorder());
+        execute(&workflow, &Given::default(), registry(), Arc::clone(&ctx), Arc::new(|_| {})).await.unwrap();
+        execute_one(&workflow, &workflow.nodes[2], registry(), ctx, sink).await;
+        assert_eq!(log.lock().unwrap().nodes["g"].1, Some(json!({ "texto": "b2" })));
+    }
+
+    #[tokio::test]
+    async fn testing_a_repetition_shows_the_first_item_and_runs_nothing_else() {
+        let (ctx, workflow) = (ctx(), repeated("uno,dos", "{{r.item}}"));
+        for (i, expected) in [
+            (0, json!({ "texto": "uno,dos" })),
+            (1, json!({ "item": "uno", "index": 0, "number": 1, "total": 2 })),
+            (2, json!({ "texto": "uno" })),
+        ] {
+            let (log, sink) = recorder();
+            execute_one(&workflow, &workflow.nodes[i], registry(), Arc::clone(&ctx), sink).await;
+            let log = log.lock().unwrap();
+            assert_eq!((log.nodes.len(), &log.nodes[&workflow.nodes[i].id].1), (1, &Some(expected)));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_node_cannot_be_inside_and_outside_at_once() {
+        let mut workflow = repeated("x", "x");
+        workflow.edges.push(serde_json::from_value(json!({ "id": "ef", "source": "e", "target": "f" })).unwrap());
+        let log = run(workflow).await;
+        let error = log.finished[0].1.clone().unwrap();
+        assert!(error.contains("«f» se repite dentro de «r»") && error.contains("de «r», que está fuera"), "{error}");
+        assert!(log.nodes.values().all(|(status, _)| *status == NodeStatus::Skipped));
+    }
+
+    #[tokio::test]
+    async fn cancelling_in_the_middle_of_a_round_closes_everything() {
+        let (log, sink) = recorder();
+        let workflow = repeated("x,y", "espera");
+        let task = tokio::spawn(async move { execute(&workflow, &Given::default(), registry(), ctx(), sink).await });
+        let until = |ready: fn(&Log) -> bool| {
+            let log = Arc::clone(&log);
+            tokio::time::timeout(Duration::from_secs(5), async move {
+                while !ready(&log.lock().unwrap()) {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            })
+        };
+        until(|log| log.rounds.contains_key(&("d".into(), vec![0]))).await.unwrap();
+        task.abort();
+        until(|log| !log.finished.is_empty()).await.expect("cancelar no avisó");
+        let log = log.lock().unwrap();
+        assert_eq!(log.finished, [(NodeStatus::Cancelled, None)]);
+        assert!(["r", "d", "e", "f"].iter().all(|id| log.nodes[*id].0 == NodeStatus::Cancelled));
+        assert!(log.rounds.values().all(|(status, _)| *status == NodeStatus::Cancelled));
     }
 }

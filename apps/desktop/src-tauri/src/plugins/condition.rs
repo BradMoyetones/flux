@@ -58,6 +58,9 @@ impl NodePlugin for ConditionPlugin {
         let output = |result: bool| json!({ "result": result, "value": left });
         let result = match config["operator"].as_str().unwrap_or_default() {
             // Lo guardado pasó por `for_display`: hay que comparar lo mismo.
+            "changed" if ctx.is_round() => {
+                return Err(Failure::permanent("«Ha cambiado» no se puede usar dentro de una repetición: compara con la ejecución anterior, que pudo tener otra lista"));
+            }
             "changed" => {
                 let now = ctx.for_display(&output(true));
                 ctx.previous(node_id).is_none_or(|before| before["value"] != now["value"])

@@ -14,8 +14,15 @@ export function Tip({
     children: ReactNode;
 }) {
     return (
-        <Tooltip>
-            <TooltipTrigger asChild>{children}</TooltipTrigger>
+        // El margen para pasar el ratón al texto taparía el botón de al lado.
+        <Tooltip disableHoverableContent>
+            <TooltipTrigger
+                asChild
+                // Al cerrar un menú el foco vuelve a su botón: solo se enseña a quien va con el teclado.
+                onFocus={(e) => !e.currentTarget.matches(':focus-visible') && e.preventDefault()}
+            >
+                {children}
+            </TooltipTrigger>
             <TooltipContent side={side} sideOffset={4}>
                 {text}
                 {keys && <Kbd>{keys}</Kbd>}

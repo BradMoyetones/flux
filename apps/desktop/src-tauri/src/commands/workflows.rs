@@ -10,6 +10,7 @@ use crate::storage::file_scanner::{
     ensure_workflow_path, workspace_problem,
 };
 use crate::storage::db::WorkflowSummary;
+use crate::storage::library::WorkflowChoice;
 use crate::errors::AppError;
 
 fn join_error(e: tauri::Error) -> AppError {
@@ -150,6 +151,13 @@ pub async fn cmd_get_workflow(
     .map_err(join_error)?
 }
 
+/// Los flujos que se pueden ejecutar desde otro, con los datos que piden.
+#[command]
+pub async fn cmd_workflow_choices(state: State<'_, Arc<AppState>>) -> Result<Vec<WorkflowChoice>, AppError> {
+    let state = Arc::clone(&state);
+    tauri::async_runtime::spawn_blocking(move || state.library.choices()).await.map_err(join_error)?
+}
+
 /// Lleva a la versión actual un flujo que no está en un archivo, como un borrador de una versión anterior.
 #[command]
 pub async fn cmd_upgrade_workflow(file: serde_json::Value) -> Result<Workflow, AppError> {
@@ -191,7 +199,7 @@ pub async fn cmd_delete_workflow(
     .map_err(join_error)??;
 
     if let Some(id) = workflow_id {
-        crate::core::runs::stop_run(&app, &id)?;
+        crate::core::runs::stop_run(&app, &id, None)?;
         state.scheduler.unschedule_workflow(&id).await?;
     }
 

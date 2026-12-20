@@ -27,6 +27,11 @@ pub struct Port {
 /// La salida por la que sigue un nodo que falla, si se eligió así en sus ajustes.
 pub const ON_FAILURE: &str = "error";
 
+/// Las salidas de un nodo que repite (`NodeSpec::repeats`): por la primera va cada vuelta; por la
+/// segunda sigue el flujo cuando acaban todas.
+pub const EACH: &str = "each";
+pub const DONE: &str = "done";
+
 /// El nodo se puede rellenar a partir de un texto pegado (`NodePlugin::import`).
 #[derive(Serialize, Clone, Copy)]
 pub struct Import {
@@ -52,6 +57,9 @@ pub struct NodeSpec {
     /// El campo `Cases` que añade una salida por cada caso, delante de `outputs`.
     #[serde(rename = "outputsFrom")]
     pub outputs_from: Option<&'static str>,
+    /// Devuelve una lista en `items`, y lo que cuelga de su salida `EACH` se ejecuta una vez por
+    /// cada elemento (`engine::repeat`).
+    pub repeats: bool,
     pub import: Option<Import>,
     /// Hace algo fuera de Flux (llama a una web, envía un mensaje): probarlo tiene efectos.
     pub external: bool,
@@ -94,6 +102,8 @@ pub enum FieldKind {
     /// Lista ordenada de `{ key, value, enabled }`. Con `files`, `file: true` indica que el
     /// valor es la ruta de un archivo.
     KeyValue { files: bool },
+    /// Los datos de entrada del flujo elegido en el campo `workflow`. Se guarda y se resuelve como `KeyValue`.
+    WorkflowInputs { workflow: &'static str },
     /// Lista de `{ id, value }`. Cada fila es una salida del nodo, y `id` no cambia al editarla.
     Cases,
     /// Texto que se edita con un componente propio de la interfaz.
@@ -177,6 +187,10 @@ impl Field {
         Self::new(key, label, FieldKind::KeyValue { files: true }, json!([]))
     }
 
+    pub fn workflow_inputs(key: &'static str, label: &'static str, workflow: &'static str) -> Self {
+        Self::new(key, label, FieldKind::WorkflowInputs { workflow }, json!([]))
+    }
+
     /// Empieza con dos casos por rellenar.
     pub fn cases(key: &'static str, label: &'static str) -> Self {
         Self::new(key, label, FieldKind::Cases, json!([{ "id": "1", "value": "" }, { "id": "2", "value": "" }]))
@@ -254,14 +268,17 @@ pub fn settings_for(spec: &NodeSpec) -> Vec<Field> {
         Field::number("retries", "Reintentos", 0).section("Si falla"),
         Field::number("retryDelayMs", "Espera entre reintentos (ms)", 1_000).unless("retries", [0]),
     ];
+    if spec.repeats {
+        // Volver a empezar repetiría las vueltas que ya salieron bien.
+        fields.clear();
+    }
     let (stop, next) = (("stop", "Detener el flujo"), ("continue", "Continuar con el siguiente"));
     let branch = ("branch", "Seguir por «Si falla»");
     // Un nodo que elige el camino no puede elegir ninguno si falla.
     let options = if spec.outputs.is_empty() { vec![stop, next, branch] } else { vec![stop, branch] };
-    fields.push(
-        Field::select("onError", "Después", &options)
-            .help("Si el flujo sigue, el motivo queda en {{nodo.error}}, vacío si no hubo fallo."),
-    );
+    let after = Field::select("onError", "Después", &options)
+        .help("Si el flujo sigue, el motivo queda en {{nodo.error}}, vacío si no hubo fallo.");
+    fields.push(if spec.repeats { after.section("Si falla") } else { after });
     fields
 }
 

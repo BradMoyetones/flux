@@ -1,5 +1,16 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { ChevronDown, ChevronUp, Clock, Hand, Maximize2, Minimize2, PanelBottom, Trash2 } from 'lucide-react';
+import {
+    ChevronDown,
+    ChevronUp,
+    Clock,
+    Hand,
+    Maximize2,
+    Minimize2,
+    PanelBottom,
+    Trash2,
+    Workflow,
+    type LucideIcon,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from 'cn';
 import { api, type NodeRunData, type NodeStatus, type RunDetail, type RunRecord } from '@flux/api';
@@ -20,6 +31,7 @@ import { useEditor, useEditorLayout } from '../use-editor';
 import { Console } from './console';
 import { NodeRunView } from './node-run-view';
 import { LINE_TAB, LINE_TABS } from './panel';
+import { RoundPicker, useRounds } from './round-picker';
 
 /** La barra del panel de abajo. Cerrado, dice cómo fue la última ejecución. */
 export function BottomStrip({
@@ -157,6 +169,18 @@ const NOT_RUN: Partial<Record<NodeStatus, string>> = {
     skipped: 'No se ejecutó: el flujo no llegó hasta este nodo.',
 };
 
+/** Quién lanzó una ejecución. */
+const TRIGGERS: Record<string, { icon: LucideIcon; label: string }> = {
+    manual: { icon: Hand, label: 'Manual' },
+    cron: { icon: Clock, label: 'Programada' },
+    workflow: { icon: Workflow, label: 'Desde otro flujo' },
+};
+
+function TriggerIcon({ trigger }: { trigger: string }) {
+    const { icon: Icon, label } = TRIGGERS[trigger] ?? TRIGGERS.manual;
+    return <Icon className="size-3 text-muted-foreground" aria-label={label} />;
+}
+
 const row = (active: boolean) =>
     cn(
         'flex h-7 w-full items-center gap-2 rounded-md px-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
@@ -232,11 +256,7 @@ function Runs() {
                                 {clock(r.startedAt)}{' '}
                                 <span className="text-xs text-muted-foreground">{ago(r.startedAt)}</span>
                             </span>
-                            {r.trigger === 'cron' ? (
-                                <Clock className="size-3 text-muted-foreground" aria-label="Programada" />
-                            ) : (
-                                <Hand className="size-3 text-muted-foreground" aria-label="Manual" />
-                            )}
+                            <TriggerIcon trigger={r.trigger} />
                         </button>
                     ))}
             </div>
@@ -261,14 +281,34 @@ function Runs() {
                 {runId && run?.error && !entries.some((e) => e.error) && (
                     <p className="p-2 text-xs text-destructive">{run.error}</p>
                 )}
-                {entry &&
-                    (NOT_RUN[entry.status] ? (
-                        <p className="p-2 text-xs text-muted-foreground">{NOT_RUN[entry.status]}</p>
-                    ) : (
-                        <NodeRunView input={entry.input} output={entry.output} error={entry.error} />
-                    ))}
+                {entry && <NodeResult key={`${runId}:${entry.id}`} runId={runId} entry={entry} />}
             </div>
         </div>
+    );
+}
+
+/** Qué recibió y qué devolvió un nodo. Si se repitió, en la vuelta que se elija: de entrada, la que falló. */
+function NodeResult({ runId, entry }: { runId: string | null; entry: Entry }) {
+    const rounds = useRounds(runId, entry.id);
+    const [chosen, setChosen] = useState<number>();
+    const picked =
+        chosen ??
+        Math.max(
+            rounds.findIndex((r) => r.status === 'error'),
+            0
+        );
+    const { status, input, output, error } = rounds[picked] ?? entry;
+    return (
+        <>
+            {rounds.length > 0 && <RoundPicker rounds={rounds} picked={picked} onPick={setChosen} />}
+            {NOT_RUN[status] ? (
+                <p className="p-2 text-xs text-muted-foreground">{NOT_RUN[status]}</p>
+            ) : (
+                <div className="min-h-0 flex-1">
+                    <NodeRunView input={input} output={output} error={error} />
+                </div>
+            )}
+        </>
     );
 }
 

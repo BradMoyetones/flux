@@ -77,7 +77,7 @@ impl ScheduleEntry {
     /// Los datos de entrada que da este horario.
     fn given(&self) -> Given {
         let node = self.workflow.nodes.iter().find(|n| n.id == self.node_id);
-        node.and_then(|n| n.settings["inputs"].as_object()).cloned().unwrap_or_default()
+        node.and_then(|n| n.settings["inputs"].as_object()).cloned().unwrap_or_default().into()
     }
 }
 
@@ -271,13 +271,6 @@ pub struct Scheduled {
 struct SchedulerStatusEvent {
     workflow_id: String,
     status: &'static str,
-}
-
-#[derive(Serialize, Clone)]
-struct TickEvent {
-    workflow_id: String,
-    /// El nodo «Horario» que saltó.
-    node_id: String,
 }
 
 struct Inner {
@@ -536,14 +529,7 @@ impl Inner {
             return;
         }
 
-        // Política de solapamiento: skip.
-        if runs::is_running(&self.app, &workflow.id) {
-            tracing::warn!("Scheduler: '{}' sigue ejecutándose; tick omitido", workflow.name);
-            return;
-        }
-
-        let _ = self.app.emit("workflow://started-tick", TickEvent { workflow_id: workflow.id.clone(), node_id: entry.node_id.clone() });
-        match runs::start_run(&self.app, workflow.clone(), Some(&entry.node_id), entry.given(), "cron") {
+        match runs::start_run(&self.app, workflow.clone(), Some(&entry.node_id), entry.given(), runs::Trigger::Schedule) {
             Ok(()) => {
                 let reached_max = {
                     let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -561,7 +547,9 @@ impl Inner {
                     self.finish(&entry, ScheduleStatus::Completed);
                 }
             }
-            Err(AppError::AlreadyRunning(_)) => {}
+            Err(AppError::AlreadyRunning(_)) => {
+                tracing::warn!("Scheduler: '{}' sigue ejecutándose; tick omitido", workflow.name);
+            }
             Err(e) => tracing::error!("Scheduler: no se pudo lanzar '{}': {e}", workflow.name),
         }
     }
@@ -693,7 +681,8 @@ mod tests {
         assert!(entries(&flow).err().unwrap().to_string().contains("total"));
 
         flow.nodes[0].settings = json!({ "inputs": { "total": "{{vars.total}}" } });
-        assert_eq!(entries(&flow).unwrap()[0].given()["total"], "{{vars.total}}");
+        let given = entries(&flow).unwrap()[0].given();
+        assert_eq!(flow.inputs[0].value(&given), "{{vars.total}}");
     }
 
     #[test]

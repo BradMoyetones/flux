@@ -1,5 +1,7 @@
+import type { Node } from '@xyflow/react';
 import type { NodeSpec } from '@flux/api';
 import type { AppEdge, AppNode } from './flow-document';
+import { mixedLoop } from './loops';
 import { nodeOutputs } from './outputs';
 import { directSides, type Box, type Side } from './sides';
 
@@ -42,12 +44,23 @@ export function connectionProblem(
     if (reaches(edges, link.target, link.source)) {
         return `«${to?.data.label}» ya se ejecuta antes que «${from?.data.label}»: el flujo daría vueltas sin terminar.`;
     }
+    // Si ya estaba mal, esta conexión no tiene la culpa: puede ser parte de arreglarlo.
+    const mixed = mixedLoop([...edges, link], nodes, specs);
+    if (mixed && !mixedLoop(edges, nodes, specs)) {
+        const label = (id: string) => nodes.find((n) => n.id === id)?.data.label;
+        return `«${label(mixed.node)}» quedaría dentro y fuera de «${label(mixed.repeat)}». Lo que va después de todas las vueltas sale por «Al terminar».`;
+    }
 }
 
-export const boxOf = ({ position, measured }: AppNode): Box => ({
+export const boxOf = ({
+    position,
+    measured,
+    width,
+    height,
+}: Pick<Node, 'position' | 'measured' | 'width' | 'height'>): Box => ({
     ...position,
-    width: measured?.width ?? 224,
-    height: measured?.height ?? 90,
+    width: measured?.width ?? width ?? 224,
+    height: measured?.height ?? height ?? 90,
 });
 
 /** Los lados de una conexión: los elegidos a mano y, si no, los más directos. */

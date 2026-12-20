@@ -74,7 +74,13 @@ export async function send(tabId: string, env: ChatEnv): Promise<void> {
     try {
         await conversation.turn(withMentions(text, nodes, specs), {
             tools: FLOW_TOOLS,
-            ctx: { flow, specs, reveal: env.reveal, variables: api.config.listVariables },
+            ctx: {
+                flow,
+                specs,
+                reveal: env.reveal,
+                variables: api.config.listVariables,
+                workflows: api.workflows.choices,
+            },
             approve: (request) => approve(chat, request),
             emit: (event) => {
                 changes.see(event);

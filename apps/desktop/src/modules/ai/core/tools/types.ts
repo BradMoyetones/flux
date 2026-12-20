@@ -1,5 +1,5 @@
 import type { z } from 'zod';
-import type { GlobalVariable, NodeSpec } from '@flux/api';
+import type { GlobalVariable, NodeSpec, WorkflowChoice } from '@flux/api';
 import type { FlowStoreApi } from '@/modules/flows/core/use-flow-store';
 
 /** Con qué trabajan las herramientas: el flujo abierto en la pestaña y el editor que lo enseña. */
@@ -7,6 +7,7 @@ export interface ToolContext {
     flow: FlowStoreApi;
     specs: NodeSpec[];
     variables: () => Promise<GlobalVariable[]>;
+    workflows: () => Promise<WorkflowChoice[]>;
     /** Enseña el nodo en el panel de la derecha. */
     reveal: (nodeId: string, tab: 'config' | 'result') => void;
 }

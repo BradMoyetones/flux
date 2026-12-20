@@ -1,16 +1,15 @@
-import { useId, useState } from 'react';
+import { useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { FlowInput } from '@flux/api';
 import { Button } from '@flux/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@flux/ui/dialog';
 import { Input } from '@flux/ui/input';
-import { Label } from '@flux/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@flux/ui/select';
-import { Switch } from '@flux/ui/switch';
 import { freeInputKey, givenBy, inputProblem, inputValue, toInputKey } from '../../core/inputs';
 import { useFlowStore, useFlowStoreApi } from '../../core/use-flow-store';
 import { useEditor, useEditorLayout } from '../use-editor';
+import { ValueField } from './value-field';
 
 const TYPES: Record<FlowInput['type'], string> = { text: 'Texto', number: 'Número', toggle: 'Sí o no' };
 
@@ -116,54 +115,6 @@ function KeyInput({ value, autoFocus, onChange }: { value: string; autoFocus: bo
             onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
             className="min-w-0 flex-1 px-2 font-mono md:text-xs"
         />
-    );
-}
-
-/** Un valor para un dato de entrada, con el control de su tipo. */
-function ValueField({
-    input,
-    label,
-    value,
-    placeholder = input.type === 'number' ? 'Falta un número' : undefined,
-    onChange,
-}: {
-    input: FlowInput;
-    label: string;
-    value: unknown;
-    placeholder?: string;
-    onChange: (value: string | boolean) => void;
-}) {
-    const id = useId();
-    const text = String(value ?? '');
-    // Vacío no es un error todavía: lo que falta se dice en el propio hueco.
-    const problem = text.trim() ? inputProblem(input, text) : undefined;
-    return (
-        <div className="space-y-1">
-            <div className="flex min-h-7 items-center justify-between gap-3">
-                <Label htmlFor={id} className="min-w-0 truncate text-[13px] font-normal text-muted-foreground">
-                    {label}
-                </Label>
-                {input.type === 'toggle' ? (
-                    <Switch id={id} checked={text === 'true'} onCheckedChange={onChange} />
-                ) : (
-                    <Input
-                        id={id}
-                        value={text}
-                        inputMode={input.type === 'number' ? 'decimal' : undefined}
-                        placeholder={placeholder}
-                        aria-invalid={!!problem}
-                        aria-describedby={problem && `${id}-problem`}
-                        onChange={(e) => onChange(e.target.value)}
-                        className="w-3/5 shrink-0"
-                    />
-                )}
-            </div>
-            {problem && (
-                <p id={`${id}-problem`} className="text-right text-[11px] leading-snug text-destructive">
-                    {problem}
-                </p>
-            )}
-        </div>
     );
 }
 

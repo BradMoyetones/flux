@@ -143,12 +143,6 @@ pub struct ConfigPatch {
     pub ai: Option<AiConfig>,
 }
 
-/// Una ejecución en curso (manual o programada).
-pub struct ActiveRun {
-    pub run_id: String,
-    pub handle: tauri::async_runtime::JoinHandle<()>,
-}
-
 /// Estado del arranque (splashscreen).
 pub struct StartupState {
     /// La app se lanzó con `--minimized` (autostart): no mostrar la ventana principal.
@@ -165,9 +159,11 @@ pub struct AppState {
     pub claude_code: ClaudeCode,
     /// SQLite: índice de workflows e historial de ejecuciones.
     pub db: Arc<Db>,
+    pub library: crate::storage::library::Library,
     pub scheduler: Arc<crate::services::scheduler::SchedulerService>,
     pub registry: Arc<PluginRegistry>,
-    pub active_executions: Mutex<HashMap<String, ActiveRun>>,
+    /// Las ejecuciones en curso, las lance quien las lance.
+    pub turns: Arc<crate::core::turns::Turns>,
     /// Resultados y cookies de la última ejecución de cada flujo, para probar un nodo suelto.
     pub last_contexts: Mutex<HashMap<String, Arc<ExecutionContext>>>,
     /// Pruebas de un nodo en curso, por id de nodo.

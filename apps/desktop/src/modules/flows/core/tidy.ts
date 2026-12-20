@@ -10,14 +10,16 @@ export type Direction = 'right' | 'down';
 /**
  * Coloca el flujo entero, sin líneas que se crucen si se puede evitar. Quien va después queda más
  * a la derecha (o más abajo) y las salidas de un nodo conservan su orden. El flujo empieza donde estaba.
+ * `groups` dice en qué grupo está cada cosa: los nodos de un grupo quedan juntos y sin otros en medio.
  */
 export function tidyNodes(
     nodes: AppNode[],
     edges: AppEdge[],
     direction: Direction,
-    outputs: (node: AppNode) => Output[]
+    outputs: (node: AppNode) => Output[],
+    groups: Map<string, string> = new Map()
 ): AppNode[] {
-    const graph = new dagre.graphlib.Graph();
+    const graph = new dagre.graphlib.Graph({ compound: true });
     graph.setDefaultEdgeLabel(() => ({}));
     graph.setGraph(
         direction === 'right'
@@ -31,7 +33,19 @@ export function tidyNodes(
         const reach = 2 * Math.max(HEADER_DOT, height - HEADER_DOT);
         graph.setNode(node.id, { width, height: direction === 'right' ? reach : height });
     }
+    for (const group of new Set(groups.values())) graph.setNode(group, {});
+    for (const [id, group] of groups) graph.setParent(id, group);
     for (const { source, target } of edges) graph.setEdge(source, target);
+
+    // dagre ordena entre sí lo que está en el mismo sitio: con uno dentro de un grupo, cuenta el grupo.
+    const around = (id: string): string[] => [id, ...(groups.has(id) ? around(groups.get(id)!) : [])];
+    const siblings = (a: string, b: string) => {
+        const [above, below] = [around(a), around(b)];
+        const pair = above.flatMap((x) =>
+            below.filter((y) => x !== y && groups.get(x) === groups.get(y)).map((y) => [x, y])
+        );
+        return pair[0];
+    };
 
     // «Sí» va antes que «No». Dos órdenes que se contradicen no tienen solución: vale el primero.
     const order: { source: string; target: string }[] = [];
@@ -40,7 +54,8 @@ export function tidyNodes(
             edges.filter((e) => e.source === node.id && (e.sourceHandle ?? null) === id).map((e) => e.target)
         );
         children.slice(1).forEach((target, i) => {
-            if (!reaches(order, target, children[i])) order.push({ source: children[i], target });
+            const [left, right] = siblings(children[i], target) ?? [];
+            if (left && !reaches(order, right, left)) order.push({ source: left, target: right });
         });
     }
     dagre.layout(graph, { constraints: order.map(({ source, target }) => ({ left: source, right: target })) });

@@ -3,7 +3,7 @@ use tauri::{command, State};
 
 use crate::errors::AppError;
 use crate::state::AppState;
-use crate::storage::db::{RunDetail, RunRecord};
+use crate::storage::db::{NodeRoundRecord, RunDetail, RunRecord};
 
 /// Historial de ejecuciones, más recientes primero. `workflow_id` filtra por flujo.
 #[command]
@@ -19,6 +19,12 @@ pub async fn cmd_list_runs(
 #[command]
 pub async fn cmd_get_run(state: State<'_, Arc<AppState>>, run_id: String) -> Result<Option<RunDetail>, AppError> {
     state.db.get_run(&run_id)
+}
+
+/// Las vueltas guardadas de un nodo que se repite.
+#[command]
+pub async fn cmd_node_rounds(state: State<'_, Arc<AppState>>, run_id: String, node_id: String) -> Result<Vec<NodeRoundRecord>, AppError> {
+    state.db.node_rounds(&run_id, &node_id)
 }
 
 /// Borra el historial (los runs en curso se conservan). Devuelve cuántos se borraron.

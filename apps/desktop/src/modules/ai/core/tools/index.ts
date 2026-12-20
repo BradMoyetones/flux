@@ -4,6 +4,7 @@ import { addNode, connectNodes, disconnectNodes, removeNode, updateFlow, updateN
 import { getFlow, getNodeResult, listVariables } from './read';
 import { runNode } from './run';
 import type { FlowTool } from './types';
+import { listWorkflows } from './workflows';
 
 export * from './types';
 
@@ -11,6 +12,7 @@ export * from './types';
 export const FLOW_TOOLS: FlowTool[] = [
     getFlow,
     listVariables,
+    listWorkflows,
     getNodeResult,
     addNode,
     updateNode,
