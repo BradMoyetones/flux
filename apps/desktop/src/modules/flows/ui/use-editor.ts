@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { getDefaultStore, useAtomValue, useSetAtom } from 'jotai';
 import type { Viewport } from '@xyflow/react';
 import { toast } from 'sonner';
-import type { NodeSpec } from '@flux/api';
+import type { Given, NodeSpec } from '@flux/api';
 import { focusChat, mention } from '@/modules/ai/stores/chat-actions';
 import { useHomeStore } from '@/modules/home/stores/home-store';
 import { flowTabPath } from '@/shared/router/route-meta';
@@ -37,6 +37,8 @@ interface EditorLayout {
     viewport?: Viewport;
     /** El buscador de nodos del lienzo está abierto. */
     searching?: boolean;
+    /** Se están pidiendo los datos de entrada para ejecutar desde ese disparador. */
+    asking?: { from?: string };
 }
 
 const layoutScope = tabScopedAtom<EditorLayout>({ left: true, right: null, chat: false, run: null });
@@ -79,9 +81,15 @@ export function useEditor() {
         const create = (spec: NodeSpec, position?: { x: number; y: number }) =>
             flow.getState().addNode({ type: spec.type, label: spec.label, config: defaultConfig(spec), position });
 
+        const run = (from?: string, values?: Given) => {
+            arrange({ run: null, bottom: true, asking: undefined });
+            flow.getState().executeWorkflow(from, values);
+        };
+
         return {
             arrange,
             openNode,
+            run,
             toggleChat: () => {
                 setLayout((layout) => ({ ...layout, chat: !layout.chat }));
                 focusChat(tabId);
@@ -112,12 +120,13 @@ export function useEditor() {
                 }
                 useHomeStore.getState().load();
             },
-            /** Desde ese disparador o, sin decir cuál, desde el que toque (`startOf`). */
+            /** Desde ese disparador o, sin decir cuál, desde el que toque (`startOf`). Si el flujo pide datos, los pregunta. */
             execute: (from?: string) => {
-                const { nodes, isExecuting, executeWorkflow } = flow.getState();
+                const { nodes, inputs, isExecuting } = flow.getState();
                 if (!nodes.length || isExecuting) return;
-                arrange({ run: null, bottom: true });
-                executeWorkflow(from ?? startOf(nodes, specs)?.id);
+                const start = from ?? startOf(nodes, specs)?.id;
+                if (inputs.length) arrange({ asking: { from: start } });
+                else run(start);
             },
             test: (id: string) => {
                 arrange({ run: null, right: { kind: 'node', id, tab: 'result' } });

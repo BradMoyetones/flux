@@ -178,6 +178,25 @@ describe('herramientas del asistente sobre el flujo', () => {
         await expect(call('connect', { from: 'decidir', to: added.data.name, port: 'yes' })).rejects.toThrow('nothing can go before it');
     });
 
+    it('declara los datos de entrada y le da valores a un horario, pero no a otro nodo', async () => {
+        const { call, flow } = await setup();
+        await expect(call('update_flow', { inputs: [{ key: 'Código', type: 'text' }] })).rejects.toThrow('not a valid input key');
+        await call('update_flow', { inputs: [{ key: 'sede', type: 'text', default: 'Norte' }, { key: 'avisar', type: 'toggle' }] });
+        expect(flow.getState().inputs[1]).toEqual({ key: 'avisar', type: 'toggle', default: false });
+        expect((await call('get_flow', {})).content).toMatchObject({ inputs: [{ key: 'sede' }, { key: 'avisar' }] });
+
+        nextRun.mockResolvedValue(null);
+        await call('add_node', { type: 'schedule', config: { expression: '0 9 * * *' } });
+        const { name } = flow.getState().nodes[2].data;
+        const given = () => flow.getState().nodes[2].data.settings?.inputs;
+        await expect(call('update_node', { node: name, inputs: { otra: 1 } })).rejects.toThrow('no input "otra"');
+        await expect(call('update_node', { node: 'pedir', inputs: { sede: 'Sur' } })).rejects.toThrow('Only a schedule');
+        await call('update_node', { node: name, inputs: { sede: 'Sur' } });
+        expect(given()).toEqual({ sede: 'Sur' });
+        await call('update_node', { node: name, inputs: { sede: null } });
+        expect(given()).toEqual({});
+    });
+
     it('pide permiso para editar siempre y para probar solo lo que sale de Flux', async () => {
         const { tools, ctx } = await setup();
         const tool = (name: string) => tools.FLOW_TOOLS.find((t) => t.name === name)!;

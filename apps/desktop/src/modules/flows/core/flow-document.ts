@@ -1,5 +1,5 @@
 import type { Edge, Node } from '@xyflow/react';
-import type { NodeStatus, Workflow, WorkflowMetadata } from '@flux/api';
+import type { FlowInput, NodeStatus, Workflow, WorkflowMetadata } from '@flux/api';
 import { isSide, type Side } from './sides';
 
 export type AppNodeData = {
@@ -31,6 +31,8 @@ export type AppEdge = Edge<EdgeSides>;
 export interface FlowDoc {
     name: string;
     description: string;
+    /** Sin ninguno no aparece: la huella de un flujo no cambia porque exista la opción. */
+    inputs?: FlowInput[];
     nodes: {
         id: string;
         type: string;
@@ -53,6 +55,7 @@ export interface FlowDoc {
 export interface DocState {
     workflowName: string;
     description?: string;
+    inputs?: FlowInput[];
     nodes: AppNode[];
     edges: AppEdge[];
 }
@@ -61,6 +64,7 @@ export function stateToDoc(s: DocState): FlowDoc {
     return {
         name: s.workflowName,
         description: s.description ?? '',
+        inputs: s.inputs?.length ? s.inputs : undefined,
         nodes: s.nodes.map((n) => ({
             id: n.id,
             type: n.type || 'default',
@@ -87,6 +91,7 @@ export function docToState(doc: FlowDoc): DocState {
     return {
         workflowName: doc.name,
         description: doc.description,
+        inputs: doc.inputs ?? [],
         nodes: doc.nodes.map((n) => ({
             id: n.id,
             type: n.type,
@@ -101,6 +106,7 @@ export function workflowToDoc(workflow: Workflow): FlowDoc {
     return {
         name: workflow.name || 'Sin Título',
         description: workflow.description || '',
+        inputs: workflow.inputs?.map(({ key, type, default: value }) => ({ key, type, default: value ?? '' })),
         nodes: workflow.nodes.map((n, index) => ({
             id: n.id,
             type: n.type || 'http',

@@ -33,7 +33,7 @@ use crate::core::runs;
 use crate::engine::context::ExecutionContext;
 use crate::engine::interpolate::resolve_fields;
 use crate::errors::AppError;
-use crate::models::workflow::{Workflow, MIGRATED_SCHEDULE, SCHEDULE};
+use crate::models::workflow::{Given, Workflow, MIGRATED_SCHEDULE, SCHEDULE};
 use crate::plugins::trigger;
 use crate::storage::file_scanner::write_atomic;
 
@@ -72,6 +72,12 @@ impl ScheduleEntry {
 
     fn config(&self) -> &serde_json::Value {
         self.workflow.nodes.iter().find(|n| n.id == self.node_id).map_or(&serde_json::Value::Null, |n| &n.config)
+    }
+
+    /// Los datos de entrada que da este horario.
+    fn given(&self) -> Given {
+        let node = self.workflow.nodes.iter().find(|n| n.id == self.node_id);
+        node.and_then(|n| n.settings["inputs"].as_object()).cloned().unwrap_or_default()
     }
 }
 
@@ -234,6 +240,10 @@ fn entries_for(
                 runs: 0,
                 status: ScheduleStatus::Active,
             };
+            let given = entry.given();
+            if let Some(input) = workflow.inputs.iter().find(|i| i.is_missing(&given)) {
+                return Err(AppError::InvalidConfig(format!("«{}»: {}", node.label, input.missing_error())));
+            }
             let before = state.entries.get(&entry.key()).filter(|e| saving_again && e.config() == &node.config);
             if let Some(before) = before {
                 (entry.runs, entry.status) = (before.runs, before.status);
@@ -533,7 +543,7 @@ impl Inner {
         }
 
         let _ = self.app.emit("workflow://started-tick", TickEvent { workflow_id: workflow.id.clone(), node_id: entry.node_id.clone() });
-        match runs::start_run(&self.app, workflow.clone(), Some(&entry.node_id), "cron") {
+        match runs::start_run(&self.app, workflow.clone(), Some(&entry.node_id), entry.given(), "cron") {
             Ok(()) => {
                 let reached_max = {
                     let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -673,6 +683,17 @@ mod tests {
         assert_eq!(next("2030-01-05T09:00", ""), Some(at("2030-01-05T14:00:00Z")));
         assert_eq!(next("", "2030-01-01T08:00"), None);
         assert!(preview(&cron("0 99 * * *", "", "", "", 0), "UTC").is_err());
+    }
+
+    #[test]
+    fn a_schedule_gives_the_inputs_nobody_is_there_to_answer() {
+        let mut flow = workflow(&[("diario", cron("0 9 * * *", "", "", "", 0))]);
+        flow.inputs = serde_json::from_value(json!([{ "key": "total", "type": "number" }])).unwrap();
+        let entries = |flow: &Workflow| entries_for(flow, &StateFile::default(), "UTC", at("2030-01-01T12:00:00Z"));
+        assert!(entries(&flow).err().unwrap().to_string().contains("total"));
+
+        flow.nodes[0].settings = json!({ "inputs": { "total": "{{vars.total}}" } });
+        assert_eq!(entries(&flow).unwrap()[0].given()["total"], "{{vars.total}}");
     }
 
     #[test]

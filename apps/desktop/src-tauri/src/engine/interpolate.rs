@@ -10,6 +10,7 @@ use serde_json::{json, Map, Value};
 
 use super::context::ExecutionContext;
 use super::spec::{active_fields, Field, FieldKind};
+use crate::models::workflow::{FlowInput, Given, InputKind};
 
 /// Deja la configuración lista para ejecutar: solo los campos que se aplican, con su
 /// valor inicial si faltan, las expresiones resueltas y el tipo que declara cada uno.
@@ -39,9 +40,7 @@ fn resolve_field(field: &Field, saved: Option<&Value>, ctx: &ExecutionContext) -
     match (&field.kind, saved) {
         (FieldKind::Number { .. }, Value::String(template)) => match render(template, ctx)? {
             Value::String(text) if text.trim().is_empty() => Ok(field.default.clone()),
-            Value::String(text) => serde_json::from_str::<serde_json::Number>(text.trim())
-                .map(Value::Number)
-                .map_err(|_| format!("«{}» debe ser un número y es '{text}'", field.label)),
+            Value::String(text) => to_number(field.label, &text),
             value => Ok(value),
         },
         (FieldKind::Toggle, Value::String(template)) => match render(template, ctx)? {
@@ -68,6 +67,37 @@ fn resolve_field(field: &Field, saved: Option<&Value>, ctx: &ExecutionContext) -
         (FieldKind::Text { .. } | FieldKind::DateTime | FieldKind::Select { .. } | FieldKind::Custom { .. }, value) => {
             render_text(&to_text(value), ctx).map(Value::String)
         }
+    }
+}
+
+fn to_number(label: &str, text: &str) -> Result<Value, String> {
+    serde_json::from_str::<serde_json::Number>(text.trim())
+        .map(Value::Number)
+        .map_err(|_| format!("«{label}» debe ser un número y es '{text}'"))
+}
+
+/// Deja en `ctx` los datos de entrada del flujo, cada uno con su tipo. El `Err` es el primero
+/// que no vale; los demás quedan listos igual, para probar un nodo que no lo usa.
+pub fn resolve_inputs(inputs: &[FlowInput], given: &Given, ctx: &ExecutionContext) -> Result<(), String> {
+    let values: Vec<_> = inputs.iter().map(|input| (input.key.clone(), resolve_input(input, given, ctx))).collect();
+    let error = values.iter().find_map(|(_, value)| value.clone().err());
+    ctx.set_inputs(values.into_iter().collect());
+    error.map_or(Ok(()), Err)
+}
+
+fn resolve_input(input: &FlowInput, given: &Given, ctx: &ExecutionContext) -> Result<Value, String> {
+    if input.is_missing(given) {
+        return Err(input.missing_error());
+    }
+    let value = match input.value(given) {
+        Value::String(template) => render(template, ctx)?,
+        value => value.clone(),
+    };
+    match input.kind {
+        InputKind::Number if !value.is_number() => to_number(&input.key, &to_text(&value)),
+        InputKind::Number => Ok(value),
+        InputKind::Toggle => Ok(Value::Bool(to_text(&value).trim() == "true")),
+        InputKind::Text => Ok(Value::String(to_text(&value))),
     }
 }
 
@@ -167,6 +197,8 @@ fn resolve(expression: &str, ctx: &ExecutionContext) -> Result<Value, String> {
         "global" => resolve_global(path).map(Value::String),
         // `custom` es el nombre anterior de `vars`.
         "vars" | "custom" => ctx.variable(path).map(Value::String),
+        // Un nodo pudo llamarse así antes de que existieran los datos de entrada.
+        "input" if !ctx.is_node("input") => ctx.input(path),
         // `env.*` fue eliminado a propósito: los .flux son compartibles y exponer las
         // variables de entorno del proceso permitiría exfiltrar datos del equipo.
         "env" => Err("{{env.*}} ya no está disponible. Usa una variable (vars.*)".to_string()),
@@ -306,6 +338,30 @@ mod tests {
         );
         let error = resolve_fields(&fields, &json!({ "espera": "pronto" }), &ctx()).unwrap_err();
         assert!(error.contains("Espera"), "{error}");
+    }
+
+    #[test]
+    fn inputs_take_what_was_given_or_their_default_with_their_type() {
+        let ctx = ctx();
+        let inputs: Vec<FlowInput> = serde_json::from_value(json!([
+            { "key": "ciudad", "type": "text", "default": "Bogotá" },
+            { "key": "nota", "type": "text", "default": "algo" },
+            { "key": "total", "type": "number", "default": "{{vars.clave}}" },
+            { "key": "avisar", "type": "toggle", "default": false },
+        ]))
+        .unwrap();
+        let given = |value: Value| value.as_object().unwrap().clone();
+
+        resolve_inputs(&inputs, &given(json!({ "nota": "", "total": " 7 ", "avisar": "true", "otro": 1 })), &ctx).unwrap();
+        assert_eq!(Value::Object(ctx.inputs()), json!({ "ciudad": "Bogotá", "nota": "", "total": 7, "avisar": true }));
+        assert_eq!(render("{{input.total}}", &ctx).unwrap(), json!(7));
+        assert!(render("{{input.otro}}", &ctx).unwrap_err().contains("otro"));
+
+        // Uno que no vale no estropea los demás.
+        let error = resolve_inputs(&inputs, &Given::new(), &ctx).unwrap_err();
+        assert!(error.contains("total") && ctx.redact(&error).contains("••••"), "{error}");
+        assert_eq!(render("{{input.ciudad}}", &ctx).unwrap(), json!("Bogotá"));
+        assert!(resolve_inputs(&inputs, &given(json!({ "total": "" })), &ctx).unwrap_err().starts_with("Falta"));
     }
 
     #[test]

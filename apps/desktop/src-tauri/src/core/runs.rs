@@ -8,10 +8,11 @@ use std::time::Instant;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::engine::context::ExecutionContext;
+use crate::engine::interpolate::resolve_inputs;
 use crate::engine::run::{execute, execute_one, NodeReport, RunEvent, Sink};
 use crate::errors::AppError;
 use crate::models::runtime::{NodeExecutionEvent, NodeStatus, WorkflowExecutionEvent};
-use crate::models::workflow::Workflow;
+use crate::models::workflow::{Given, Workflow};
 use crate::services::notifications::{self, Target};
 use crate::services::variables;
 use crate::state::{ActiveRun, AppState};
@@ -134,7 +135,7 @@ fn remember(state: &AppState, workflow: &Workflow, ctx: &Arc<ExecutionContext>) 
 
 /// Ejecuta un solo nodo con los datos que dejaron los anteriores. No queda en el historial ni
 /// cuenta como ejecución. El resultado llega a la interfaz como el de cualquier nodo.
-pub async fn test_node(app: &AppHandle, workflow: Workflow, node_id: &str) -> Result<(), AppError> {
+pub async fn test_node(app: &AppHandle, workflow: Workflow, node_id: &str, given: &Given) -> Result<(), AppError> {
     let state = app_state(app)?;
     let node = workflow
         .nodes
@@ -145,6 +146,8 @@ pub async fn test_node(app: &AppHandle, workflow: Workflow, node_id: &str) -> Re
     let known = state.last_contexts.lock().unwrap_or_else(|e| e.into_inner()).get(&workflow.id).cloned();
     let ctx = known.unwrap_or_else(|| new_context(&state, &workflow));
     remember(&state, &workflow, &ctx);
+    // Un dato que no vale solo importa si este nodo lo usa, y entonces lo dice él.
+    let _ = resolve_inputs(&workflow.inputs, given, &ctx);
 
     let (registry, handle, id) = (Arc::clone(&state.registry), app.clone(), workflow.id.clone());
     let sink: Sink = Arc::new(move |event| {
@@ -172,8 +175,9 @@ pub fn stop_test(app: &AppHandle, node_id: &str) -> Result<(), AppError> {
 
 /// Lanza un workflow en segundo plano. Política de solapamiento: **skip** — si ya hay
 /// un run de ese workflow en curso devuelve `AlreadyRunning` y no lanza otro. Con `from`, el nodo
-/// que lo dispara, solo se ejecuta lo que cuelga de él.
-pub fn start_run(app: &AppHandle, workflow: Workflow, from: Option<&str>, trigger: &str) -> Result<(), AppError> {
+/// que lo dispara, solo se ejecuta lo que cuelga de él. `given`: los datos de entrada que no van
+/// con su valor por defecto.
+pub fn start_run(app: &AppHandle, workflow: Workflow, from: Option<&str>, given: Given, trigger: &str) -> Result<(), AppError> {
     let workflow = from.map_or(Some(workflow.clone()), |id| workflow.starting_at(id)).ok_or_else(node_missing)?;
     let state = app_state(app)?;
     let app_state = Arc::clone(&state);
@@ -196,7 +200,7 @@ pub fn start_run(app: &AppHandle, workflow: Workflow, from: Option<&str>, trigge
     let handle = tauri::async_runtime::spawn(async move {
         let registry = Arc::clone(&app_state.registry);
         // El motor ya informa del resultado por `sink`.
-        let _ = execute(&workflow, registry, ctx, sink).await;
+        let _ = execute(&workflow, &given, registry, ctx, sink).await;
         count_execution(&app_task, &workflow).await;
 
         let mut active = app_state.active_executions.lock().unwrap_or_else(|e| e.into_inner());

@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, RwLock};
 
 use reqwest::cookie::Jar;
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::models::workflow::Workflow;
 use crate::state::GlobalVariable;
@@ -23,6 +23,8 @@ pub struct ExecutionContext {
     results: RwLock<HashMap<String, Value>>,
     /// Nombre de cada nodo → id.
     names: RwLock<HashMap<String, String>>,
+    /// Los datos de entrada del flujo, o por qué no vale el que se dio.
+    inputs: RwLock<HashMap<String, Result<Value, String>>>,
     pub cookie_jar: Arc<Jar>,
     variables: Variables,
     previous: Previous,
@@ -35,6 +37,7 @@ impl ExecutionContext {
         Self {
             results: RwLock::default(),
             names: RwLock::default(),
+            inputs: RwLock::default(),
             cookie_jar: Arc::default(),
             variables,
             previous,
@@ -57,6 +60,25 @@ impl ExecutionContext {
         let names = self.names.read().unwrap_or_else(|e| e.into_inner());
         let id = names.get(node).map_or(node, String::as_str);
         self.results.read().unwrap_or_else(|e| e.into_inner()).get(id).cloned()
+    }
+
+    pub fn is_node(&self, name: &str) -> bool {
+        self.names.read().unwrap_or_else(|e| e.into_inner()).contains_key(name)
+    }
+
+    pub fn set_inputs(&self, inputs: HashMap<String, Result<Value, String>>) {
+        *self.inputs.write().unwrap_or_else(|e| e.into_inner()) = inputs;
+    }
+
+    pub fn input(&self, key: &str) -> Result<Value, String> {
+        let inputs = self.inputs.read().unwrap_or_else(|e| e.into_inner());
+        inputs.get(key).cloned().unwrap_or_else(|| Err(format!("El flujo no tiene un dato de entrada llamado '{key}'")))
+    }
+
+    /// Los datos de entrada con los que corre el flujo.
+    pub fn inputs(&self) -> Map<String, Value> {
+        let inputs = self.inputs.read().unwrap_or_else(|e| e.into_inner());
+        inputs.iter().filter_map(|(key, value)| Some((key.clone(), value.clone().ok()?))).collect()
     }
 
     pub fn previous(&self, node_id: &str) -> Option<Value> {

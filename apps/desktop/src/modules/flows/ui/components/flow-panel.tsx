@@ -9,9 +9,10 @@ import { hasSchedule, SCHEDULE, triggersOf } from '../../core/triggers';
 import { useFlowDirty, useFlowStore } from '../../core/use-flow-store';
 import { nodeIcon, useNodeSpecs } from '../../plugins/specs';
 import { useEditor } from '../use-editor';
+import { FlowInputs } from './flow-inputs';
 import { PanelHeader, PanelScroll } from './panel';
 
-/** La descripción del flujo y cuándo se ejecuta. */
+/** La descripción del flujo, cuándo se ejecuta y qué datos pide. */
 export function FlowPanel() {
     const description = useFlowStore((s) => s.description);
     const setDescription = useFlowStore((s) => s.setDescription);
@@ -38,6 +39,7 @@ export function FlowPanel() {
                         <Triggers />
                     </Field>
                     {scheduled && <ActiveRow />}
+                    <FlowInputs />
                 </div>
             </PanelScroll>
         </div>

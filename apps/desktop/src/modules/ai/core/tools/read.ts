@@ -5,15 +5,16 @@ import { defineTool, type ToolContext } from './types';
 export const getFlow = defineTool({
     name: 'get_flow',
     description:
-        'Returns the open flow as it is now, unsaved changes included: name, its nodes (name, type, config and the status of their last test) and its connections. Call it before changing the flow and whenever you need to know its state.',
+        'Returns the open flow as it is now, unsaved changes included: name, the inputs it asks for, its nodes (name, type, config and the status of their last test) and its connections. Call it before changing the flow and whenever you need to know its state.',
     input: z.object({}),
     title: () => 'Leer el flujo',
     run: (_, ctx) => {
-        const { workflowName, description, nodes, edges } = ctx.flow.getState();
+        const { workflowName, description, inputs, nodes, edges } = ctx.flow.getState();
         return {
             content: {
                 name: workflowName,
                 description,
+                ...(inputs.length > 0 && { inputs }),
                 nodes: nodes.map((node) => nodeView(node, ctx.specs.find((s) => s.type === node.type))),
                 connections: edges.map((edge) => connectionView(edge, nodes)),
             },

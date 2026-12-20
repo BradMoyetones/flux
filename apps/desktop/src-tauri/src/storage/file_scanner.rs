@@ -221,6 +221,7 @@ pub fn create_empty_workflow(workspace: &str) -> Result<FluxEntry, AppError> {
         description: None,
         path: None,
         metadata: None,
+        inputs: vec![],
         nodes: vec![],
         edges: vec![],
     };

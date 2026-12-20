@@ -86,6 +86,8 @@ To add a node, implement `NodePlugin` in `plugins/`, describe its fields in `spe
 
 **Probar** (Test) runs a single node with the results and cookies left by the previous ones. **Ejecuciones** (Runs) keeps what each node received and returned, for 30 days and up to 200 runs per workflow. Secrets are masked, but a password typed directly into a node stays visible, just as it does in the file.
 
+A flow can also ask for values when it starts (**Datos de entrada**, flow inputs), read with `{{input.name}}`. Running it by hand asks for them, and each schedule keeps its own.
+
 Don't type passwords into a node, because they are stored in the `.flux` file. Create a secret variable in **Ajustes → Variables** (Settings) and use `{{vars.name}}`. Its value is kept in the system keychain.
 
 ## WhatsApp
