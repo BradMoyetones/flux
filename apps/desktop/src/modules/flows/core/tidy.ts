@@ -1,5 +1,5 @@
 import dagre from '@dagrejs/dagre';
-import { boxOf, reaches } from './connections';
+import { boxOf, reaches, sidesOf } from './connections';
 import type { AppEdge, AppNode } from './flow-document';
 import { HEADER_DOT } from './sides';
 
@@ -56,4 +56,17 @@ export function tidyNodes(
         ...node,
         position: { x: Math.round(corners[i].x + dx), y: Math.round(corners[i].y + dy) },
     }));
+}
+
+/**
+ * Las conexiones de un flujo recién ordenado. Cada una va por el lado más directo; hacia abajo, las que
+ * se irían por un costado (dos nodos separados a lo ancho) también bajan.
+ */
+export function tidyEdges(edges: AppEdge[], nodes: AppNode[], direction: Direction): AppEdge[] {
+    const byId = new Map(nodes.map((n) => [n.id, n]));
+    return edges.map((edge) => {
+        const [from, to] = [byId.get(edge.source), byId.get(edge.target)];
+        const sideways = direction === 'down' && from && to && sidesOf({}, from, to).from !== 'bottom';
+        return { ...edge, data: sideways ? { fromSide: 'bottom', toSide: 'top' } : undefined };
+    });
 }

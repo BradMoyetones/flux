@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AppEdge, AppNode } from './flow-document';
 import { HEADER_DOT } from './sides';
-import { tidyNodes, type Direction } from './tidy';
+import { tidyEdges, tidyNodes, type Direction } from './tidy';
 
 const node = (id: string, height = 60, x = 0, y = 0) =>
     ({ id, position: { x, y }, measured: { width: 224, height }, data: {} }) as unknown as AppNode;
@@ -66,6 +66,16 @@ describe('tidyNodes', () => {
         expect(placed.every((n) => Number.isInteger(n.position.x) && Number.isInteger(n.position.y))).toBe(true);
         const same = [edge('p', 'x', 'true'), { ...edge('p', 'x', 'false'), id: 'otra' }];
         expect(tidyNodes(nodes, same, 'down', ports)).toHaveLength(4);
+    });
+
+    it('hacia abajo todas las líneas bajan; hacia la derecha se olvidan los lados elegidos', () => {
+        const nodes = [node('a'), node('b', 60, 0, 124), node('c', 60, 272, 124)];
+        const edges = [{ ...edge('a', 'b'), data: { fromSide: 'top' } } as AppEdge, edge('a', 'c')];
+        expect(tidyEdges(edges, nodes, 'down').map((e) => e.data)).toEqual([
+            undefined,
+            { fromSide: 'bottom', toSide: 'top' },
+        ]);
+        expect(tidyEdges(edges, nodes, 'right').map((e) => e.data)).toEqual([undefined, undefined]);
     });
 
     it('la altura de la cabecera es la de los puntos', () => {

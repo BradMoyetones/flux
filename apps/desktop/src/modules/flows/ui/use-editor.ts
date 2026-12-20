@@ -12,7 +12,7 @@ import { tabActions } from '@/shared/state/tabs';
 import { errorMessage } from '@/shared/utils/error-message';
 import { sidesOf, splitEdge } from '../core/connections';
 import { makeRoom } from '../core/layout';
-import { tidyNodes, type Direction } from '../core/tidy';
+import { tidyEdges, tidyNodes, type Direction } from '../core/tidy';
 import { useFlowStoreApi } from '../core/use-flow-store';
 import { defaultConfig, useNodeSpecs } from '../plugins/specs';
 import { toLink } from './use-connections';
@@ -129,13 +129,14 @@ export function useEditor() {
                 endStep();
                 openNode(id);
             },
-            /** Coloca todo el flujo. Cada línea vuelve a salir por el lado más directo. */
+            /** Coloca todo el flujo. Los lados elegidos a mano eran para como estaba antes. */
             tidy: (direction: Direction) => {
                 const { nodes, edges, setNodes, setEdges, beginStep } = flow.getState();
                 const ports = (type?: string) => specs.find((s) => s.type === type)?.outputs.map((o) => o.id) ?? [];
                 const endStep = beginStep();
-                setNodes(tidyNodes(nodes, edges, direction, (node) => ports(node.type)));
-                setEdges(edges.map((edge) => ({ ...edge, data: undefined })));
+                const placed = tidyNodes(nodes, edges, direction, (node) => ports(node.type));
+                setNodes(placed);
+                setEdges(tidyEdges(edges, placed, direction));
                 endStep();
             },
             /** Pone un nodo en medio de esa conexión. Si no cabe, aparta lo que sigue. */
