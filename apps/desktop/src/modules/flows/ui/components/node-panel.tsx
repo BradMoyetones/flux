@@ -22,9 +22,8 @@ import { LINE_TAB, LINE_TABS, PanelHeader, PanelScroll } from './panel';
 /** La configuración de un nodo y su último resultado. */
 export function NodePanel({ id, tab }: { id: string; tab: NodeTab }) {
     const node = useFlowStore((s) => s.nodes.find((n) => n.id === id));
-    const updateNode = useFlowStore((s) => s.updateNode);
     const renameNode = useFlowStore((s) => s.renameNode);
-    const { openNode, test, arrange, askAi } = useEditor();
+    const { openNode, configure, test, arrange, askAi } = useEditor();
     const spec = useNodeSpec(node?.type);
     if (!node) return null;
 
@@ -46,7 +45,7 @@ export function NodePanel({ id, tab }: { id: string; tab: NodeTab }) {
                 <InlineEdit
                     value={data.label || spec?.label || node.type || ''}
                     label="Cambiar el nombre"
-                    onChange={(label) => updateNode(id, { label })}
+                    onChange={(label) => configure(id, { label })}
                     className="font-medium"
                 />
                 <div className="flex-1" />
@@ -109,18 +108,18 @@ export function NodePanel({ id, tab }: { id: string; tab: NodeTab }) {
                         <>
                             {spec.import && (
                                 <div className="px-3 pt-3">
-                                    <ImportDialog spec={spec} onImport={(config) => updateNode(id, { config })} />
+                                    <ImportDialog spec={spec} onImport={(config) => configure(id, { config })} />
                                 </div>
                             )}
                             <ConfigForm
                                 fields={spec.fields}
                                 config={data.config}
-                                onChange={(config) => updateNode(id, { config })}
+                                onChange={(config) => configure(id, { config })}
                             />
                             <ConfigForm
                                 fields={spec.settings}
                                 config={data.settings ?? {}}
-                                onChange={(settings) => updateNode(id, { settings })}
+                                onChange={(settings) => configure(id, { settings })}
                             />
                         </>
                     ) : (

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { connectionProblem, splitEdge } from './connections';
 import type { AppEdge } from './flow-document';
+import type { Output } from './outputs';
 
 const nodes = ['a', 'b', 'c'].map((id) => ({ id, data: { name: id, label: id.toUpperCase(), config: {} } }));
 const edges: AppEdge[] = [
@@ -11,8 +12,12 @@ const outputs = [
     { id: 'yes', label: 'Sí' },
     { id: 'no', label: 'No' },
 ];
-const problem = (source: string, target: string, sourceHandle: string | null = null, from: typeof outputs = []) =>
-    connectionProblem({ source, target, sourceHandle }, edges, nodes, from);
+const problem = (
+    source: string,
+    target: string,
+    sourceHandle: string | null = null,
+    from: Output[] = [{ id: null, label: '' }]
+) => connectionProblem({ source, target, sourceHandle }, edges, nodes, from);
 
 describe('qué conexiones se pueden hacer', () => {
     it('avisa con los nombres si el flujo daría vueltas', () => {

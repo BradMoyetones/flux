@@ -1,4 +1,5 @@
 import type { NodeSpec } from '@flux/api';
+import { nodeOutputs } from './outputs';
 import { directSides, HEADER_DOT, type Box, type Side } from './sides';
 import type { FlowStoreApi } from './use-flow-store';
 
@@ -35,7 +36,7 @@ export function placeNodes(
     nodes: LayoutNode[],
     edges: LayoutEdge[],
     moving: ReadonlySet<string>,
-    portsOf: (node: LayoutNode) => string[]
+    portsOf: (node: LayoutNode) => (string | null)[]
 ): Map<string, XY> {
     const byId = new Map(nodes.map((n) => [n.id, n]));
     const placed = new Map(nodes.filter((n) => !moving.has(n.id)).map((n) => [n.id, n.position]));
@@ -58,8 +59,8 @@ export function placeNodes(
 export function arrangeNodes(flow: FlowStoreApi, ids: string[], specs: NodeSpec[]) {
     if (!ids.length) return;
     const { nodes, edges } = flow.getState();
-    const ports = (node: LayoutNode) => specs.find((s) => s.type === node.type)?.outputs.map((o) => o.id) ?? [];
-    const positions = placeNodes(nodes, edges, new Set(ids), ports);
+    const byId = new Map(nodes.map((n) => [n.id, nodeOutputs(specs, n).map((o) => o.id)]));
+    const positions = placeNodes(nodes, edges, new Set(ids), (node) => byId.get(node.id) ?? []);
     flow.setState({ nodes: nodes.map((n) => (positions.has(n.id) ? { ...n, position: positions.get(n.id)! } : n)) });
 }
 
@@ -144,7 +145,7 @@ function besideParent(
     incoming: LayoutEdge[],
     edges: LayoutEdge[],
     placed: Map<string, XY>,
-    portsOf: (source: string) => string[]
+    portsOf: (source: string) => (string | null)[]
 ): XY {
     const x = Math.max(...incoming.map((e) => placed.get(e.source)!.x)) + COLUMN;
     const anchor = incoming[0];
@@ -153,7 +154,7 @@ function besideParent(
     const ports = portsOf(anchor.source);
     const slots = ports.length
         ? ports.flatMap((port) => {
-              const children = out.filter((e) => e.sourceHandle === port);
+              const children = out.filter((e) => (e.sourceHandle ?? null) === port);
               return children.length ? children : [undefined];
           })
         : out;

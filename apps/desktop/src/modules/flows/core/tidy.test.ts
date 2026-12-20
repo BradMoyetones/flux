@@ -7,12 +7,10 @@ const node = (id: string, height = 60, x = 0, y = 0) =>
     ({ id, position: { x, y }, measured: { width: 224, height }, data: {} }) as unknown as AppNode;
 const edge = (source: string, target: string, sourceHandle?: string) =>
     ({ id: source + target, source, target, sourceHandle }) as AppEdge;
+const yesNo = ['true', 'false'].map((id) => ({ id, label: id }));
 const tidy = (nodes: AppNode[], edges: AppEdge[], direction: Direction) =>
     Object.fromEntries(
-        tidyNodes(nodes, edges, direction, (n) => (n.id === 'si' ? ['true', 'false'] : [])).map((n) => [
-            n.id,
-            n.position,
-        ])
+        tidyNodes(nodes, edges, direction, (n) => (n.id === 'si' ? yesNo : [])).map((n) => [n.id, n.position])
     );
 
 describe('tidyNodes', () => {
@@ -54,7 +52,7 @@ describe('tidyNodes', () => {
     });
 
     it('dos nodos que piden órdenes contrarios no rompen nada', () => {
-        const ports = () => ['true', 'false'];
+        const ports = () => yesNo;
         const nodes = ['p', 'q', 'x', 'y'].map((id) => node(id));
         const edges = [
             edge('p', 'x', 'true'),

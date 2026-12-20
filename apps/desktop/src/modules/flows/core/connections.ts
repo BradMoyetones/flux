@@ -1,4 +1,5 @@
 import type { AppEdge, AppNode } from './flow-document';
+import type { Output } from './outputs';
 import { directSides, type Box, type Side } from './sides';
 
 type Link = Pick<AppEdge, 'source' | 'target' | 'sourceHandle'>;
@@ -22,13 +23,13 @@ export function connectionProblem(
     link: Link,
     edges: Link[],
     nodes: Pick<AppNode, 'id' | 'data'>[],
-    outputs: { id: string; label: string }[]
+    outputs: Output[]
 ): string | undefined {
     if (link.source === link.target) return 'Un nodo no se puede conectar consigo mismo.';
-    if (outputs.length && !outputs.some((o) => o.id === link.sourceHandle)) {
+    const port = link.sourceHandle ?? null;
+    if (!outputs.some((o) => o.id === port)) {
         return `Elige de qué salida sale: ${outputs.map((o) => `«${o.label}»`).join(' o ')}.`;
     }
-    const port = link.sourceHandle ?? null;
     if (edges.some((e) => e.source === link.source && e.target === link.target && (e.sourceHandle ?? null) === port)) {
         return 'Esos dos nodos ya están conectados.';
     }

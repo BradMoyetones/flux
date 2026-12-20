@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import type { NodeSpec } from '@flux/api';
 import { connectionProblem, sidesOf } from '../core/connections';
 import type { AppEdge, AppNode, EdgeSides } from '../core/flow-document';
+import { nodeOutputs } from '../core/outputs';
 import { handleId, parseHandle } from '../core/sides';
 import { useFlowStore, useFlowStoreApi, type FlowStoreApi } from '../core/use-flow-store';
 import { useNodeSpecs } from '../plugins/specs';
@@ -20,7 +21,7 @@ const drawn = new WeakMap<AppEdge, { key: string; edge: CanvasEdge }>();
 
 function draw(edge: AppEdge, from: AppNode, to: AppNode, specs: NodeSpec[], pointed: boolean): CanvasEdge {
     const sides = sidesOf(edge, from, to);
-    const output = specs.find((s) => s.type === from.type)?.outputs.find((o) => o.id === edge.sourceHandle);
+    const output = nodeOutputs(specs, from).find((o) => o.id === (edge.sourceHandle ?? null));
     const { status } = to.data;
     const key = [sides.from, sides.to, output?.label, status, from.data.label, to.data.label, pointed].join('|');
 
@@ -39,7 +40,7 @@ function draw(edge: AppEdge, from: AppNode, to: AppNode, specs: NodeSpec[], poin
         animated: status === 'running',
         // El camino que no se siguió en la última ejecución.
         className: status === 'skipped' ? 'opacity-40' : undefined,
-        ariaLabel: `De «${from.data.label}»${output ? `, salida «${output.label}»,` : ''} a «${to.data.label}»`,
+        ariaLabel: `De «${from.data.label}»${output?.id ? `, salida «${output.label}»,` : ''} a «${to.data.label}»`,
         data: { label: output?.label, pointed },
     };
     drawn.set(edge, { key, edge: next });
@@ -137,12 +138,12 @@ export function useConnections(onDropOnPane: (state: FinalConnectionState) => vo
             isValidConnection: (connection) => {
                 const { nodes, edges } = flow.getState();
                 const link = toLink(connection as Connection, flow, moving.current);
-                const type = nodes.find((n) => n.id === link.source)?.type;
+                const from = nodes.find((n) => n.id === link.source);
                 problem.current = connectionProblem(
                     link,
                     edges.filter((e) => e.id !== moving.current?.id),
                     nodes,
-                    specs.find((s) => s.type === type)?.outputs ?? []
+                    from ? nodeOutputs(specs, from) : []
                 );
                 return !problem.current;
             },

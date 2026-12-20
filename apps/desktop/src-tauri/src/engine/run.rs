@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -13,7 +13,7 @@ use tokio::task::JoinSet;
 use super::context::ExecutionContext;
 use super::interpolate::resolve_fields;
 use super::registry::{Call, Failure, NodePlugin, Output, PluginRegistry};
-use super::spec::NodeSpec;
+use super::spec::{NodeSpec, ON_FAILURE};
 use crate::models::runtime::NodeStatus;
 use crate::models::workflow::{Node, Workflow};
 
@@ -76,6 +76,8 @@ struct Run {
     finished: AtomicBool,
     /// El primer nodo cuyo fallo detuvo el flujo. Uno que falla y sigue no cuenta.
     failed: OnceLock<String>,
+    /// Los nodos con algo conectado a su salida «Si falla».
+    rescued: HashSet<String>,
 }
 
 impl Run {
@@ -95,6 +97,12 @@ impl Run {
             statuses: Mutex::new(node_ids.map(|id| (id.to_string(), NodeStatus::Pending)).collect()),
             finished: AtomicBool::new(false),
             failed: OnceLock::new(),
+            rescued: workflow
+                .edges
+                .iter()
+                .filter(|e| e.source_handle.as_deref() == Some(ON_FAILURE))
+                .map(|e| e.source.clone())
+                .collect(),
         }
     }
 
@@ -137,7 +145,7 @@ impl Run {
                     self.node(&node.id, NodeStatus::Skipped, NodeReport { error, ..Default::default() });
                     return Err(Done::Failed);
                 }
-                Done::Passed(None) => reached = true,
+                Done::Passed(None) => reached |= edge.port.as_deref() != Some(ON_FAILURE),
                 Done::Passed(port) => reached |= edge.port.as_deref() == port,
                 Done::NotTaken => {}
             }
@@ -152,7 +160,7 @@ impl Run {
     /// El `Err` es por qué falla el flujo.
     async fn run_node(&self, node: &Node) -> Result<Done, String> {
         tracing::info!(target: LOG, "{} · «{}» en marcha ({})", self.name, node.label, node.node_type);
-        let (tolerant, result) = match self.prepare(node) {
+        let (next, result) = match self.prepare(node) {
             Ok((spec, plugin, settings)) => {
                 let result = match resolve_fields(&spec.fields, &node.config, &self.ctx) {
                     Ok(config) => {
@@ -162,15 +170,21 @@ impl Run {
                     }
                     Err(error) => Err(Failure::permanent(error)),
                 };
-                (settings.on_error == "continue", result)
+                let next = match settings.on_error.as_str() {
+                    "continue" => Some(Done::Passed(None)),
+                    // Sin nada conectado no hay por dónde seguir: el fallo no puede pasar en silencio.
+                    "branch" if self.rescued.contains(&node.id) => Some(Done::Passed(Some(ON_FAILURE))),
+                    _ => None,
+                };
+                (next, result)
             }
-            Err(error) => (false, Err(Failure::permanent(error))),
+            Err(error) => (None, Err(Failure::permanent(error))),
         };
 
         match result {
             Ok(Output { mut value, port, .. }) => {
                 let output = Some(self.ctx.for_display(&value));
-                if let (true, Some(value)) = (tolerant, value.as_object_mut()) {
+                if let (Some(_), Some(value)) = (next, value.as_object_mut()) {
                     value.insert("error".into(), Value::Null);
                 }
                 self.ctx.set_result(&node.id, value);
@@ -183,14 +197,14 @@ impl Run {
                 tracing::error!(target: LOG, "{} · «{}» falló: {error}", self.name, node.label);
                 let output = failure.output.as_ref().map(|o| self.ctx.for_display(o));
                 self.node(&node.id, NodeStatus::Error, NodeReport { output, error: Some(error.clone()), input: None });
-                if !tolerant {
+                let Some(next) = next else {
                     let _ = self.failed.set(node.id.clone());
                     return Err(format!("Falló «{}»: {error}", node.label));
-                }
+                };
                 let mut value = failure.output.filter(Value::is_object).unwrap_or_else(|| json!({}));
                 value["error"] = json!(error);
                 self.ctx.set_result(&node.id, value);
-                Ok(Done::Passed(None))
+                Ok(next)
             }
         }
     }
@@ -543,6 +557,43 @@ mod tests {
         assert_eq!(log.nodes["a"], (NodeStatus::Error, Some(json!({ "estado": 404 }))));
         assert_eq!(log.nodes["b"].1, Some(json!({ "texto": "404: no existe" })));
         assert_eq!(log.nodes["d"].1, Some(json!({ "texto": "[]" })));
+    }
+
+    #[tokio::test]
+    async fn a_failure_can_follow_its_own_path() {
+        // `a` → `bien`, y por «Si falla» → `mal`. Los dos llegan a `fin`.
+        let with = |text: &str| {
+            let mut workflow = flow(
+                &[("a", text), ("bien", "x"), ("mal", "{{a.error}}"), ("fin", "x")],
+                &[("a", "bien"), ("a", "mal"), ("bien", "fin"), ("mal", "fin")],
+            );
+            workflow.nodes[0].settings = json!({ "onError": "branch" });
+            workflow.edges[1].source_handle = Some(ON_FAILURE.into());
+            workflow
+        };
+        let log = run(with("falla")).await;
+        assert_eq!(log.finished[0], (NodeStatus::Success, None));
+        assert_eq!((&log.nodes["a"].0, &log.nodes["bien"].0), (&NodeStatus::Error, &NodeStatus::Skipped));
+        assert_eq!(log.nodes["mal"].1, Some(json!({ "texto": "no se pudo" })));
+        assert_eq!(log.nodes["fin"].0, NodeStatus::Success);
+
+        let log = run(with("x")).await;
+        assert_eq!((&log.nodes["bien"].0, &log.nodes["mal"].0), (&NodeStatus::Success, &NodeStatus::Skipped));
+        assert_eq!(log.nodes["fin"].0, NodeStatus::Success);
+
+        // Sin nada en «Si falla», el fallo detiene el flujo.
+        let mut alone = with("falla");
+        alone.edges.remove(1);
+        let log = run(alone).await;
+        assert_eq!((&log.finished[0].0, log.culprit.as_deref()), (&NodeStatus::Error, Some("a")));
+        assert_eq!(log.nodes["bien"].0, NodeStatus::Skipped);
+
+        // Un nodo que elige el camino también puede fallar.
+        let mut fork = forked("{{nadie.x}}", "x");
+        fork.nodes[0].settings = json!({ "onError": "branch" });
+        fork.edges[1].source_handle = Some(ON_FAILURE.into());
+        let log = run(fork).await;
+        assert_eq!((&log.nodes["si"].0, &log.nodes["no"].0), (&NodeStatus::Skipped, &NodeStatus::Success));
     }
 
     #[tokio::test]

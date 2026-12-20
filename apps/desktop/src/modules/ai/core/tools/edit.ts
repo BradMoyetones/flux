@@ -3,6 +3,7 @@ import { api, type Trigger } from '@flux/api';
 import { reaches } from '@/modules/flows/core/connections';
 import type { AppNode } from '@/modules/flows/core/flow-document';
 import { arrangeNodes } from '@/modules/flows/core/layout';
+import { configureNode, nodeOutputs } from '@/modules/flows/core/outputs';
 import { nodeNameError } from '@/modules/flows/core/node-names';
 import { defaultConfig } from '@/modules/flows/plugins/specs';
 import { errorMessage } from '@/shared/utils/error-message';
@@ -81,7 +82,7 @@ export const updateNode = defineTool({
             ...diffOf(spec.fields, node.data.config, fields.config),
             ...diffOf(spec.settings, node.data.settings ?? {}, common.config),
         ];
-        ctx.flow.getState().updateNode(node.id, {
+        configureNode(ctx.flow, ctx.specs, node.id, {
             ...(label !== undefined && { label }),
             config: fields.config,
             settings: common.config,
@@ -187,13 +188,11 @@ export const updateFlow = defineTool({
 
 /** La salida desde la que se conecta: obligatoria si hay varias, y debe existir. */
 function sourcePort(ctx: ToolContext, node: AppNode, port: string | undefined): string | null {
-    const { outputs } = specOf(ctx, node.type);
-    if (!outputs.length) {
-        if (port) throw new ToolError(`${node.data.name} has a single output: leave port out`);
-        return null;
-    }
-    if (port && outputs.some((o) => o.id === port)) return port;
-    const options = outputs.map((o) => `${o.id} (${o.label})`).join(', ');
+    const outputs = nodeOutputs(ctx.specs, node);
+    if (outputs.some((o) => o.id === (port ?? null))) return port ?? null;
+    if (outputs.length === 1 && !outputs[0].id)
+        throw new ToolError(`${node.data.name} has a single output: leave port out`);
+    const options = outputs.map((o) => (o.id ? `${o.id} (${o.label})` : 'none (its normal output)')).join(', ');
     throw new ToolError(`${node.data.name} has several outputs: set port to one of ${options}`);
 }
 

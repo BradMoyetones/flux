@@ -10,6 +10,7 @@ import { useChat } from '@/modules/ai/stores/chat-store';
 import { shortcut } from '@/shared/utils/platform';
 import { duration } from '@/shared/utils/time';
 import type { AppNode } from '../core/flow-document';
+import { outputsOf } from '../core/outputs';
 import { useFlowStoreApi } from '../core/use-flow-store';
 import { useEditor } from '../ui/use-editor';
 import { NodeHandles, NodeOutputs } from './node-handles';
@@ -23,7 +24,7 @@ export const FlowNode = memo(({ id, type, data, selected }: NodeProps<AppNode>) 
     // Lo que tocó la IA brilla mientras sigue trabajando.
     const glowing = useChat((s) => s.running) && !!data.ai;
     const Icon = nodeIcon(spec?.icon);
-    const outputs = spec?.outputs ?? [];
+    const outputs = outputsOf(spec, data.settings);
 
     let choice: string | undefined;
     const texts: string[] = [];
@@ -90,12 +91,12 @@ export const FlowNode = memo(({ id, type, data, selected }: NodeProps<AppNode>) 
                         </div>
                     )}
                     {data.error && (
-                        <p
-                            className="line-clamp-3 border-t px-2.5 py-1.5 text-xs wrap-anywhere text-destructive"
-                            title={data.error}
-                        >
-                            {data.error}
-                        </p>
+                        // El margen va por fuera: dentro asomaría la línea que se corta.
+                        <div className="border-t px-2.5 py-1.5">
+                            <p className="line-clamp-3 text-xs wrap-anywhere text-destructive" title={data.error}>
+                                {data.error}
+                            </p>
+                        </div>
                     )}
                     <NodeOutputs outputs={outputs} />
                     <NodeHandles id={id} outputs={outputs} />
