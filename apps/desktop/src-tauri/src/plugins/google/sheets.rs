@@ -116,14 +116,14 @@ impl NodePlugin for SheetsPlugin {
 }
 
 /// Una pestaña de una hoja de cálculo.
-struct Tab<'a> {
+pub(super) struct Tab<'a> {
     google: &'a Session<'a>,
     id: &'a str,
     name: String,
 }
 
 impl<'a> Tab<'a> {
-    async fn open(google: &'a Session<'a>, id: &'a str, name: &str) -> Result<Self, Failure> {
+    pub(super) async fn open(google: &'a Session<'a>, id: &'a str, name: &str) -> Result<Self, Failure> {
         let file = google.get(&url(API, &[id]), &[("fields", "sheets.properties.title")]).await?;
         let names: Vec<_> = file["sheets"].as_array().into_iter().flatten().filter_map(|s| s["properties"]["title"].as_str()).collect();
         let found = if name.is_empty() { names.first() } else { names.iter().find(|known| same(known, name)) };
@@ -135,7 +135,7 @@ impl<'a> Tab<'a> {
         format!("'{}'{cells}", self.name.replace('\'', "''"))
     }
 
-    async fn table(&self) -> Result<Table, Failure> {
+    pub(super) async fn table(&self) -> Result<Table, Failure> {
         // Los números como números y las fechas como se ven, no como el número que guarda Sheets.
         let query = [("valueRenderOption", "UNFORMATTED_VALUE"), ("dateTimeRenderOption", "FORMATTED_STRING")];
         let read = self.google.get(&url(API, &[self.id, "values", &self.range("")]), &query).await?;
@@ -180,13 +180,13 @@ impl<'a> Tab<'a> {
     }
 }
 
-struct Table {
+pub(super) struct Table {
     columns: Vec<String>,
-    rows: Vec<Vec<Value>>,
+    pub(super) rows: Vec<Vec<Value>>,
 }
 
 impl Table {
-    fn new(values: &Value) -> Self {
+    pub(super) fn new(values: &Value) -> Self {
         let mut rows = values.as_array().into_iter().flatten().map(|row| row.as_array().cloned().unwrap_or_default());
         let header = rows.next().unwrap_or_default();
         let mut rows: Vec<_> = rows.collect();
@@ -202,16 +202,20 @@ impl Table {
         found.ok_or_else(|| format!("La hoja no tiene la columna «{}». Tiene: {}", name.trim(), self.columns.join(", ")))
     }
 
+    /// Las filas con algo escrito.
+    pub(super) fn written(&self) -> Vec<usize> {
+        (0..self.rows.len()).filter(|&row| self.rows[row].iter().any(|cell| !to_text(cell).is_empty())).collect()
+    }
+
     /// Las filas con algo escrito donde esa columna vale eso; sin columna, todas.
     fn matching(&self, column: &str, equals: &Value) -> Result<Vec<usize>, String> {
         let column = (!column.is_empty()).then(|| self.column(column)).transpose()?;
         let equals = to_text(equals);
         let fits = |row: &[Value]| column.is_none_or(|column| to_text(&row[column]).trim() == equals.trim());
-        let written = |row: &[Value]| row.iter().any(|cell| !to_text(cell).is_empty());
-        Ok((0..self.rows.len()).filter(|&i| written(&self.rows[i]) && fits(&self.rows[i])).collect())
+        Ok(self.written().into_iter().filter(|&row| fits(&self.rows[row])).collect())
     }
 
-    fn describe(&self, row: usize) -> Value {
+    pub(super) fn describe(&self, row: usize) -> Value {
         let cells = self.columns.iter().cloned().zip(self.rows[row].iter().cloned());
         let mut fields: Map<_, _> = cells.collect();
         fields.insert("_row".into(), json!(row + 2));

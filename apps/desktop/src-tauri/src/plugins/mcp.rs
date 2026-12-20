@@ -42,8 +42,24 @@ fn server(config: &Value) -> Server {
     Server { url: text(&config["url"]).trim().to_string(), headers }
 }
 
+pub fn offer(tool: rmcp::model::Tool) -> Offer {
+    Offer {
+        description: tool.description.clone().unwrap_or_default().into_owned(),
+        // Lo dice el propio servidor: vale porque es uno que la persona eligió.
+        acts: tool.annotations.as_ref().and_then(|a| a.read_only_hint) != Some(true),
+        input: Value::Object((*tool.input_schema).clone()),
+        name: tool.name.into_owned(),
+    }
+}
+
+/// Lo que se ve al probar un nodo que las trae.
+pub fn listed(offers: &[Offer]) -> Value {
+    let tools: Vec<_> = offers.iter().map(|t| json!({ "name": t.name, "description": t.description, "input": t.input })).collect();
+    json!({ "tools": tools })
+}
+
 /// Lo que recibe la herramienta: un objeto, o nada.
-fn arguments(value: &Value) -> Result<Map<String, Value>, String> {
+pub fn arguments(value: &Value) -> Result<Map<String, Value>, String> {
     let parsed = match value.as_str().map(str::trim) {
         Some("") => return Ok(Map::new()),
         Some(text) => serde_json::from_str(text).map_err(|e| format!("«Datos que recibe» no es un JSON válido: {e}"))?,
@@ -72,24 +88,13 @@ impl NodePlugin for McpPlugin {
         if let Some(unknown) = only.iter().find(|name| !tools.iter().any(|t| t.name == **name)) {
             return Err(format!("El servidor MCP no tiene la herramienta «{unknown}»"));
         }
-        let offer = |tool: rmcp::model::Tool| Offer {
-            description: tool.description.clone().unwrap_or_default().into_owned(),
-            // Lo dice el propio servidor: vale porque es uno que la persona eligió.
-            acts: tool.annotations.as_ref().and_then(|a| a.read_only_hint) != Some(true),
-            input: Value::Object((*tool.input_schema).clone()),
-            name: tool.name.into_owned(),
-        };
         Ok(tools.into_iter().filter(|t| only.is_empty() || only.contains(&t.name.as_ref())).map(offer).collect())
     }
 
     async fn execute(&self, Call { config, given, .. }: Call<'_>) -> Result<Output, Failure> {
         let (tool, input) = match given {
             Some(given) => (&given["tool"], &given["input"]),
-            None if self.brings_tools(config) => {
-                let tools = self.offers(config).await?;
-                let tools: Vec<_> = tools.iter().map(|t| json!({ "name": t.name, "description": t.description, "input": t.input })).collect();
-                return Ok(json!({ "tools": tools }).into());
-            }
+            None if self.brings_tools(config) => return Ok(listed(&self.offers(config).await?).into()),
             None => (&config["tool"], &config["arguments"]),
         };
         let input = arguments(input).map_err(Failure::permanent)?;

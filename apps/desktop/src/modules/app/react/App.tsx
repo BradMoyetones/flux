@@ -44,7 +44,7 @@ export default function App() {
 
     useEffect(() => {
         const listening = api.events.listen<NotificationTarget>(NOTIFICATION_OPEN_EVENT, ({ payload }) =>
-            payload.kind === 'run' ? openRun(payload) : openSettings('connections', 'whatsapp')
+            payload.kind === 'run' ? openRun(payload) : openSettings('connections', payload.id)
         );
         return () => void listening.then((stop) => stop());
     }, []);

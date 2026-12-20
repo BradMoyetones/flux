@@ -95,7 +95,10 @@ function Triggers() {
 }
 
 const OVERLAPS: Record<Overlap, { label: string; help: string }> = {
-    skip: { label: 'No ejecutar', help: 'La nueva no empieza. Si es por un archivo o un mensaje, espera.' },
+    skip: {
+        label: 'No ejecutar',
+        help: 'La nueva no empieza. Solo un horario se salta: un archivo, un mensaje o un correo esperan.',
+    },
     queue: { label: 'Hacer cola', help: 'La nueva empieza cuando acabe la que está en marcha.' },
     parallel: { label: 'A la vez', help: 'La nueva empieza ya. En el lienzo se ve la última.' },
 };

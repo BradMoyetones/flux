@@ -3,6 +3,7 @@ import {
     ChevronDown,
     ChevronUp,
     Clock,
+    Cloud,
     FolderSearch,
     Hand,
     Maximize2,
@@ -177,6 +178,7 @@ const TRIGGERS: Record<string, { icon: LucideIcon; label: string }> = {
     cron: { icon: Clock, label: 'Programada' },
     folder: { icon: FolderSearch, label: 'Por un archivo' },
     whatsapp: { icon: MessageCircle, label: 'Por un mensaje' },
+    google: { icon: Cloud, label: 'Desde Google' },
     workflow: { icon: Workflow, label: 'Desde otro flujo' },
 };
 

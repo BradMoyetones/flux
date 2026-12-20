@@ -16,7 +16,7 @@ use crate::services::google::{Google, Service, Session};
 
 pub struct CalendarPlugin(pub Arc<Google>);
 
-const API: &str = "https://www.googleapis.com/calendar/v3";
+pub(super) const API: &str = "https://www.googleapis.com/calendar/v3";
 const MAX_FOUND: i64 = 250;
 
 pub fn spec() -> NodeSpec {
@@ -160,7 +160,7 @@ impl Event {
 }
 
 /// El id del calendario que se llama así. Vacío, el principal.
-async fn find_calendar(google: &Session<'_>, name: &str) -> Result<String, Failure> {
+pub(super) async fn find_calendar(google: &Session<'_>, name: &str) -> Result<String, Failure> {
     if name.is_empty() || name.contains('@') {
         return Ok(if name.is_empty() { "primary" } else { name }.into());
     }
@@ -174,7 +174,7 @@ async fn find_calendar(google: &Session<'_>, name: &str) -> Result<String, Failu
     Err(Failure::permanent(format!("No hay ningún calendario «{name}». Tienes: {}", names.join(", "))))
 }
 
-fn describe(event: &Value) -> Value {
+pub(super) fn describe(event: &Value) -> Value {
     let at = |side: &str| event[side]["dateTime"].as_str().or(event[side]["date"].as_str());
     let guests: Vec<_> = event["attendees"].as_array().into_iter().flatten().map(|g| &g["email"]).collect();
     json!({

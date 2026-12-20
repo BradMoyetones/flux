@@ -15,6 +15,9 @@ use serde_json::{json, Map, Value};
 /// Lo que se espera a una herramienta, contando conectar.
 const TIMEOUT: Duration = Duration::from_secs(120);
 
+/// Con esto empieza el motivo si no acepta la clave.
+pub const REJECTED: &str = "Pide una clave o la que tiene no vale";
+
 pub struct Server {
     pub url: String,
     pub headers: Vec<(String, String)>,
@@ -65,7 +68,7 @@ impl Server {
 /// Lo que le sirve a la persona de un fallo de `rmcp`, que lo envuelve en sus propios tipos.
 fn reason(error: &str) -> String {
     if ["HTTP 401", "HTTP 403", "Auth required", "Insufficient scope"].iter().any(|sign| error.contains(sign)) {
-        return "Pide una clave o la que tiene no vale: revisa las cabeceras".into();
+        return format!("{REJECTED}: revisa las cabeceras");
     }
     if error.contains("error sending request") {
         return "Nadie responde en esa dirección: comprueba que está bien escrita y que el servidor está encendido".into();

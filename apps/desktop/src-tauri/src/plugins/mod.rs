@@ -3,7 +3,7 @@ mod assign;
 mod condition;
 mod extract;
 pub mod folder;
-mod google;
+pub mod google;
 mod http;
 mod mcp;
 mod repeat;
@@ -18,7 +18,8 @@ use std::sync::Arc;
 use tauri::AppHandle;
 
 use crate::engine::registry::PluginRegistry;
-use crate::services::google::Google;
+use crate::plugins::google::agent::ForAgents;
+use crate::services::google::{Google, Service};
 use crate::services::whatsapp_manager::WhatsAppManager;
 
 /// Nodos disponibles, en el orden en que aparecen en el editor. Un nodo nuevo se añade
@@ -29,6 +30,9 @@ pub fn build_registry(app: &AppHandle, wa: &Arc<WhatsAppManager>, google: &Arc<G
     registry.register(trigger::TriggerPlugin(trigger::schedule));
     registry.register(folder::FolderPlugin);
     registry.register(whatsapp::message::MessagePlugin { app: app.clone(), wa: Arc::clone(wa) });
+    for kind in &google::triggers::KINDS {
+        registry.register(google::triggers::GoogleTrigger { google: Arc::clone(google), kind });
+    }
     registry.register(http::plugin::HttpPlugin);
     registry.register(mcp::McpPlugin);
     registry.register(extract::ExtractPlugin);
@@ -42,10 +46,11 @@ pub fn build_registry(app: &AppHandle, wa: &Arc<WhatsAppManager>, google: &Arc<G
     registry.register(ai::classify::ClassifyPlugin { app: app.clone() });
     registry.register(ai::agent::AgentPlugin { app: app.clone() });
     registry.register(whatsapp::plugin::WhatsAppPlugin { app: app.clone(), wa: Arc::clone(wa) });
-    registry.register(google::gmail::GmailPlugin(Arc::clone(google)));
-    registry.register(google::calendar::CalendarPlugin(Arc::clone(google)));
-    registry.register(google::sheets::SheetsPlugin(Arc::clone(google)));
-    registry.register(google::drive::DrivePlugin(Arc::clone(google)));
+    let own = || Arc::clone(google);
+    registry.register(ForAgents { node: google::gmail::GmailPlugin(own()), google: own(), service: Service::Gmail });
+    registry.register(ForAgents { node: google::calendar::CalendarPlugin(own()), google: own(), service: Service::GoogleCalendar });
+    registry.register(ForAgents { node: google::sheets::SheetsPlugin(own()), google: own(), service: Service::GoogleSheets });
+    registry.register(ForAgents { node: google::drive::DrivePlugin(own()), google: own(), service: Service::GoogleDrive });
     registry
 }
 
@@ -93,12 +98,8 @@ mod tests {
             ai::classify::spec(),
             ai::agent::spec(),
             whatsapp::plugin::spec(),
-            google::gmail::spec(),
-            google::calendar::spec(),
-            google::sheets::spec(),
-            google::drive::spec(),
         ];
-        for spec in specs {
+        for spec in specs.into_iter().chain(google::triggers::KINDS.iter().map(|kind| (kind.spec)())) {
             assert_eq!(spec.mistakes(), Vec::<String>::new());
         }
     }

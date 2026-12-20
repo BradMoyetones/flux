@@ -215,7 +215,7 @@ export interface WorkflowExecutionEvent {
 /** A qué se refiere un aviso. `nodeId`: el nodo que detuvo el flujo, si falló. */
 export type NotificationTarget =
   | { kind: 'run'; path: string; runId: string; nodeId: string | null }
-  | { kind: 'whatsApp' };
+  | { kind: 'connector'; id: string };
 
 export type WhatsAppAccountState =
   | 'stopped'
@@ -411,7 +411,7 @@ export interface ActiveWorkflows {
 
 
 export type RunStatus = 'running' | 'success' | 'error' | 'cancelled' | 'interrupted';
-export type RunTrigger = 'manual' | 'cron' | 'folder' | 'whatsapp' | 'workflow' | (string & {});
+export type RunTrigger = 'manual' | 'cron' | 'folder' | 'whatsapp' | 'google' | 'workflow' | (string & {});
 
 /** Una ejecución del historial (SQLite). */
 export interface RunRecord {

@@ -82,6 +82,11 @@ pub trait NodePlugin: Send + Sync {
         false
     }
 
+    /// ¿Puede usarlo un agente con esta configuración? Si no, por qué.
+    fn for_agents(&self, _config: &Value) -> Result<(), String> {
+        Ok(())
+    }
+
     /// Las que da, con la configuración ya resuelta.
     async fn offers(&self, _config: &Value) -> Result<Vec<Offer>, String> {
         Ok(Vec::new())

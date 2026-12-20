@@ -1,9 +1,11 @@
 //! Los nodos de Google. Cada uno es un servicio y su campo «Acción» dice qué hacer con él.
 
+pub mod agent;
 pub mod calendar;
 pub mod drive;
 pub mod gmail;
 pub mod sheets;
+pub mod triggers;
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;

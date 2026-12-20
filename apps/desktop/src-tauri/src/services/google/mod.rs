@@ -17,6 +17,8 @@ use tauri::AppHandle;
 use tauri_plugin_opener::OpenerExt;
 
 use crate::errors::AppError;
+use crate::services::mcp::Server;
+use crate::services::notifications::notify_session_disconnect;
 use crate::state::{GoogleAccount, GoogleConfig};
 use crate::storage::config::ConfigService;
 use crate::storage::secrets::Secrets;
@@ -48,6 +50,26 @@ impl Service {
             Self::GoogleCalendar => "Google Calendar",
             Self::GoogleSheets => "Google Sheets",
             Self::GoogleDrive => "Google Drive",
+        }
+    }
+
+    /// El de su conector.
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Gmail => "gmail",
+            Self::GoogleCalendar => "google-calendar",
+            Self::GoogleSheets => "google-sheets",
+            Self::GoogleDrive => "google-drive",
+        }
+    }
+
+    /// https://developers.google.com/workspace/guides/configure-mcp-servers
+    fn mcp(self) -> &'static str {
+        match self {
+            Self::Gmail => "https://gmailmcp.googleapis.com/mcp/v1",
+            Self::GoogleCalendar => "https://calendarmcp.googleapis.com/mcp/v1",
+            Self::GoogleSheets => "https://sheetsmcp.googleapis.com/mcp/v1",
+            Self::GoogleDrive => "https://drivemcp.googleapis.com/mcp/v1",
         }
     }
 
@@ -162,6 +184,13 @@ impl Google {
         }
     }
 
+    /// El servidor de Google con las herramientas de `service` para un agente.
+    pub async fn mcp(&self, email: &str, service: Service) -> Result<Server, String> {
+        self.session(email, service)?;
+        let token = self.token(email, None).await?;
+        Ok(Server { url: at(service.mcp()), headers: vec![("Authorization".into(), format!("Bearer {token}"))] })
+    }
+
     /// El token de acceso de una cuenta. `stale`: el que Google acaba de rechazar.
     async fn token(&self, email: &str, stale: Option<&str>) -> Result<String, String> {
         // Se queda cerrado mientras se renueva: varios nodos a la vez piden uno solo.
@@ -179,6 +208,10 @@ impl Google {
             Err(Refused::Expired) => {
                 let mark = |google: &mut GoogleConfig| google.accounts.iter_mut().filter(|a| a.email == email).for_each(|a| a.expired = true);
                 self.change(mark).map_err(|e| e.to_string())?;
+                let service = self.account(email).and_then(|a| a.services.first().copied()).unwrap_or(Service::Gmail);
+                if let Err(e) = notify_session_disconnect(&self.app, service.id(), service.name(), email, &expired(email)) {
+                    tracing::warn!("No se pudo avisar de que se cerró una cuenta de Google: {e}");
+                }
                 return Err(expired(email));
             }
         };
@@ -290,6 +323,12 @@ pub fn at(url: &str) -> String {
     url.to_string()
 }
 
+/// Cada cuánto se mira si hay algo nuevo.
+pub fn pace() -> Duration {
+    let fake = cfg!(debug_assertions) && std::env::var_os("FLUX_GOOGLE_URL").is_some();
+    Duration::from_secs(if fake { 2 } else { 60 })
+}
+
 fn offline(error: &reqwest::Error) -> String {
     if error.is_timeout() { "Google tardó demasiado en responder".into() } else { "No hay conexión con Google: revisa el internet de este equipo".into() }
 }
@@ -305,6 +344,8 @@ mod tests {
         assert_eq!(granted(&format!("openid {}", calendar.join(" ")), &asked), BTreeSet::from([Service::GoogleCalendar]));
         // Con la mitad de sus permisos no funcionaría.
         assert!(granted(calendar[0], &asked).is_empty());
-        assert_eq!(serde_json::to_value(Service::GoogleCalendar).unwrap(), "google-calendar");
+        for service in [Service::Gmail, Service::GoogleCalendar, Service::GoogleSheets, Service::GoogleDrive] {
+            assert_eq!(serde_json::to_value(service).unwrap(), service.id());
+        }
     }
 }

@@ -1,6 +1,7 @@
 //! Lanza los flujos que empiezan solos: a la hora que dicen sus nodos «Horario», cuando pasa algo en la
-//! carpeta de un nodo «Carpeta» (`services::folder`) o cuando llega lo que espera un nodo «Mensaje de
-//! WhatsApp» (`services::messages`). Cada nodo va por su cuenta.
+//! carpeta de un nodo «Carpeta» (`services::folder`), cuando llega lo que espera un nodo «Mensaje de
+//! WhatsApp» (`services::messages`) o cuando hay algo nuevo en Google (`plugins::google::triggers`).
+//! Cada nodo va por su cuenta.
 //!
 //! Reglas de los campos opcionales de un horario (vacío o 0 = sin restricción):
 //!
@@ -42,8 +43,10 @@ use crate::engine::interpolate::resolve_fields;
 use crate::engine::spec::Field;
 use crate::errors::AppError;
 use crate::models::workflow::{Given, Node, Overlap, Workflow, FOLDER, MESSAGE, MIGRATED_SCHEDULE, SCHEDULE};
+use crate::plugins::google::triggers as google;
 use crate::plugins::{folder, trigger, whatsapp};
 use crate::services::folder::{self as watched, Watch};
+use crate::services::google::Google;
 use crate::services::messages::{self, Listen};
 use crate::state::AppState;
 use crate::storage::file_scanner::write_atomic;
@@ -93,6 +96,10 @@ impl ScheduleEntry {
 
     fn is(&self, node_type: &str) -> bool {
         self.node().is_some_and(|n| n.node_type == node_type)
+    }
+
+    fn google(&self) -> Option<&'static google::Kind> {
+        google::kind(&self.node()?.node_type)
     }
 
     fn config(&self) -> &serde_json::Value {
@@ -241,6 +248,10 @@ fn parse_message(config: &serde_json::Value) -> Result<Listen, AppError> {
     Listen::new(&resolve(&whatsapp::message::spec().fields, config)?).map_err(AppError::InvalidConfig)
 }
 
+fn parse_google(kind: &google::Kind, config: &serde_json::Value) -> Result<google::Watch, AppError> {
+    kind.watch(&resolve(&(kind.spec)().fields, config)?).map_err(|failure| AppError::InvalidConfig(failure.message))
+}
+
 /// `config` es la de un nodo «Horario».
 fn parse_schedule(config: &serde_json::Value, default_tz: &str) -> Result<ParsedSchedule, AppError> {
     let config = resolve(&trigger::schedule().fields, config)?;
@@ -303,13 +314,14 @@ fn entries_for(
     now: DateTime<Utc>,
 ) -> Result<Vec<ScheduleEntry>, AppError> {
     let saving_again = state.is_active(&workflow.id);
-    let nodes = workflow.nodes.iter().filter(|n| [SCHEDULE, FOLDER, MESSAGE].contains(&n.node_type.as_str()));
+    let nodes = workflow.nodes.iter().filter(|n| [SCHEDULE, FOLDER, MESSAGE].contains(&n.node_type.as_str()) || google::kind(&n.node_type).is_some());
     nodes
         .map(|node| {
             let expires_at = match node.node_type.as_str() {
                 FOLDER => parse_folder(&node.config).and_then(|w| w.check().map_err(AppError::InvalidConfig)).map(|_| None),
                 MESSAGE => parse_message(&node.config).map(|_| None),
-                _ => parse_schedule(&node.config, default_tz).and_then(|s| next_run(&s, now).map(|_| s.expires_at)),
+                SCHEDULE => parse_schedule(&node.config, default_tz).and_then(|s| next_run(&s, now).map(|_| s.expires_at)),
+                other => google::kind(other).map_or(Ok(None), |kind| parse_google(kind, &node.config).map(|_| None)),
             };
             let expires_at = expires_at.map_err(|e| AppError::InvalidConfig(format!("«{}»: {e}", node.label)))?;
             let mut entry = ScheduleEntry {
@@ -355,7 +367,7 @@ struct SchedulerStatusEvent {
 /// Lo que hace saltar a un disparador.
 enum Watcher {
     Cron(Uuid),
-    /// Vigila una carpeta o espera mensajes.
+    /// Vigila una carpeta, espera mensajes o mira algo de Google.
     Task(AbortHandle),
 }
 
@@ -460,6 +472,7 @@ impl SchedulerService {
             return Err(AppError::InvalidConfig("Ningún horario volverá a saltar: revisa cuándo terminan".into()));
         }
 
+        self.inner.check_accounts(&entries)?;
         self.inner.forget(&id).await?;
         // El estado se inserta ANTES de registrar los jobs para que un tick inmediato lo encuentre.
         {
@@ -579,6 +592,8 @@ impl Inner {
             self.watch_folder(entry)?
         } else if entry.is(MESSAGE) {
             self.listen(entry)?
+        } else if let Some(kind) = entry.google() {
+            self.watch_google(kind, entry)?
         } else {
             Watcher::Cron(self.add_cron(entry).await?)
         };
@@ -603,6 +618,29 @@ impl Inner {
             inner.on_event(&key, runs::Trigger::Message(message.clone()))
         }));
         Ok(Watcher::Task(listening.inner().abort_handle()))
+    }
+
+    /// Al activarlo, la cuenta de Google tiene que servir. Después puede faltar un rato: se sigue mirando.
+    fn check_accounts(&self, entries: &[ScheduleEntry]) -> Result<(), AppError> {
+        for (entry, kind) in entries.iter().filter_map(|entry| Some((entry, entry.google()?))) {
+            let account = parse_google(kind, entry.config())?.account;
+            let label = entry.node().map_or("", |node| &node.label);
+            self.google().session(&account, kind.service).map_err(|e| AppError::InvalidConfig(format!("«{label}»: {e}")))?;
+        }
+        Ok(())
+    }
+
+    fn google(&self) -> Arc<Google> {
+        Arc::clone(&self.app.state::<Arc<AppState>>().google)
+    }
+
+    fn watch_google(self: &Arc<Self>, kind: &google::Kind, entry: &ScheduleEntry) -> Result<Watcher, AppError> {
+        let watch = parse_google(kind, entry.config())?;
+        let (inner, key) = (Arc::clone(self), entry.key());
+        let watching = tauri::async_runtime::spawn(watch.run(self.google(), move |what| {
+            inner.on_event(&key, runs::Trigger::Google(what.clone()))
+        }));
+        Ok(Watcher::Task(watching.inner().abort_handle()))
     }
 
     async fn add_cron(self: &Arc<Self>, entry: &ScheduleEntry) -> Result<Uuid, AppError> {
@@ -631,7 +669,7 @@ impl Inner {
         }
     }
 
-    /// Lanza el flujo por un archivo o un mensaje. Devuelve `false` si ya hay demasiadas ejecuciones esperando.
+    /// Lanza el flujo por algo que pasó. Devuelve `false` si ya hay demasiadas ejecuciones esperando.
     fn on_event(&self, key: &str, trigger: runs::Trigger) -> bool {
         let Some(entry) = self.entry(key).map(ScheduleEntry::waiting_its_turn) else { return true };
         let name = entry.workflow.name.clone();
