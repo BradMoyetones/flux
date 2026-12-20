@@ -9,7 +9,8 @@ use tauri_plugin_notification::NotificationExt;
 pub enum Target {
     /// Una ejecución guardada y, si falló, el nodo que la detuvo.
     Run { path: String, run_id: String, node_id: Option<String> },
-    WhatsApp,
+    /// La página de un conector, por su id.
+    Connector { id: &'static str },
 }
 
 const OPEN_EVENT: &str = "notification://open";
@@ -143,13 +144,14 @@ pub fn notify_flow_error(app: &AppHandle, flow_name: &str, error_message: &str, 
     )
 }
 
-pub fn notify_session_disconnect(app: &AppHandle, account: &str, reason: &str) -> Result<(), String> {
+/// `connector` y `service`: el id de lo que conecta la cuenta y cómo se llama.
+pub fn notify_session_disconnect(app: &AppHandle, connector: &'static str, service: &str, account: &str, reason: &str) -> Result<(), String> {
     evaluate_and_send(
         app,
         NotificationType::SessionDisconnect,
-        &format!("WhatsApp: {account} dejó de funcionar"),
+        &format!("{service}: {account} dejó de funcionar"),
         reason,
-        Some(Target::WhatsApp),
+        Some(Target::Connector { id: connector }),
     )
 }
 

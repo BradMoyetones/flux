@@ -90,6 +90,10 @@ impl Toolbox {
         let Pass { run, ctx, .. } = &*self.pass;
         let Some(first) = run.plan.node(head) else { return Ok(Vec::new()) };
         let branch = run.plan.branch(head);
+        for node in &branch {
+            let allowed = run.registry.get(&node.node_type).map_or(Ok(()), |(_, plugin)| plugin.for_agents(&node.config));
+            allowed.map_err(|reason| format!("«{}» {reason}", node.label))?;
+        }
         let Some((spec, plugin)) = run.registry.get(&first.node_type).filter(|(_, plugin)| plugin.brings_tools(&first.config)) else {
             let Branch { does, acts, params } = self.read(&branch);
             let (name, label) = (first.name.clone(), first.label.clone());

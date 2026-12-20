@@ -49,6 +49,8 @@ pub enum Trigger {
     File(Value),
     /// El mensaje de WhatsApp que recibió: igual.
     Message(Value),
+    /// Lo nuevo que vio en Google: igual.
+    Google(Value),
     /// La lanzó el nodo «Ejecutar otro flujo» de otro.
     Workflow,
 }
@@ -61,6 +63,7 @@ impl Trigger {
             Self::Schedule => "cron",
             Self::File(_) => "folder",
             Self::Message(_) => "whatsapp",
+            Self::Google(_) => "google",
             Self::Workflow => "workflow",
         }
     }
@@ -71,6 +74,7 @@ impl Trigger {
             Self::Schedule => "programada",
             Self::File(_) => "por un archivo",
             Self::Message(_) => "por un mensaje",
+            Self::Google(_) => "desde Google",
             Self::Workflow => "desde otro flujo",
         }
     }
@@ -272,7 +276,7 @@ fn launch(
     let (app, turns) = (app.clone(), Arc::clone(&state.turns));
     let (workflow_id, run_id) = (workflow.id.clone(), uuid::Uuid::new_v4().to_string());
     let ctx = new_context(&state, &workflow, caller);
-    if let (Some(node), Trigger::File(what) | Trigger::Message(what)) = (from, &trigger) {
+    if let (Some(node), Trigger::File(what) | Trigger::Message(what) | Trigger::Google(what)) = (from, &trigger) {
         // Como resultado y no en la configuración: un `{{ }}` escrito por otra persona no se interpreta.
         ctx.set_result(node, what.clone());
     }

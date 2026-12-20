@@ -22,7 +22,7 @@ use crate::services::google::{self, Google, Service, Session};
 
 pub struct GmailPlugin(pub Arc<Google>);
 
-const API: &str = "https://gmail.googleapis.com/gmail/v1/users/me/messages";
+pub(super) const API: &str = "https://gmail.googleapis.com/gmail/v1/users/me/messages";
 /// Lo que admite Gmail por correo, contando que los adjuntos ocupan un tercio más al enviarse.
 const MAX_ATTACHED: u64 = 25 * 1024 * 1024;
 const MAX_FOUND: i64 = 100;
@@ -270,7 +270,7 @@ async fn download(gmail: &Session<'_>, id: &str, folder: &str) -> Result<Value, 
 }
 
 /// Lo que recibe el flujo de un correo.
-fn describe(message: &Value) -> Value {
+pub(super) fn describe(message: &Value) -> Value {
     let from = emails(header(message, "From")).unwrap_or_default().into_iter().next();
     let (name, email) = from.unwrap_or_else(|| (String::new(), header(message, "From").to_string()));
     let sent = message["internalDate"].as_str().and_then(|ms| ms.parse().ok()).and_then(DateTime::from_timestamp_millis);

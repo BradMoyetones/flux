@@ -403,7 +403,7 @@ fn not_ready(account: &Account) -> AppError {
 
 fn notify(app: &AppHandle, account: &Account) {
     let reason = account.reason.as_deref().unwrap_or("Se desconectó de WhatsApp.");
-    if let Err(e) = crate::services::notifications::notify_session_disconnect(app, &account.id, reason) {
+    if let Err(e) = crate::services::notifications::notify_session_disconnect(app, "whatsapp", "WhatsApp", &account.id, reason) {
         tracing::warn!("No se pudo notificar la desconexión de '{}': {e}", account.id);
     }
 }

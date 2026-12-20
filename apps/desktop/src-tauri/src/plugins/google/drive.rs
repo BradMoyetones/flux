@@ -17,9 +17,9 @@ use crate::services::google::{self, Google, Service, Session};
 
 pub struct DrivePlugin(pub Arc<Google>);
 
-const API: &str = "https://www.googleapis.com/drive/v3/files";
+pub(super) const API: &str = "https://www.googleapis.com/drive/v3/files";
 const UPLOAD: &str = "https://www.googleapis.com/upload/drive/v3/files";
-const FIELDS: &str = "id,name,mimeType,modifiedTime,size,webViewLink";
+pub(super) const FIELDS: &str = "id,name,mimeType,modifiedTime,size,webViewLink";
 const MAX_FOUND: i64 = 1_000;
 
 pub fn spec() -> NodeSpec {
@@ -124,7 +124,7 @@ async fn upload(drive: &Session<'_>, path: &Path, name: &str, folder: &str, repl
     Ok(describe(&google::read(drive.send(put).await?).await?))
 }
 
-async fn search(drive: &Session<'_>, query: &str, limit: i64) -> Result<Vec<Value>, Failure> {
+pub(super) async fn search(drive: &Session<'_>, query: &str, limit: i64) -> Result<Vec<Value>, Failure> {
     let (fields, limit) = (format!("files({FIELDS})"), limit.to_string());
     let search = [
         ("q", query),
@@ -181,7 +181,7 @@ fn export(kind: &str) -> Option<(&'static str, &'static str)> {
 }
 
 /// https://developers.google.com/workspace/drive/api/guides/search-files
-fn query(how: &str, name: &str, folder: &str) -> String {
+pub(super) fn query(how: &str, name: &str, folder: &str) -> String {
     let quoted = |text: &str| format!("'{}'", text.replace('\\', r"\\").replace('\'', r"\'"));
     let mut query = "trashed = false".to_string();
     if !name.is_empty() {
@@ -193,7 +193,7 @@ fn query(how: &str, name: &str, folder: &str) -> String {
     query
 }
 
-fn describe(file: &Value) -> Value {
+pub(super) fn describe(file: &Value) -> Value {
     json!({
         "id": file["id"],
         "name": file["name"],
