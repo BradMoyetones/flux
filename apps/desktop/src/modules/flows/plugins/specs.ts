@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { create } from 'zustand';
-import { Bot, Braces, BrainCircuit, Clock, Database, FolderSearch, GitBranch, Globe, Hand, MessageCircle, MessageSquare, Puzzle, Repeat, Signpost, Split, Tags, TextSearch, Timer, Workflow, type LucideIcon } from 'lucide-react';
+import { Bot, Braces, BrainCircuit, Clock, Database, FolderSearch, GitBranch, Globe, Hand, MessageCircle, MessageSquare, Plug, Puzzle, Repeat, Signpost, Split, Tags, TextSearch, Timer, Workflow, type LucideIcon } from 'lucide-react';
 import { api, type NodeField, type NodeSpec } from '@flux/api';
 
 /**
@@ -25,7 +25,7 @@ export function useNodeSpec(type: string | undefined): NodeSpec | undefined {
     return useNodeSpecs().find((spec) => spec.type === type);
 }
 
-const ICONS: Record<string, LucideIcon> = { Bot, Braces, BrainCircuit, Clock, Database, FolderSearch, GitBranch, Globe, Hand, MessageCircle, MessageSquare, Repeat, Signpost, Split, Tags, TextSearch, Timer, Workflow };
+const ICONS: Record<string, LucideIcon> = { Bot, Braces, BrainCircuit, Clock, Database, FolderSearch, GitBranch, Globe, Hand, MessageCircle, MessageSquare, Plug, Repeat, Signpost, Split, Tags, TextSearch, Timer, Workflow };
 
 export function nodeIcon(name: string | undefined): LucideIcon {
     return ICONS[name ?? ''] ?? Puzzle;

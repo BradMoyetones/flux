@@ -80,7 +80,7 @@ async fn round(outer: Arc<Pass>, id: String, index: usize, item: Value, total: u
     let ctx = outer.ctx.round(&id);
     ctx.set_result(&id, current(&item, index, total));
     let inside = outer.run.plan.inside(&id).cloned().collect();
-    let pass = Pass::round(outer, index, ctx, &inside);
+    let pass = Pass::round(outer, index, ctx, &inside, None);
     let result = run_level(&pass, Some(&id), None).await;
     Ended { index, item, result, states: pass.take_states() }
 }

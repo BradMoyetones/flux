@@ -136,7 +136,7 @@ mod tests {
             let before = before.map(|v| json!({ "result": true, "value": v }));
             let ctx = ExecutionContext::new(Arc::new(|k| Err(k.into())), Arc::new(move |id| before.clone().filter(|_| id == "n")));
             let config: Value = json!({ "left": "42", "operator": "changed" });
-            let output = ConditionPlugin.execute(Call { ctx: &ctx, node_id: "n", config: &config, tools: None }).await.unwrap();
+            let output = ConditionPlugin.execute(Call { ctx: &ctx, node_id: "n", config: &config, tools: None, given: None }).await.unwrap();
             assert_eq!(output.port.as_deref(), Some(port));
         }
     }
