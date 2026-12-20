@@ -1,5 +1,6 @@
 import { api, type AiEffort, type AiProvider } from '@flux/api';
-import { providerError } from './errors';
+import { errorMessage } from '@/shared/utils/error-message';
+import { ModelError, providerError } from './errors';
 import type { ModelOption, ModelSession, Reply, ReplyHandlers, SessionInput, SessionOptions, ToolCall } from './types';
 
 /**
@@ -28,7 +29,8 @@ interface Chunk {
             reasoning?: string | null;
             reasoning_content?: string | null;
             tool_calls?: {
-                index: number;
+                /** Gemini no lo manda: cada trozo con id es otra llamada. */
+                index?: number;
                 id?: string;
                 function?: { name?: string; arguments?: string };
                 extra_content?: unknown;
@@ -37,7 +39,7 @@ interface Chunk {
         finish_reason?: string | null;
     }[];
     usage?: { prompt_tokens?: number; completion_tokens?: number } | null;
-    error?: { message?: string };
+    error?: { message?: string; code?: number | string };
 }
 
 export interface Endpoint {
@@ -88,7 +90,7 @@ export function openAiSession(
             const usage = { input: 0, output: 0 };
             const calls: WireToolCall[] = [];
             for await (const chunk of events(response)) {
-                if (chunk.error) throw new Error(chunk.error.message ?? 'El proveedor devolvió un error');
+                if (chunk.error) throw providerError(Number(chunk.error.code) || 502, JSON.stringify(chunk));
                 if (chunk.usage) {
                     usage.input = chunk.usage.prompt_tokens ?? 0;
                     usage.output = chunk.usage.completion_tokens ?? 0;
@@ -104,7 +106,8 @@ export function openAiSession(
                 const thinking = delta.reasoning ?? delta.reasoning_content;
                 if (thinking) handlers.thinking(thinking);
                 for (const part of delta.tool_calls ?? []) {
-                    let call = calls[part.index];
+                    const index = part.index ?? (part.id ? calls.length : Math.max(calls.length - 1, 0));
+                    let call = calls[index];
                     if (!call) {
                         // Algunos proveedores (Gemini) no dan id a la llamada.
                         call = {
@@ -112,7 +115,7 @@ export function openAiSession(
                             type: 'function',
                             function: { name: '', arguments: '' },
                         };
-                        calls[part.index] = call;
+                        calls[index] = call;
                     }
                     call.function.name += part.function?.name ?? '';
                     call.function.arguments += part.function?.arguments ?? '';
@@ -162,6 +165,13 @@ export async function openAiModels(endpoint: Endpoint): Promise<ModelOption[]> {
         .sort((a, b) => a.label.localeCompare(b.label));
 }
 
+/** Comprueba la key y el modelo con una pregunta de verdad: estar en la lista no es poder usarlo. */
+export async function openAiCheck(endpoint: Endpoint, model: string): Promise<void> {
+    const body = { model, messages: [{ role: 'user', content: 'Hi' }], max_tokens: 16 };
+    const response = await call(endpoint, '/chat/completions', AbortSignal.timeout(60_000), body);
+    await response.body?.cancel();
+}
+
 /** Cada uno lo pide a su manera; Gemini lo traduce a su `thinking_level`. */
 function effortParam(provider: AiProvider, effort: AiEffort | undefined) {
     if (!effort) return {};
@@ -187,15 +197,19 @@ const canChat = (m: WireModel) =>
     !NOT_CHAT.test(m.id) && (!m.supported_parameters || m.supported_parameters.includes('tools'));
 
 async function call(endpoint: Endpoint, path: string, signal: AbortSignal, body?: unknown): Promise<Response> {
-    const response = await api.ai.fetchFor(endpoint.provider)(endpoint.base + path, {
-        method: body ? 'POST' : 'GET',
-        headers: body ? { 'content-type': 'application/json' } : {},
-        body: body ? JSON.stringify(body) : undefined,
-        signal,
-    });
+    const response = await api.ai
+        .fetchFor(endpoint.provider)(endpoint.base + path, {
+            method: body ? 'POST' : 'GET',
+            headers: body ? { 'content-type': 'application/json' } : {},
+            body: body ? JSON.stringify(body) : undefined,
+            signal,
+        })
+        .catch((error) => {
+            throw signal.aborted ? error : new ModelError('network', errorMessage(error));
+        });
     if (response.ok) return response;
     const detail = await response.text().catch(() => '');
-    throw providerError(response.status, detail);
+    throw providerError(response.status, detail, response.headers.get('retry-after'));
 }
 
 /** Los datos de cada evento `data:` del stream, hasta `[DONE]`. */

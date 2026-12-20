@@ -12,7 +12,8 @@ use tauri::{AppHandle, Manager};
 
 use crate::engine::registry::Failure;
 use crate::engine::spec::Field;
-use crate::services::ai::ask::{Model, NoAnswer, Question};
+use crate::services::ai::ask::{Model, Question};
+use crate::services::ai::no_answer::NoAnswer;
 use crate::services::ai::provider::Provider;
 use crate::state::{AiConfig, AppState};
 

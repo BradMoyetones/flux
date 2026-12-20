@@ -1,10 +1,9 @@
-import { useEffect, useRef } from 'react';
-import { KeyRound, Plus, Sparkles, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowDown, KeyRound, Plus, Sparkles, X } from 'lucide-react';
 import { Button } from '@flux/ui/button';
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@flux/ui/empty';
 import { Tip } from '@/components/tip';
 import { useFlowStore, useFlowStoreApi } from '@/modules/flows/core/use-flow-store';
-import { useNodeSpecs } from '@/modules/flows/plugins/specs';
 import { useEditor } from '@/modules/flows/ui/use-editor';
 import { openSettings } from '@/modules/settings/ui/screens';
 import { useUserStore } from '@/shared/stores/user-store';
@@ -18,6 +17,8 @@ import { isReady, useKeysStore } from '../../stores/keys-store';
 import { ChatHistory } from './chat-history';
 import { ChatInput } from './chat-input';
 import { ChatEntry } from './chat-items';
+import { Progress } from './chat-progress';
+import { useChatEnv } from './use-chat-env';
 
 const STARTERS = [
     '¿Cómo funciona Flux? Qué nodos hay y cómo se crea un flujo',
@@ -30,8 +31,8 @@ const STARTERS = [
 export function ChatPanel() {
     const tabId = useTabId();
     const flow = useFlowStoreApi();
-    const specs = useNodeSpecs();
-    const { openNode, toggleChat } = useEditor();
+    const env = useChatEnv();
+    const { toggleChat } = useEditor();
     const config = useUserStore((s) => s.ai);
     const ready = useKeysStore((s) => isReady(config.provider, s));
     const keysLoaded = useKeysStore((s) => s.loaded);
@@ -50,13 +51,17 @@ export function ChatPanel() {
         if (!keysLoaded) useKeysStore.getState().load();
     }, [keysLoaded]);
 
-    // Sigue al final mientras llega la respuesta.
+    // Sigue al final mientras llega la respuesta, salvo que la persona haya subido a leer.
+    const [following, setFollowing] = useState(true);
+    const toEnd = () => scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
     useEffect(() => {
-        const el = scroller.current;
-        if (el) el.scrollTo({ top: el.scrollHeight });
-    }, [items]);
+        if (following) toEnd();
+    }, [items, running, following]);
 
-    const onSend = () => send(tabId, { flow, specs, reveal: openNode });
+    const onSend = () => {
+        setFollowing(true);
+        void send(tabId, env);
+    };
 
     return (
         <div className="flex h-full flex-col bg-background">
@@ -106,7 +111,14 @@ export function ChatPanel() {
                 </Empty>
             ) : (
                 <>
-                    <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
+                    <div
+                        ref={scroller}
+                        className="min-h-0 flex-1 overflow-y-auto"
+                        onScroll={(e) => {
+                            const { scrollHeight, scrollTop, clientHeight } = e.currentTarget;
+                            setFollowing(scrollHeight - scrollTop - clientHeight < 40);
+                        }}
+                    >
                         {items.length === 0 ? (
                             <div className="flex h-full flex-col gap-2 p-3">
                                 <div className="flex flex-1 flex-col items-center justify-center gap-2 px-4 text-center">
@@ -140,13 +152,22 @@ export function ChatPanel() {
                                         <ChatEntry item={item} />
                                     </div>
                                 ))}
-                                {running && !showsProgress(items) && (
-                                    <p className="shimmer ai-in w-fit text-xs">Trabajando…</p>
-                                )}
+                                {running && !showsProgress(items) && <Progress key={items.length} />}
                             </div>
                         )}
                     </div>
-                    <div className="shrink-0 p-2 pt-0">
+                    <div className="relative shrink-0 p-2 pt-0">
+                        {!following && items.length > 0 && (
+                            <Button
+                                variant="outline"
+                                size="icon-sm"
+                                aria-label="Ir al final"
+                                className="absolute -top-9 left-1/2 -translate-x-1/2 rounded-full bg-background shadow-sm"
+                                onClick={toEnd}
+                            >
+                                <ArrowDown />
+                            </Button>
+                        )}
                         <ChatInput config={config} onSend={onSend} />
                     </div>
                 </>

@@ -1,4 +1,6 @@
+import { errorMessage } from '@/shared/utils/error-message';
 import type { AgentEvent } from './agent';
+import { ModelError, type FailureKind } from './model/errors';
 import type { Approval, FieldDiff } from './tools';
 
 /**
@@ -30,14 +32,35 @@ export type ChatItem =
     /** Lo que cambió en el lienzo en una vuelta: las huellas de antes y después y qué se hizo. */
     /** Sin huellas en una conversación reabierta: ya no hay con qué deshacerla desde aquí. */
     | { kind: 'checkpoint'; id: string; before?: string; after?: string; changes: string[] }
-    | { kind: 'notice'; id: string; tone: 'info' | 'error'; text: string };
+    /** `resume`: se puede pedir al modelo que siga. */
+    | { kind: 'notice'; id: string; tone: 'info' | 'error'; text: string; resume?: boolean }
+    /** Por qué no contestó el modelo y qué se puede hacer. */
+    | { kind: 'failure'; id: string; reason: FailureKind; title: string; advice: string; detail: string };
 
 export type ToolItem = Extract<ChatItem, { kind: 'tool' }>;
+export type FailureItem = Extract<ChatItem, { kind: 'failure' }>;
 
 const uid = () => crypto.randomUUID();
 
 export const userItem = (text: string, nodes: string[]): ChatItem => ({ kind: 'user', id: uid(), text, nodes });
-export const noticeItem = (tone: 'info' | 'error', text: string): ChatItem => ({ kind: 'notice', id: uid(), tone, text });
+export const noticeItem = (tone: 'info' | 'error', text: string, resume?: boolean): ChatItem => ({
+    kind: 'notice',
+    id: uid(),
+    tone,
+    text,
+    ...(resume && { resume }),
+});
+export const failureItem = (error: unknown): ChatItem => {
+    const known = error instanceof ModelError;
+    return {
+        kind: 'failure',
+        id: uid(),
+        reason: known ? error.kind : 'other',
+        title: known ? error.title : 'El modelo no pudo responder',
+        advice: known ? error.advice : errorMessage(error),
+        detail: known ? error.detail : '',
+    };
+};
 export const checkpointItem = (before: string, after: string, changes: string[]): ChatItem => ({
     kind: 'checkpoint',
     id: uid(),
@@ -47,9 +70,9 @@ export const checkpointItem = (before: string, after: string, changes: string[])
 });
 
 const STOPPED = {
-    cut: 'La respuesta se cortó por larga. Pídeme que siga si hace falta.',
+    cut: 'La respuesta se cortó por larga.',
     refused: 'El modelo no quiso seguir con esta petición.',
-    limit: 'Paré tras muchos pasos seguidos. Dime si sigo.',
+    limit: 'Paré tras 30 pasos seguidos, para no gastar de más sin que lo sepas.',
 };
 
 /** Añade lo que contó el agente. El uso de tokens no se ve aquí: lo guarda el store. */
@@ -81,9 +104,10 @@ export function applyEvent(items: ChatItem[], event: AgentEvent, now = Date.now(
                 diff: event.diff,
             });
         case 'restart':
+        case 'retry':
             return dropReply(list);
         case 'stopped':
-            return [...list, noticeItem('info', STOPPED[event.reason])];
+            return [...list, noticeItem('info', STOPPED[event.reason], event.reason !== 'refused')];
     }
 }
 
@@ -93,6 +117,22 @@ export function showsProgress(items: ChatItem[]): boolean {
     if (last?.kind === 'text') return true;
     if (last?.kind === 'thinking') return last.ms === undefined;
     return last?.kind === 'tool' && (last.state === 'writing' || last.state === 'running' || last.state === 'approval');
+}
+
+/** Cuánto de lo hablado se le cuenta a otro modelo, en caracteres. */
+const HANDOFF = 12_000;
+
+/** Lo hablado, en texto, para que otro modelo pueda seguir. Vacío si no hay nada que contar. */
+export function handoff(items: ChatItem[]): string {
+    const lines = items.flatMap((item) => {
+        if (item.kind === 'user') return `Person: ${item.text}`;
+        if (item.kind === 'text') return `Assistant: ${item.text}`;
+        if (item.kind === 'tool') return `Assistant used ${item.name}: ${item.title} (${item.state})`;
+        return [];
+    });
+    if (!lines.length) return '';
+    const talk = lines.join('\n').slice(-HANDOFF);
+    return `<previous_conversation note="With another model. The flow may have changed since: read it before editing.">\n${talk}\n</previous_conversation>`;
 }
 
 /** Cierra la vuelta: lo que quedó a medias ya no va a terminar. */

@@ -6,7 +6,7 @@ import type {
     BetaMessageParam,
 } from '@anthropic-ai/sdk/resources/beta/messages';
 import { api } from '@flux/api';
-import { providerError } from './errors';
+import { ModelError, providerError } from './errors';
 import type { ModelOption, ModelSession, Reply, ReplyHandlers, SessionInput, SessionOptions } from './types';
 
 /** Los que aceptan otro modelo de reserva cuando el suyo se niega a seguir. */
@@ -23,7 +23,13 @@ const RETRIES = 2;
 
 function client() {
     // La key la pone Rust (`api.ai.fetchFor`): aquí solo hace falta que el SDK no se queje.
-    return new Anthropic({ apiKey: 'flux', fetch: api.ai.fetchFor('anthropic'), dangerouslyAllowBrowser: true });
+    return new Anthropic({
+        apiKey: 'flux',
+        fetch: api.ai.fetchFor('anthropic'),
+        dangerouslyAllowBrowser: true,
+        // Los reintentos los lleva `runTurn`, que los cuenta en el chat.
+        maxRetries: 0,
+    });
 }
 
 export function anthropicSession({ model, system, tools, effort, history }: SessionOptions): ModelSession {
@@ -129,7 +135,8 @@ export async function anthropicModel(id: string): Promise<ModelOption> {
 
 /** Los fallos de la API, con el mismo texto que los del resto de proveedores. */
 function friendly(error: unknown): unknown {
-    return error instanceof Anthropic.APIError && error.status
-        ? providerError(error.status, JSON.stringify(error.error ?? ''))
-        : error;
+    if (error instanceof Anthropic.APIUserAbortError || !(error instanceof Anthropic.APIError)) return error;
+    return error.status
+        ? providerError(error.status, JSON.stringify(error.error ?? ''), error.headers?.get('retry-after'))
+        : new ModelError('network', error.message);
 }

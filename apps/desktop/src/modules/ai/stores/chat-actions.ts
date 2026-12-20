@@ -7,7 +7,7 @@ import { errorMessage } from '@/shared/utils/error-message';
 import type { AgentEvent, PermissionRequest } from '../core/agent';
 import { createConversation, type Conversation } from '../core/conversation';
 import { systemPrompt } from '../core/prompt';
-import { chosenEffort, chosenModel, effortLevels } from '../core/providers';
+import { alternativeModel, chosenEffort, chosenModel, effortLevels, providerInfo } from '../core/providers';
 import { askTitle, fallbackTitle } from '../core/title';
 import { FLOW_TOOLS, toolSpecs, type ToolContext } from '../core/tools';
 import { nodeView } from '../core/tools/shared';
@@ -15,10 +15,13 @@ import {
     applyEvent,
     checkpointItem,
     endTurn,
+    failureItem,
+    handoff,
     noticeItem,
     patchTool,
     userItem,
     type ChatItem,
+    type FailureItem,
 } from '../core/transcript';
 import { chatOf, EMPTY_CHAT, type Chat, type Memory } from './chat-store';
 import { modelsOf } from './models-store';
@@ -33,22 +36,21 @@ export interface ChatEnv {
 /** Lo que se escribe al preguntar por un nodo que falló. Nunca se envía solo. */
 export const ERROR_PROMPT = '¿Por qué falla este nodo y cómo lo arreglo?';
 
-/** Manda lo escrito. Todo lo que cambie la IA en esta vuelta se deshace de una vez. */
-export async function send(tabId: string, env: ChatEnv): Promise<void> {
+/** Manda lo escrito o, si se da, `say`: entonces lo escrito se queda. */
+export async function send(tabId: string, env: ChatEnv, say?: string): Promise<void> {
     const chat = chatOf(tabId);
     const { draft, mentions, running } = chat.store.getState();
-    const text = draft.trim();
+    const text = (say ?? draft).trim();
     const config = useUserStore.getState().ai;
     const model = chosenModel(config);
     if (running || !text || !model) return;
 
     const { flow, specs } = env;
-    const conversation = conversationFor(chat, config, model, specs);
+    const { conversation, recap } = conversationFor(chat, config, model, specs);
     const nodes = mentions.flatMap((id) => flow.getState().nodes.find((n) => n.id === id) ?? []);
     chat.store.setState((s) => ({
-        draft: '',
+        draft: say ? s.draft : '',
         mentions: [],
-        running: true,
         items: [
             ...s.items,
             userItem(
@@ -61,23 +63,68 @@ export async function send(tabId: string, env: ChatEnv): Promise<void> {
     const { workflowId } = flow.getState();
     const first = !chat.store.getState().chatId;
     if (first) chat.store.setState({ chatId: crypto.randomUUID(), title: fallbackTitle(text) });
-    // Un modelo local atiende de una en una: pedir el título a la vez retrasaría la respuesta.
-    const titleNow = first && config.provider !== 'local';
+    // Solo con Claude a la vez: los locales atienden de una en una y los gratis cuentan cada petición.
+    const titleNow = first && (config.provider === 'anthropic' || config.provider === 'claudeCode');
     if (titleNow) nameChat(chat, config, model, text, workflowId);
+    const answered = await converse(chat, env, conversation, model, recap + withMentions(text, nodes, specs));
+    if (first && !titleNow && answered) nameChat(chat, config, model, text, workflowId);
+}
 
+/** Vuelve a pedir la respuesta que falló, sin repetir lo ya hecho. Con `model`, sigue con ese. */
+export async function retry(tabId: string, env: ChatEnv, model?: string): Promise<void> {
+    const chat = chatOf(tabId);
+    if (chat.store.getState().running) return;
+    const { updateAiConfig } = useUserStore.getState();
+    const before = useUserStore.getState().ai;
+    if (model) await updateAiConfig({ models: { ...before.models, [before.provider]: model } });
+    const config = useUserStore.getState().ai;
+    const chosen = chosenModel(config);
+    if (!chosen) return;
+
+    chat.store.setState((s) => ({ items: s.items.filter((item) => item.kind !== 'failure') }));
+    const { conversation, recap } = conversationFor(chat, config, chosen, env.specs);
+    const last = chat.store
+        .getState()
+        .items.filter((item) => item.kind === 'user')
+        .at(-1);
+    // Claude Code no guarda un mensaje que no llegó a contestar.
+    const again = config.provider === 'claudeCode' ? last?.text : undefined;
+    await converse(chat, env, conversation, chosen, recap ? `${recap}Finish the person's last message.` : again);
+}
+
+/** Con qué seguir si el modelo elegido no puede. */
+export function alternative(tabId: string, { reason }: FailureItem) {
+    if (reason === 'key' || reason === 'long') return undefined;
+    const config = useUserStore.getState().ai;
+    return alternativeModel(config, modelsOf(config), chatOf(tabId).runtime.failed ?? [], reason === 'paid');
+}
+
+/**
+ * Una vuelta con el modelo. Todo lo que cambie en el lienzo se deshace de una vez. Devuelve si
+ * llegó a contestar.
+ */
+async function converse(
+    chat: Chat,
+    { flow, specs, reveal }: ChatEnv,
+    conversation: Conversation,
+    model: string,
+    prompt: string | undefined
+): Promise<boolean> {
+    chat.store.setState({ running: true });
     clearMarks(flow);
     const controller = new AbortController();
     chat.runtime.controller = controller;
     const endStep = flow.getState().beginStep();
     const before = snapshotOf(flow.getState());
     const changes = changeLog(flow, before);
+    let failure: ChatItem | undefined;
     try {
-        await conversation.turn(withMentions(text, nodes, specs), {
+        await conversation.turn(prompt, {
             tools: FLOW_TOOLS,
             ctx: {
                 flow,
                 specs,
-                reveal: env.reveal,
+                reveal,
                 variables: api.config.listVariables,
                 workflows: api.workflows.choices,
             },
@@ -88,9 +135,11 @@ export async function send(tabId: string, env: ChatEnv): Promise<void> {
             },
             signal: controller.signal,
         });
+        chat.runtime.failed = undefined;
     } catch (error) {
         if (!controller.signal.aborted) {
-            chat.store.setState((s) => ({ items: [...endTurn(s.items), noticeItem('error', errorMessage(error))] }));
+            failure = failureItem(error);
+            chat.runtime.failed = [...(chat.runtime.failed ?? []), model];
         }
     } finally {
         // Lo que añadió en esta vuelta se ordena ya con todas sus conexiones, en el mismo paso de deshacer.
@@ -105,15 +154,18 @@ export async function send(tabId: string, env: ChatEnv): Promise<void> {
         const after = snapshotOf(flow.getState());
         chat.store.setState((s) => ({
             running: false,
+            waiting: undefined,
             items: [
                 ...endTurn(s.items),
                 ...(controller.signal.aborted ? [noticeItem('info', 'Detenido.')] : []),
                 ...(after !== before ? [checkpointItem(before, after, changes.list)] : []),
+                // Lo último: lleva los botones para seguir.
+                ...(failure ? [failure] : []),
             ],
         }));
-        if (first && !titleNow) nameChat(chat, config, model, text, workflowId);
-        persist(chat, workflowId);
+        persist(chat, flow.getState().workflowId);
     }
+    return !failure && !controller.signal.aborted;
 }
 
 export function stop(tabId: string) {
@@ -196,6 +248,7 @@ function reset(chat: Chat) {
     chat.runtime.conversation = undefined;
     chat.runtime.conversationKey = undefined;
     chat.runtime.memory = undefined;
+    chat.runtime.failed = undefined;
     chat.store.setState({ ...EMPTY_CHAT });
 }
 
@@ -252,16 +305,23 @@ export function toggleCheckpoint(flow: FlowStoreApi, item: Extract<ChatItem, { k
     else if (current === item.before) flow.getState().redo();
 }
 
-/** La conversación del modelo. Cambiar de proveedor o de modelo empieza otra. */
-function conversationFor(chat: Chat, config: AiConfig, model: string, specs: NodeSpec[]): Conversation {
+/** La conversación del modelo. Cambiar de proveedor o de modelo empieza otra, que recibe en `recap` lo hablado. */
+function conversationFor(
+    chat: Chat,
+    config: AiConfig,
+    model: string,
+    specs: NodeSpec[]
+): { conversation: Conversation; recap: string } {
     const key = [config.provider, model, config.provider === 'local' ? config.localUrl : ''].join('|');
     const { runtime } = chat;
-    if (runtime.conversation && runtime.conversationKey === key) return runtime.conversation;
+    if (runtime.conversation && runtime.conversationKey === key)
+        return { conversation: runtime.conversation, recap: '' };
     // Una conversación reabierta sigue donde estaba si es con el mismo proveedor y modelo.
     const { memory } = runtime;
     runtime.memory = undefined;
-    if (runtime.conversation || (memory && memory.key !== key)) {
-        const notice = noticeItem('info', 'Cambiaste de modelo: el nuevo no ve lo que se habló antes.');
+    const recap = memory?.key === key ? '' : handoff(chat.store.getState().items);
+    if (recap) {
+        const notice = noticeItem('info', `Sigue ${labelOf(config, model)}, con un resumen de lo hablado.`);
         chat.store.setState((s) => ({ items: [...s.items, notice] }));
     }
     runtime.conversation = createConversation(config, {
@@ -279,8 +339,11 @@ function conversationFor(chat: Chat, config: AiConfig, model: string, specs: Nod
         },
     });
     runtime.conversationKey = key;
-    return runtime.conversation;
+    return { conversation: runtime.conversation, recap: recap && `${recap}\n\n` };
 }
+
+const labelOf = (config: AiConfig, model: string) =>
+    [...providerInfo(config.provider).suggested, ...modelsOf(config)].find((m) => m.id === model)?.label ?? model;
 
 function approve(chat: Chat, { id, approval }: PermissionRequest): Promise<boolean> {
     const { confirmRuns, confirmEdits } = useUserStore.getState().ai;
@@ -303,8 +366,9 @@ function approve(chat: Chat, { id, approval }: PermissionRequest): Promise<boole
 }
 
 function show(chat: Chat, event: AgentEvent) {
-    if (event.type === 'usage') chat.store.setState({ usage: event.usage });
-    else chat.store.setState((s) => ({ items: applyEvent(s.items, event) }));
+    if (event.type === 'usage') return chat.store.setState({ usage: event.usage });
+    const waiting = event.type === 'retry' ? event : undefined;
+    chat.store.setState((s) => ({ items: applyEvent(s.items, event), waiting }));
 }
 
 /** Los títulos de las herramientas que cambiaron el lienzo, para resumir la vuelta. */

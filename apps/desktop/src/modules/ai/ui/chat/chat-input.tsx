@@ -190,7 +190,7 @@ function ContextUsage({ config, model }: { config: AiConfig; model: string | und
     const limit = models.find((m) => m.id === model)?.context;
     const thousands = (n: number) => `${Math.round(n / 1000).toLocaleString('es')} mil`;
     if (!limit) {
-        return <span className="px-1 text-[11px] text-muted-foreground tabular-nums">{thousands(tokens)} tokens</span>;
+        return <span className="px-1 text-[11px] whitespace-nowrap text-muted-foreground tabular-nums">{thousands(tokens)} tokens</span>;
     }
     const share = Math.min(1, tokens / limit);
     const r = 7;

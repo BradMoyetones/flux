@@ -1,19 +1,21 @@
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { runTurn, type AgentEvent } from './agent';
+import { ModelError } from './model/errors';
 import type { ModelSession, Reply, SessionInput } from './model/types';
 import { defineTool, ToolError, type ToolContext } from './tools/types';
 
 vi.mock('@flux/api', () => ({ api: {} }));
 
 /** Un modelo de mentira que responde lo que se le diga, en orden. */
-function fakeSession(replies: (Reply & { say?: string })[]) {
+function fakeSession(replies: ((Reply & { say?: string }) | Error)[]) {
     const pushed: SessionInput[] = [];
     const session: ModelSession = {
         push: (input) => void pushed.push(input),
         history: () => pushed,
         next: async (handlers) => {
             const reply = replies.shift()!;
+            if (reply instanceof Error) throw reply;
             if (reply.say) handlers.text(reply.say);
             return reply;
         },
@@ -36,7 +38,7 @@ const rename = defineTool({
     },
 });
 
-function run(replies: (Reply & { say?: string })[], approve = async () => true) {
+function run(replies: ((Reply & { say?: string }) | Error)[], approve = async () => true) {
     const { session, pushed } = fakeSession(replies);
     const events: AgentEvent[] = [];
     const done = runTurn('cámbialo', {
@@ -84,5 +86,20 @@ describe('una vuelta del asistente', () => {
         expect(events).not.toContainEqual(expect.objectContaining({ type: 'tool-call' }));
         expect(pushed[1]).toMatchObject({ results: [{ id: '1', isError: true }] });
         expect(events.at(-1)).toEqual({ type: 'stopped', reason: 'cut' });
+    });
+
+    it('vuelve a pedir lo que se arregla esperando, y se rinde con lo demás', async () => {
+        vi.useFakeTimers();
+        const end = { toolCalls: [], stop: 'end' as const, usage, say: 'Listo' };
+        const { done, events, pushed } = run([new ModelError('busy'), new ModelError('limit', '', 9), end]);
+        await vi.advanceTimersByTimeAsync(2000 + 9000);
+        await done;
+        vi.useRealTimers();
+        expect(events.map((e) => e.type)).toEqual(['retry', 'retry', 'text', 'usage']);
+        expect(pushed).toEqual([{ text: 'cámbialo' }]);
+
+        // Esperar una hora no es reintentar, y una key mala no se arregla sola.
+        await expect(run([new ModelError('limit', '', 3600)]).done).rejects.toMatchObject({ kind: 'limit' });
+        await expect(run([new ModelError('key')]).done).rejects.toMatchObject({ kind: 'key' });
     });
 });

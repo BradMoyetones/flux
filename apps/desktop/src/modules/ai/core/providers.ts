@@ -114,6 +114,24 @@ export function chosenModel(config: AiConfig): string | undefined {
 }
 
 /**
+ * Con qué otro modelo seguir si el elegido no puede. No se sale de lo gratis si el que falló lo era
+ * o si el problema es que pide saldo. `skip`: los que ya fallaron.
+ */
+export function alternativeModel(
+    config: AiConfig,
+    models: ModelOption[],
+    skip: string[],
+    needsFree: boolean
+): ModelOption | undefined {
+    const current = chosenModel(config);
+    const { suggested, models: fixed } = providerInfo(config.provider);
+    const pool: ModelOption[] = suggested.length ? suggested : fixed;
+    const free = needsFree || pool.find((m) => m.id === current)?.free;
+    const live = (id: string) => !models.length || models.some((m) => m.id === id);
+    return pool.find((m) => m.id !== current && !skip.includes(m.id) && live(m.id) && (!free || m.free));
+}
+
+/**
  * La lista del selector: los recomendados arriba, luego los gratis y luego el resto. Un
  * recomendado que el proveedor ya no tiene no sale; si la lista no llegó, salen todos.
  */

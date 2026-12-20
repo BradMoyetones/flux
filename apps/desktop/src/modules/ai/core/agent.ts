@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { errorMessage } from '@/shared/utils/error-message';
-import type { ModelSession, ToolCall, ToolOutcome, Usage } from './model/types';
+import { ModelError } from './model/errors';
+import type { ModelSession, Reply, ToolCall, ToolOutcome, Usage } from './model/types';
 import { ToolError, type Approval, type FieldDiff, type FlowTool, type ToolContext } from './tools';
 
 /**
@@ -19,6 +20,8 @@ export type AgentEvent =
     | { type: 'tool-done'; id: string; ok: boolean; content: string; diff?: FieldDiff[]; denied?: boolean }
     /** Lo recibido de esta respuesta no vale: se pide de nuevo. */
     | { type: 'restart' }
+    /** Lo mismo, pero después de esperar hasta `at`. */
+    | { type: 'retry'; reason: string; attempt: number; of: number; at: number }
     | { type: 'usage'; usage: Usage }
     | { type: 'stopped'; reason: 'cut' | 'refused' | 'limit' };
 
@@ -44,19 +47,17 @@ export interface AgentOptions extends TurnOptions {
 /** Respuestas seguidas con herramientas antes de parar: evita un bucle sin fin. */
 const MAX_STEPS = 30;
 
-export async function runTurn(text: string, options: AgentOptions): Promise<void> {
+/** Cuánto se espera antes de cada reintento, en segundos. El proveedor puede pedir más. */
+const RETRY_AFTER = [2, 6, 15];
+/** Más que esto no se espera: se le dice a la persona. */
+const MAX_WAIT = 60;
+
+/** Sin `text`, sigue donde se quedó: lo que ya hicieron las herramientas no se repite. */
+export async function runTurn(text: string | undefined, options: AgentOptions): Promise<void> {
     const { session, emit, signal } = options;
-    session.push({ text });
+    if (text !== undefined) session.push({ text });
     for (let step = 0; step < MAX_STEPS; step++) {
-        const reply = await session.next(
-            {
-                text: (delta) => emit({ type: 'text', delta }),
-                thinking: (delta) => emit({ type: 'thinking', delta }),
-                toolStart: (call) => emit({ type: 'tool-start', ...call }),
-                restart: () => emit({ type: 'restart' }),
-            },
-            signal
-        );
+        const reply = await nextReply(options);
         emit({ type: 'usage', usage: reply.usage });
 
         if (reply.stop !== 'tools') {
@@ -80,6 +81,50 @@ export async function runTurn(text: string, options: AgentOptions): Promise<void
     }
     emit({ type: 'stopped', reason: 'limit' });
 }
+
+/** La siguiente respuesta. Lo que se arregla esperando se vuelve a pedir, y se cuenta. */
+async function nextReply({ session, emit, signal }: AgentOptions): Promise<Reply> {
+    for (let attempt = 0; ; attempt++) {
+        try {
+            return await session.next(
+                {
+                    text: (delta) => emit({ type: 'text', delta }),
+                    thinking: (delta) => emit({ type: 'thinking', delta }),
+                    toolStart: (call) => emit({ type: 'tool-start', ...call }),
+                    restart: () => emit({ type: 'restart' }),
+                },
+                signal
+            );
+        } catch (error) {
+            const wait = Math.max(
+                RETRY_AFTER[attempt] ?? Infinity,
+                (error instanceof ModelError && error.retryIn) || 0
+            );
+            if (signal.aborted || !(error instanceof ModelError) || !error.passing || wait > MAX_WAIT) throw error;
+            emit({
+                type: 'retry',
+                reason: error.title,
+                attempt: attempt + 1,
+                of: RETRY_AFTER.length,
+                at: Date.now() + wait * 1000,
+            });
+            await sleep(wait * 1000, signal);
+        }
+    }
+}
+
+const sleep = (ms: number, signal: AbortSignal) =>
+    new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(resolve, ms);
+        signal.addEventListener(
+            'abort',
+            () => {
+                clearTimeout(timer);
+                reject(signal.reason);
+            },
+            { once: true }
+        );
+    });
 
 /** Valida, pide permiso y ejecuta una llamada, contándolo con `emit`. También la usa Claude Code. */
 export async function runCall(call: ToolCall, { tools, ctx, approve, emit }: TurnOptions): Promise<ToolOutcome> {

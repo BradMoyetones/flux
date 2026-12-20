@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
+use super::no_answer::NoAnswer;
 use super::provider::Provider;
 use super::{Ai, Effort};
 use crate::engine::interpolate::to_text;
@@ -91,24 +92,6 @@ impl Chat {
     }
 }
 
-/// Por qué no hay respuesta.
-#[derive(Debug, PartialEq)]
-pub struct NoAnswer {
-    pub message: String,
-    /// Preguntar otra vez daría lo mismo.
-    pub permanent: bool,
-}
-
-impl NoAnswer {
-    fn now(message: impl Into<String>) -> Self {
-        Self { message: message.into(), permanent: false }
-    }
-
-    fn ever(message: impl Into<String>) -> Self {
-        Self { message: message.into(), permanent: true }
-    }
-}
-
 impl Ai {
     /// Una pregunta suelta.
     pub async fn ask(&self, model: Model, question: Question, local_url: &str) -> Result<Value, NoAnswer> {
@@ -118,8 +101,23 @@ impl Ai {
         }
     }
 
-    /// Lo siguiente que dice el modelo. Si pide usar herramientas, queda en la conversación.
+    /// Lo siguiente que dice el modelo. Si pide usar herramientas, queda en la conversación. Lo que
+    /// se arregla esperando se vuelve a pedir aquí: un tropiezo no puede tirar lo que el nodo ya hizo.
     pub async fn next(&self, chat: &mut Chat, local_url: &str) -> Result<Reply, NoAnswer> {
+        let mut tries = 0;
+        loop {
+            let failed = match self.once(chat, local_url).await {
+                Err(failed) => failed,
+                reply => return reply,
+            };
+            let Some(wait) = failed.retry_after(tries) else { return Err(failed) };
+            tries += 1;
+            tracing::warn!("El modelo no contestó; reintento {tries} en {} s: {}", wait.as_secs(), failed.message);
+            tokio::time::sleep(wait).await;
+        }
+    }
+
+    async fn once(&self, chat: &mut Chat, local_url: &str) -> Result<Reply, NoAnswer> {
         let provider = chat.model.provider;
         let url = provider.check_url(&endpoint(provider, local_url), local_url).map_err(|e| NoAnswer::ever(e.to_string()))?;
         let mut request = self.proxy.request(reqwest::Method::POST, url).timeout(TIMEOUT)
@@ -133,19 +131,19 @@ impl Ai {
         let request = self.authorize(request, provider).await.map_err(|e| NoAnswer::ever(e.to_string()))?;
 
         let unreachable = |e: reqwest::Error| {
-            NoAnswer::now(match provider {
-                _ if e.is_timeout() => format!("{} no respondió en {} minutos", provider.name(), TIMEOUT.as_secs() / 60),
-                Provider::Local => format!("El modelo local no responde en {local_url}. ¿Está abierto Ollama o LM Studio?"),
-                _ => format!("No se pudo conectar con {}: {e}", provider.name()),
-            })
+            match provider {
+                _ if e.is_timeout() => NoAnswer::now(format!("{} no respondió en {} minutos", provider.name(), TIMEOUT.as_secs() / 60)),
+                Provider::Local => NoAnswer::now(format!("El modelo local no responde en {local_url}. ¿Está abierto Ollama o LM Studio?")),
+                _ => NoAnswer::passing(format!("No se pudo conectar con {}: {e}", provider.name())),
+            }
         };
         let response = request.send().await.map_err(unreachable)?;
         let status = response.status().as_u16();
         let text = response.text().await.map_err(unreachable)?;
         if !(200..300).contains(&status) {
-            return Err(rejected(status, &text));
+            return Err(NoAnswer::rejected(status, &text));
         }
-        let reply: Value = serde_json::from_str(&text).map_err(|_| NoAnswer::now("El proveedor no devolvió una respuesta válida"))?;
+        let reply: Value = serde_json::from_str(&text).map_err(|_| NoAnswer::passing("El proveedor no devolvió una respuesta válida"))?;
         let (message, said) = if provider == Provider::Anthropic { read_anthropic(reply) } else { read_openai(reply) }?;
         match said {
             Said::Uses(uses) => {
@@ -260,7 +258,7 @@ fn read_openai(mut reply: Value) -> Result<Message, NoAnswer> {
     // OpenRouter cuenta así, con un 200, los fallos del proveedor que hay detrás.
     if let Some(error) = [&reply["error"], &choice["error"]].into_iter().find(|error| error.is_object()) {
         let status = error["code"].as_u64().unwrap_or(502) as u16;
-        return Err(rejected(status, &json!({ "error": error }).to_string()));
+        return Err(NoAnswer::rejected(status, &json!({ "error": error }).to_string()));
     }
     stopped(match choice["finish_reason"].as_str() {
         Some("content_filter") => Stop::Refused,
@@ -311,7 +309,7 @@ fn stopped(stop: Stop) -> Result<(), NoAnswer> {
 
 fn written(text: String) -> Result<String, NoAnswer> {
     let text = text.trim();
-    if text.is_empty() { Err(NoAnswer::now("El modelo respondió vacío")) } else { Ok(text.to_string()) }
+    if text.is_empty() { Err(NoAnswer::passing("El modelo respondió vacío")) } else { Ok(text.to_string()) }
 }
 
 /// El objeto JSON de la respuesta: los modelos sin salida forzada lo envuelven en ``` o en una frase.
@@ -320,24 +318,6 @@ fn json_in(text: &str) -> Result<Value, NoAnswer> {
     object
         .and_then(|object| serde_json::from_str(object).ok())
         .ok_or_else(|| NoAnswer::now("El modelo no respondió con el formato pedido. Prueba otra vez o con otro modelo"))
-}
-
-/// Un error del proveedor, dicho para la persona. Como `model/errors.ts` en el asistente.
-fn rejected(status: u16, body: &str) -> NoAnswer {
-    let parsed: Value = serde_json::from_str(body).unwrap_or_default();
-    // Gemini lo manda dentro de una lista.
-    let error = if parsed.is_array() { &parsed[0]["error"] } else { &parsed["error"] };
-    let detail = error["message"].as_str().or(error.as_str()).map_or_else(|| body.chars().take(300).collect(), String::from);
-    let reason = match status {
-        401 | 403 => format!("La key no es válida o no tiene permiso ({status}). Revísala en Ajustes › IA."),
-        402 | 429 => format!("Demasiadas peticiones o sin saldo ({status})."),
-        503 | 529 => format!("El proveedor está saturado ({status})."),
-        _ => format!("El proveedor respondió {status}."),
-    };
-    NoAnswer {
-        message: format!("{reason} {detail}").trim().to_string(),
-        permanent: (400..500).contains(&status) && ![408, 409, 429].contains(&status),
-    }
 }
 
 #[cfg(test)]
@@ -435,12 +415,5 @@ mod tests {
             assert_eq!(json_in(text).unwrap(), json!({ "a": { "b": 1 } }));
         }
         assert!(json_in("no puedo").is_err() && json_in("} {").is_err());
-    }
-
-    #[test]
-    fn only_what_can_change_is_worth_another_try() {
-        assert!(rejected(401, r#"{"error":{"message":"bad key"}}"#).permanent);
-        assert_eq!(rejected(400, r#"[{"error":{"message":"mal"}}]"#).message, "El proveedor respondió 400. mal");
-        assert!(!rejected(529, "").permanent && !rejected(429, "").permanent && !rejected(500, "ay").permanent);
     }
 }
