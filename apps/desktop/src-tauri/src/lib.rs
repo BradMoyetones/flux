@@ -167,6 +167,7 @@ pub fn run() {
             let google = Arc::new(services::google::Google::new(app.handle().clone(), Arc::clone(&config), google_secrets));
 
             let mcp = Arc::new(services::mcp::connections::Connections::new(app.handle().clone(), Arc::clone(&config)));
+            let webhooks = Arc::new(services::webhooks::Webhooks::default());
 
             let app_state = Arc::new(crate::state::AppState {
                 wa_manager: Arc::clone(&wa_manager),
@@ -178,9 +179,10 @@ pub fn run() {
                 library: storage::library::Library::new(Arc::clone(&db)),
                 db,
                 scheduler: Arc::new(scheduler),
-                registry: Arc::new(crate::plugins::build_registry(app.handle(), &wa_manager, &google, &mcp)),
+                registry: Arc::new(crate::plugins::build_registry(app.handle(), &wa_manager, &google, &mcp, &webhooks)),
                 google,
                 mcp,
+                webhooks,
                 turns: Default::default(),
                 last_contexts: Default::default(),
                 tests: Default::default(),

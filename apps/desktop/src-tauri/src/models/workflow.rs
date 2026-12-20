@@ -19,6 +19,7 @@ pub const MANUAL: &str = "manual";
 pub const SCHEDULE: &str = "schedule";
 pub const FOLDER: &str = "folder";
 pub const MESSAGE: &str = "whatsapp_message";
+pub const WEBHOOK: &str = "webhook";
 
 /// El id que recibe el horario de un flujo anterior a la v3. Es fijo: el archivo se vuelve a
 /// convertir cada vez que se abre, hasta que se guarda.

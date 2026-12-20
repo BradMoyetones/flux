@@ -56,6 +56,11 @@ mail-builder = { version = "2.0.2", default-features = false }
 mime_guess = "2"
 base64 = "0.22"
 sha2 = "0.10"
+# Las mismas que ya trae reqwest: el servidor de los webhooks.
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+url = "2"
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-updater = "2"

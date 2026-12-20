@@ -446,7 +446,7 @@ export interface ActiveWorkflows {
 
 
 export type RunStatus = 'running' | 'success' | 'error' | 'cancelled' | 'interrupted';
-export type RunTrigger = 'manual' | 'cron' | 'folder' | 'whatsapp' | 'google' | 'workflow' | (string & {});
+export type RunTrigger = 'manual' | 'cron' | 'folder' | 'whatsapp' | 'google' | 'webhook' | 'workflow' | (string & {});
 
 /** Una ejecución del historial (SQLite). */
 export interface RunRecord {
