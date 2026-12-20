@@ -4,11 +4,21 @@ use tauri::{command, State};
 use crate::engine::spec::NodeSpec;
 use crate::errors::AppError;
 use crate::state::AppState;
+use crate::storage::library::ConnectorUse;
 
 /// Los nodos disponibles y cómo se configuran.
 #[command]
 pub fn cmd_list_nodes(state: State<'_, Arc<AppState>>) -> Vec<NodeSpec> {
     state.registry.specs()
+}
+
+/// Los flujos guardados que usan ese conector, y con qué cuentas.
+#[command]
+pub async fn cmd_connector_users(state: State<'_, Arc<AppState>>, connector: String) -> Result<Vec<ConnectorUse>, AppError> {
+    let state = Arc::clone(&state);
+    tauri::async_runtime::spawn_blocking(move || state.library.users_of(&connector, &state.registry.specs()))
+        .await
+        .map_err(|e| AppError::Internal(e.to_string()))?
 }
 
 /// Configuración de un nodo a partir de un texto pegado, como un comando cURL.

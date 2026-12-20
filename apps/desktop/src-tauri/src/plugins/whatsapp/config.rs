@@ -1,6 +1,9 @@
 use serde::{Deserialize, Serialize};
 
+use crate::engine::spec::Connector;
+
 pub const DEFAULT_ACCOUNT: &str = "default";
+pub const CONNECTOR: Connector = Connector { id: "whatsapp", account: "sessionId" };
 
 /// Los campos que no se aplican a la acción elegida llegan vacíos (ver `plugin::spec`).
 #[derive(Debug, Serialize, Deserialize, Clone)]

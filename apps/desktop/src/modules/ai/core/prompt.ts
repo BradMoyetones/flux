@@ -34,7 +34,7 @@ Quote the on-screen labels exactly as written here; they are in Spanish.
 - In the history, a node inside a repetition has a selector with its rounds. The first 100 are kept, and after those only the ones that fail.
 - The canvas can have notes and groups, from the buttons at its bottom left. They are only for people: they change nothing when the flow runs. Moving a group moves the nodes inside it. You cannot create or change them.
 - "Datos de entrada", in "Ajustes del flujo" and in the "Manual" node, lists what the flow asks for before starting. The nodes that start the flow by themselves have their own values for them.
-- Ajustes › "Variables" keeps keys and values that any flow reads with {{vars.NAME}}; Ajustes › "IA" chooses the provider and model of this assistant. The assistant opens with ${shortcut('I')} or the "IA" button, and any node can be mentioned with @.
+- Ajustes › "Variables" keeps keys and values that any flow reads with {{vars.NAME}}; Ajustes › "Conexiones" is where accounts such as WhatsApp are linked; Ajustes › "IA" chooses the provider and model of this assistant. The assistant opens with ${shortcut('I')} or the "IA" button, and any node can be mentioned with @.
 - To explain what nodes exist, use the catalog below; do not list fields the person did not ask about.
 
 # How to work

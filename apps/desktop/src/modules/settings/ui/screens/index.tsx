@@ -1,87 +1,121 @@
-import { useState, type ComponentType } from 'react';
+import { useState, type ReactNode } from 'react';
 import { getDefaultStore } from 'jotai';
-import { Search } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import { cn } from 'cn';
-import { InputGroup, InputGroupAddon, InputGroupInput } from '@flux/ui/input-group';
+import { SidebarGroup, SidebarLayout, sidebarRow, SidebarSearch } from '@/components/layout/sidebar';
+import { ConnectionsSection } from '@/modules/connections/connections-section';
+import { CONNECTORS } from '@/modules/connections/connectors';
 import { tabScopedAtom } from '@/shared/state/tab-scoped';
 import { tabActions } from '@/shared/state/tabs';
 import { plain } from '@/shared/utils/plain';
-import { SECTIONS, type SectionId } from '../../lib/data';
+import { GROUPS, type SectionId } from '../../lib/data';
 import { AboutSection } from './sections/about-section';
 import { AiSection } from './sections/ai-section';
-import { GeneralSection } from './sections/general-section';
+import { AppearanceSection } from './sections/appearance-section';
 import { NotificationsSection } from './sections/notifications-section';
+import { ProfileSection } from './sections/profile-section';
 import { SystemSection } from './sections/system-section';
 import { VariablesSection } from './sections/variables-section';
-import { WhatsAppSection } from './sections/whatsapp-section';
 
-const CONTENT: Record<SectionId, ComponentType> = {
-    general: GeneralSection,
-    whatsapp: WhatsAppSection,
-    variables: VariablesSection,
-    ai: AiSection,
-    notifications: NotificationsSection,
-    system: SystemSection,
-    about: AboutSection,
-};
-
-const sectionScope = tabScopedAtom<SectionId>('general');
+/** Qué se está viendo. `connector`: la página de uno, dentro de Conexiones. */
+const placeScope = tabScopedAtom<{ section: SectionId; connector?: string }>({ section: 'profile' });
 
 /** Abre Ajustes (o vuelve a su pestaña) en esa sección. */
-export function openSettings(section: SectionId) {
+export function openSettings(section: SectionId, connector?: string) {
     const tabId = tabActions.open('/settings');
-    if (tabId) getDefaultStore().set(sectionScope.family(tabId), section);
+    if (tabId) getDefaultStore().set(placeScope.family(tabId), { section, connector });
 }
 
+const connectorNames = CONNECTORS.map((c) => `${c.name} ${c.keywords}`).join(' ');
+
 export default function SettingsView() {
-    const [active, setActive] = sectionScope.useTabAtom();
+    const [{ section, connector }, setPlace] = placeScope.useTabAtom();
     const [query, setQuery] = useState('');
-    const Content = CONTENT[active];
+    const open = (next: SectionId) => setPlace({ section: next });
+
+    const content: Record<SectionId, ReactNode> = {
+        profile: <ProfileSection />,
+        appearance: <AppearanceSection />,
+        notifications: <NotificationsSection />,
+        connections: (
+            <ConnectionsSection open={connector} onOpen={(id) => setPlace({ section: 'connections', connector: id })} />
+        ),
+        ai: <AiSection />,
+        variables: <VariablesSection />,
+        system: <SystemSection />,
+        about: <AboutSection />,
+    };
 
     const text = plain(query.trim());
-    const found = SECTIONS.filter((s) => plain(`${s.label} ${s.keywords}`).includes(text));
+    const groups = GROUPS.map((group) => ({
+        ...group,
+        sections: group.sections.filter(({ id, label, keywords }) =>
+            plain(`${label} ${keywords} ${id === 'connections' ? connectorNames : ''}`).includes(text)
+        ),
+    })).filter((group) => group.sections.length);
+
+    const title = GROUPS.flatMap((g) => g.sections).find((s) => s.id === section)!.label;
+    const detail = CONNECTORS.find((c) => c.id === connector)?.name;
 
     return (
-        <div className="flex h-full">
-            <aside className="w-55 shrink-0 border-r p-2">
-                <InputGroup className="mb-2 bg-background/60">
-                    <InputGroupAddon>
-                        <Search className="size-3.5" />
-                    </InputGroupAddon>
-                    <InputGroupInput
-                        value={query}
-                        onChange={(e) => setQuery(e.target.value)}
-                        placeholder="Buscar ajustes"
-                        aria-label="Buscar ajustes"
-                    />
-                </InputGroup>
-                <nav aria-label="Ajustes">
-                    {found.map(({ id, label, icon: Icon }) => (
-                        <button
-                            key={id}
-                            type="button"
-                            aria-current={active === id}
-                            onClick={() => setActive(id)}
-                            className={cn(
-                                'flex h-7 w-full items-center gap-2 rounded-md px-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
-                                active === id
-                                    ? 'bg-accent font-medium text-accent-foreground'
-                                    : 'text-foreground/80 hover:bg-foreground/5'
-                            )}
-                        >
-                            <Icon className="size-4" />
-                            {label}
-                        </button>
-                    ))}
-                </nav>
-                {!found.length && <p className="py-4 text-center text-xs text-muted-foreground">Sin resultados</p>}
-            </aside>
-            <div className="min-w-0 flex-1 overflow-y-auto bg-background">
-                <div key={active} className="mx-auto flex max-w-2xl flex-col gap-5 p-5">
-                    <h1 className="px-1 text-base font-semibold">{SECTIONS.find((s) => s.id === active)!.label}</h1>
-                    <Content />
+        <SidebarLayout
+            what="las secciones"
+            bar={
+                <h1 className="flex min-w-0 items-center gap-1 px-1 font-medium">
+                    {detail ? (
+                        <>
+                            <button
+                                type="button"
+                                onClick={() => open(section)}
+                                className="rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+                            >
+                                {title}
+                            </button>
+                            <ChevronRight className="size-3.5 text-muted-foreground" aria-hidden />
+                            <span className="truncate">{detail}</span>
+                        </>
+                    ) : (
+                        title
+                    )}
+                </h1>
+            }
+            sidebar={
+                <div className="flex h-full flex-col">
+                    <SidebarSearch value={query} placeholder="Buscar ajustes" onChange={setQuery} />
+                    <nav aria-label="Ajustes" className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+                        {groups.map((group) => (
+                            <SidebarGroup key={group.title} title={group.title}>
+                                {group.sections.map(({ id, label, icon: Icon }) => (
+                                    <button
+                                        key={id}
+                                        type="button"
+                                        aria-current={section === id}
+                                        onClick={() => open(id)}
+                                        className={sidebarRow(section === id)}
+                                    >
+                                        <Icon className="size-4 shrink-0" />
+                                        <span className="truncate">{label}</span>
+                                    </button>
+                                ))}
+                            </SidebarGroup>
+                        ))}
+                        {!groups.length && (
+                            <p className="py-4 text-center text-xs text-muted-foreground">Sin resultados</p>
+                        )}
+                    </nav>
+                </div>
+            }
+        >
+            <div key={`${section}/${connector ?? ''}`} className="h-full overflow-y-auto">
+                <div
+                    className={cn(
+                        'mx-auto flex flex-col gap-5 p-5',
+                        section === 'connections' && !detail ? 'max-w-5xl' : 'max-w-2xl'
+                    )}
+                >
+                    {content[section]}
                 </div>
             </div>
-        </div>
+        </SidebarLayout>
     );
 }

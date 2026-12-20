@@ -5,7 +5,7 @@ use chrono::{Local, SubsecRound};
 use serde_json::json;
 use tauri::AppHandle;
 
-use super::config::DEFAULT_ACCOUNT;
+use super::config::{CONNECTOR, DEFAULT_ACCOUNT};
 use crate::engine::registry::{Call, Failure, NodePlugin, Output};
 use crate::engine::spec::{Field, NodeSpec};
 use crate::models::workflow::MESSAGE;
@@ -25,6 +25,7 @@ pub fn spec() -> NodeSpec {
         label: "Mensaje de WhatsApp",
         description: "Empieza solo cuando te escriben. Una vez por cada mensaje.",
         icon: "MessageCircle",
+        connector: Some(CONNECTOR),
         summary: &["from", "phoneNumber", "groupName", "contains"],
         fields: vec![
             Field::custom("sessionId", "Cuenta de WhatsApp", "whatsapp-account", DEFAULT_ACCOUNT),

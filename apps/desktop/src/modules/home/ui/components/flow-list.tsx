@@ -36,18 +36,21 @@ function LastRun({ flow }: { flow: WorkflowSummary }) {
     );
 }
 
+/** Donde no cabe la lista entera, sobra el workspace: el nombre del flujo es lo que se busca. */
+const WORKSPACE = 'hidden @2xl:block';
+
 export function FlowList({ flows, showWorkspace }: { flows: WorkflowSummary[]; showWorkspace: boolean }) {
     const columns = cn(
         'grid items-center gap-3 px-2',
         showWorkspace
-            ? 'grid-cols-[minmax(0,1fr)_110px_130px_120px_28px]'
+            ? 'grid-cols-[minmax(0,1fr)_130px_120px_28px] @2xl:grid-cols-[minmax(0,1fr)_110px_130px_120px_28px]'
             : 'grid-cols-[minmax(0,1fr)_130px_120px_28px]'
     );
     return (
-        <div className="overflow-y-auto px-1 pb-2">
+        <div className="@container overflow-y-auto px-1 pb-2">
             <div className={cn(columns, 'h-7 text-[11px] text-muted-foreground')}>
                 <span>Nombre</span>
-                {showWorkspace && <span>Workspace</span>}
+                {showWorkspace && <span className={WORKSPACE}>Workspace</span>}
                 <span>Próxima</span>
                 <span>Última ejecución</span>
             </div>
@@ -80,7 +83,7 @@ function FlowRow({ flow, columns, showWorkspace }: { flow: WorkflowSummary; colu
                         />
                     )}
                 </button>
-                {showWorkspace && <span className="truncate">{workspaceName(flow.workspace)}</span>}
+                {showWorkspace && <span className={cn(WORKSPACE, 'truncate')}>{workspaceName(flow.workspace)}</span>}
                 <NextRun flow={flow} />
                 <LastRun flow={flow} />
                 <span className={REVEAL}>

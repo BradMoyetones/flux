@@ -158,6 +158,8 @@ export interface NodeSpec {
   outputsFrom: string | null;
   /** El nodo se puede rellenar pegando un texto (`api.nodes.import`). */
   import: { label: string; placeholder: string } | null;
+  /** El servicio con cuentas que usa, y en qué campo va la cuenta. */
+  connector: { id: string; account: string } | null;
   /** Hace algo fuera de Flux (llama a una web, envía un mensaje): probarlo tiene efectos. */
   external: boolean;
   /** Un flujo puede empezar por él: no tiene entrada. */
@@ -166,6 +168,12 @@ export interface NodeSpec {
   repeats: boolean;
   /** Ajustes comunes a todos los nodos. */
   settings: NodeField[];
+}
+
+export interface ConnectorUse {
+  name: string;
+  path: string;
+  accounts: string[];
 }
 
 export type NodeStatus = 'pending' | 'running' | 'success' | 'error' | 'cancelled' | 'skipped';

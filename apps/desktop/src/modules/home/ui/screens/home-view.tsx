@@ -16,6 +16,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from '@flux/ui/input-gro
 import { Spinner } from '@flux/ui/spinner';
 import { Tabs, TabsList, TabsTrigger } from '@flux/ui/tabs';
 import { ActionsMenu } from '@/components/actions';
+import { SidebarLayout } from '@/components/layout/sidebar';
 import { Tip } from '@/components/tip';
 import { useMinute } from '@/shared/hooks/use-minute';
 import { plain } from '@/shared/utils/plain';
@@ -114,11 +115,12 @@ export function HomeView() {
     }
 
     return (
-        <div className="flex h-full">
-            <WorkspaceSidebar />
-            <div className="flex min-w-0 flex-1 flex-col bg-background">
-                <header className="flex h-11 shrink-0 items-center gap-1.5 border-b px-3">
-                    <h1 className="mr-auto truncate font-medium">
+        <SidebarLayout
+            what="los workspaces"
+            sidebar={<WorkspaceSidebar />}
+            bar={
+                <>
+                    <h1 className="mr-auto truncate px-1 font-medium">
                         {selected ? workspaceName(selected) : 'Todos los flujos'}
                     </h1>
                     <InputGroup className="w-52 shrink">
@@ -169,10 +171,11 @@ export function HomeView() {
                         <Plus />
                         Nuevo flujo
                     </Button>
-                </header>
-                {content}
-            </div>
-        </div>
+                </>
+            }
+        >
+            <div className="flex h-full flex-col">{content}</div>
+        </SidebarLayout>
     );
 }
 

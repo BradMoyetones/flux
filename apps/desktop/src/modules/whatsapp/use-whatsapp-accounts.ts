@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { create } from 'zustand';
 import { api, WHATSAPP_ACCOUNTS_EVENT, type WhatsAppAccount, type WhatsAppAccountState } from '@flux/api';
+import type { Tone } from '@/modules/connections/connector';
 
 /**
  * Copia de las cuentas de WhatsApp para la interfaz. La fuente de verdad es Rust
@@ -31,8 +32,6 @@ export function useWhatsAppAccounts(): WhatsAppAccount[] {
     return useStore((s) => s.accounts);
 }
 
-type Tone = 'neutral' | 'success' | 'warning' | 'danger';
-
 /** Cómo se muestra cada estado y qué acción lo resuelve (`null`: ya está en marcha). */
 export const ACCOUNT_STATES: Record<WhatsAppAccountState, { label: string; tone: Tone; action: string | null }> = {
     stopped: { label: 'Detenida', tone: 'neutral', action: 'Conectar' },
@@ -44,11 +43,4 @@ export const ACCOUNT_STATES: Record<WhatsAppAccountState, { label: string; tone:
     replaced: { label: 'Abierta en otro sitio', tone: 'danger', action: 'Conectar' },
     blocked: { label: 'Bloqueada', tone: 'danger', action: 'Reintentar' },
     error: { label: 'Error', tone: 'danger', action: 'Reintentar' },
-};
-
-export const TONE_DOT: Record<Tone, string> = {
-    neutral: 'bg-muted-foreground/40',
-    success: 'bg-emerald-500',
-    warning: 'bg-amber-500',
-    danger: 'bg-destructive',
 };

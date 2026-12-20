@@ -22,7 +22,7 @@ const spec: NodeSpec = {
     fields,
     outputs: [{ id: 'yes', label: 'Sí' }, { id: 'no', label: 'No' }],
     outputsFrom: null,
-    import: null,
+    import: null, connector: null,
     external: false,
     trigger: false,
     repeats: false,

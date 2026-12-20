@@ -1,7 +1,8 @@
-import { PanelLeft, Redo2, RotateCcw, Save, Settings2, Sparkles, Undo2 } from 'lucide-react';
+import { Redo2, RotateCcw, Save, Settings2, Sparkles, Undo2 } from 'lucide-react';
 import { Button } from '@flux/ui/button';
 import { ActionsMenu } from '@/components/actions';
 import { InlineEdit } from '@/components/inline-edit';
+import { SidebarToggle, VIEW_BAR } from '@/components/layout/sidebar';
 import { Tip } from '@/components/tip';
 import { useHomeStore, workspaceName } from '@/modules/home/stores/home-store';
 import { fileActions } from '@/modules/home/ui/flow-actions';
@@ -45,18 +46,8 @@ export function FlowBar({ left }: { left: boolean }) {
     const openSettings = () => arrange({ right: { kind: 'flow' } });
 
     return (
-        <div className="flex h-9 shrink-0 items-center gap-1 border-b bg-background px-1.5">
-            <Tip text={left ? 'Ocultar los nodos' : 'Mostrar los nodos'} keys={shortcut('B')}>
-                <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-pressed={left}
-                    aria-label="Nodos"
-                    onClick={() => toggleLeft(left)}
-                >
-                    <PanelLeft />
-                </Button>
-            </Tip>
+        <div className={VIEW_BAR}>
+            <SidebarToggle open={left} what="los nodos" onToggle={() => toggleLeft(left)} />
             <InlineEdit
                 value={name}
                 label="Cambiar el nombre"
@@ -102,7 +93,13 @@ export function FlowBar({ left }: { left: boolean }) {
             </Tip>
             <RunButton />
             <Tip text={chat ? 'Ocultar el asistente' : 'Pedirle algo a la IA'} keys={shortcut('I')}>
-                <Button variant="ghost" size="sm" aria-pressed={chat} onClick={toggleChat} className={chat ? 'bg-accent' : undefined}>
+                <Button
+                    variant="ghost"
+                    size="sm"
+                    aria-pressed={chat}
+                    onClick={toggleChat}
+                    className={chat ? 'bg-accent' : undefined}
+                >
                     <Sparkles className="text-primary" />
                     IA
                 </Button>

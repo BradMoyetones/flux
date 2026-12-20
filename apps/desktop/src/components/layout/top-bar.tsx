@@ -1,7 +1,7 @@
 import { useEffect, useRef, type KeyboardEvent } from 'react';
 import { Reorder } from 'motion/react';
 import { useStore } from 'zustand';
-import { FolderOpen, MessageSquare, Plus, Settings, X } from 'lucide-react';
+import { FolderOpen, Plug, Plus, Settings, X } from 'lucide-react';
 import { cn } from 'cn';
 import { api } from '@flux/api';
 import { Button } from '@flux/ui/button';
@@ -10,9 +10,10 @@ import { confirmAction } from '@/components/confirm-dialog';
 import { Logo } from '@/components/logo';
 import { StatusIcon } from '@/components/status';
 import { Tip } from '@/components/tip';
+import { useConnections } from '@/modules/connections/connectors';
 import { getFlowStore, isFlowTabDirty, useFlowDirty } from '@/modules/flows/core/use-flow-store';
 import { useHomeStore } from '@/modules/home/stores/home-store';
-import { ACCOUNT_STATES, useWhatsAppAccounts } from '@/modules/whatsapp/use-whatsapp-accounts';
+import { openSettings } from '@/modules/settings/ui/screens';
 import { getTabIcon, resolveRoute } from '@/shared/router/route-meta';
 import { HOME_TAB, tabActions, useTabs, type Tab } from '@/shared/state/tabs';
 import { isMac, revealLabel, shiftShortcut, shortcut } from '@/shared/utils/platform';
@@ -23,13 +24,13 @@ const TAB =
 const ACTIVE = 'border-border bg-background shadow-xs';
 const INACTIVE = 'border-transparent text-foreground/70 hover:bg-foreground/5 hover:text-foreground';
 
-/** Barra superior, 40 px: pestañas, cuentas, ajustes y botones de la ventana. */
-export function TopBar({ onAccounts }: { onAccounts: () => void }) {
+/** Barra superior, 40 px: pestañas, conexiones, ajustes y botones de la ventana. */
+export function TopBar() {
     const { tabs, activeId, activateTab } = useTabs();
     const createFlow = useHomeStore((s) => s.createFlow);
-    const accounts = useWhatsAppAccounts();
-    const problem = accounts.some((a) => ACCOUNT_STATES[a.state].tone === 'danger');
-    const connected = accounts.some((a) => a.state === 'connected');
+    const connections = useConnections();
+    const problem = connections.find((c) => c.accounts.some((a) => a.tone === 'danger'))?.connector;
+    const connected = connections.some((c) => c.accounts.some((a) => a.tone === 'success'));
     const rest = tabs.filter((tab) => tab.id !== HOME_TAB.id);
 
     const onKeyDown = (e: KeyboardEvent) => {
@@ -83,15 +84,15 @@ export function TopBar({ onAccounts }: { onAccounts: () => void }) {
                 </Button>
             </Tip>
             <div data-tauri-drag-region className="min-w-4 flex-1 self-stretch" />
-            <Tip text={problem ? 'WhatsApp: una cuenta necesita atención' : 'Cuentas de WhatsApp'}>
+            <Tip text={problem ? `${problem.name}: una cuenta necesita atención` : 'Conexiones'}>
                 <Button
                     variant="ghost"
                     size="icon-sm"
-                    aria-label="Cuentas de WhatsApp"
+                    aria-label="Conexiones"
                     className="relative"
-                    onClick={onAccounts}
+                    onClick={() => openSettings('connections', problem?.id)}
                 >
-                    <MessageSquare />
+                    <Plug />
                     {(problem || connected) && (
                         <span
                             className={cn(

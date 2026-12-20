@@ -12,7 +12,7 @@ const action = {
 
 const spec = {
     type: 't', label: '', description: '', icon: '', color: '', category: { label: '', icon: '' }, summary: [],
-    outputs: [], outputsFrom: null, import: null, external: false, trigger: false, repeats: false, settings: [],
+    outputs: [], outputsFrom: null, import: null, connector: null, external: false, trigger: false, repeats: false, settings: [],
     fields: [
         action,
         { ...base, key: 'group', kind: 'toggle', default: false },
