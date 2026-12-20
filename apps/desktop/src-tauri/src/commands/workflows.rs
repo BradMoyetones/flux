@@ -39,6 +39,7 @@ fn summaries(state: &AppState) -> Result<Vec<WorkflowSummary>, AppError> {
     let mut index = state.db.list_index()?;
     for scheduled in state.scheduler.scheduled() {
         if let Some(flow) = index.iter_mut().find(|f| Some(&f.path) == scheduled.path.as_ref()) {
+            flow.active = true;
             flow.next_run = scheduled.next_run;
         }
     }

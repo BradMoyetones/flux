@@ -179,7 +179,9 @@ pub struct WorkflowSummary {
     pub workspace: String,
     pub last_status: Option<String>,
     pub last_run: Option<String>,
-    /// Lo sabe el programador, no la base de datos.
+    /// Empieza solo: tiene un horario activo o vigila una carpeta. Como `next_run`, lo sabe el
+    /// programador, no la base de datos.
+    pub active: bool,
     pub next_run: Option<DateTime<Utc>>,
 }
 
@@ -281,6 +283,7 @@ impl Db {
                 workspace: r.get(2)?,
                 last_status: r.get(3)?,
                 last_run: r.get(4)?,
+                active: false,
                 next_run: None,
             })
         })?;

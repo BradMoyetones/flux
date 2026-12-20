@@ -226,7 +226,7 @@ describe('herramientas del asistente sobre el flujo', () => {
         const { name } = flow.getState().nodes[2].data;
         const given = () => flow.getState().nodes[2].data.settings?.inputs;
         await expect(call('update_node', { node: name, inputs: { otra: 1 } })).rejects.toThrow('no input "otra"');
-        await expect(call('update_node', { node: 'pedir', inputs: { sede: 'Sur' } })).rejects.toThrow('Only a schedule');
+        await expect(call('update_node', { node: 'pedir', inputs: { sede: 'Sur' } })).rejects.toThrow('Only a schedule or folder');
         await call('update_node', { node: name, inputs: { sede: 'Sur' } });
         expect(given()).toEqual({ sede: 'Sur' });
         await call('update_node', { node: name, inputs: { sede: null } });

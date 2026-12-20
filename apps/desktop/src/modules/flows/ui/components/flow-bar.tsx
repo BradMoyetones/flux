@@ -1,4 +1,4 @@
-import { Clock, Hand, PanelLeft, Redo2, RotateCcw, Save, Settings2, Sparkles, Undo2 } from 'lucide-react';
+import { Clock, FolderSearch, Hand, PanelLeft, Redo2, RotateCcw, Save, Settings2, Sparkles, Undo2 } from 'lucide-react';
 import { Button } from '@flux/ui/button';
 import { ActionsMenu } from '@/components/actions';
 import { InlineEdit } from '@/components/inline-edit';
@@ -9,15 +9,19 @@ import { useMinute } from '@/shared/hooks/use-minute';
 import { useTabId } from '@/shared/state/tab-context';
 import { shiftShortcut, shortcut } from '@/shared/utils/platform';
 import { soon } from '@/shared/utils/time';
-import { hasSchedule } from '../../core/triggers';
+import { FOLDER, runsAlone, SCHEDULE } from '../../core/triggers';
 import { useFlowDirty, useFlowStore, type FlowState } from '../../core/use-flow-store';
 import { useEditor, useEditorLayout } from '../use-editor';
 import { RunButton } from './run-button';
 
-function whenItRuns({ nodes, savedWithSchedule, schedule }: FlowState): string {
-    if (!hasSchedule(nodes)) return 'Manual';
-    if (schedule) return schedule.nextRun ? `Programado · próxima ${soon(schedule.nextRun)}` : 'Programado';
-    return savedWithSchedule ? 'Programado · en pausa' : 'Programado · se activa al guardar';
+const has = (type: string) => (s: FlowState) => s.nodes.some((n) => n.type === type);
+
+function whenItRuns(state: FlowState): string {
+    const { nodes, savedRunningAlone, schedule } = state;
+    if (!runsAlone(nodes)) return 'Manual';
+    const how = has(SCHEDULE)(state) ? 'Programado' : 'Automático';
+    if (schedule) return schedule.nextRun ? `${how} · próxima ${soon(schedule.nextRun)}` : how;
+    return savedRunningAlone ? `${how} · en pausa` : `${how} · se activa al guardar`;
 }
 
 export function FlowBar({ left }: { left: boolean }) {
@@ -27,7 +31,8 @@ export function FlowBar({ left }: { left: boolean }) {
     const dirty = useFlowDirty(useTabId());
     const path = useFlowStore((s) => s.workflowPath)!;
     const name = useFlowStore((s) => s.workflowName);
-    const scheduled = useFlowStore((s) => hasSchedule(s.nodes));
+    const scheduled = useFlowStore(has(SCHEDULE));
+    const watching = useFlowStore(has(FOLDER));
     const when = useFlowStore(whenItRuns);
     const setWorkflowName = useFlowStore((s) => s.setWorkflowName);
     const canUndo = useFlowStore((s) => s.past.length > 0);
@@ -65,7 +70,7 @@ export function FlowBar({ left }: { left: boolean }) {
                     className="ml-1 font-normal text-muted-foreground"
                     onClick={openSettings}
                 >
-                    {scheduled ? <Clock /> : <Hand />}
+                    {scheduled ? <Clock /> : watching ? <FolderSearch /> : <Hand />}
                     {when}
                 </Button>
             </Tip>

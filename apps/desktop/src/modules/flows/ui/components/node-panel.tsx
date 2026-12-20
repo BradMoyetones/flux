@@ -11,12 +11,12 @@ import { Tip } from '@/components/tip';
 import { plain } from '@/shared/utils/plain';
 import { shortcut } from '@/shared/utils/platform';
 import { duration } from '@/shared/utils/time';
-import { MANUAL, SCHEDULE } from '../../core/triggers';
+import { isAutomatic, MANUAL } from '../../core/triggers';
 import { useFlowStore } from '../../core/use-flow-store';
 import { ConfigForm } from '../../plugins/config-form';
 import { nodeIcon, useNodeSpec } from '../../plugins/specs';
 import { useEditor, type NodeTab } from '../use-editor';
-import { FlowInputs, ScheduleInputs } from './flow-inputs';
+import { FlowInputs, TriggerInputs } from './flow-inputs';
 import { ImportDialog } from './import-dialog';
 import { NodeRunView } from './node-run-view';
 import { LINE_TAB, LINE_TABS, PanelHeader, PanelScroll } from './panel';
@@ -133,7 +133,7 @@ export function NodePanel({ id, tab }: { id: string; tab: NodeTab }) {
                                     <FlowInputs />
                                 </div>
                             )}
-                            {spec.type === SCHEDULE && <ScheduleInputs id={id} />}
+                            {isAutomatic(spec) && <TriggerInputs id={id} />}
                             <ConfigForm
                                 fields={spec.settings}
                                 config={data.settings ?? {}}

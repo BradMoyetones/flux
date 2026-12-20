@@ -1,4 +1,4 @@
-import { Clock, Hand, Workflow } from 'lucide-react';
+import { Clock, FolderSearch, Hand, Workflow } from 'lucide-react';
 import { cn } from 'cn';
 import type { WorkflowSummary } from '@flux/api';
 import { ActionsContextMenu, ActionsMenu } from '@/components/actions';
@@ -15,11 +15,13 @@ const COVER =
     'text-left outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring/50';
 
 function NextRun({ flow }: { flow: WorkflowSummary }) {
-    const Icon = flow.nextRun ? Clock : Hand;
+    const Icon = flow.nextRun ? Clock : flow.active ? FolderSearch : Hand;
     return (
         <span className="flex min-w-0 items-center gap-1.5">
             <Icon className="size-3.5 shrink-0" />
-            <span className="truncate">{flow.nextRun ? soon(flow.nextRun) : 'Manual'}</span>
+            <span className="truncate">
+                {flow.nextRun ? soon(flow.nextRun) : flow.active ? 'Con un archivo' : 'Manual'}
+            </span>
         </span>
     );
 }

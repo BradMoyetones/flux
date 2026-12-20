@@ -3,11 +3,15 @@ import type { AppNode } from './flow-document';
 import { nextTo } from './layout';
 import type { FlowStoreApi } from './use-flow-store';
 
-/** Como `SCHEDULE` en `models/workflow.rs`. */
+/** Como sus nombres en `models/workflow.rs`. */
 export const SCHEDULE = 'schedule';
+export const FOLDER = 'folder';
 export const MANUAL = 'manual';
 
-export const hasSchedule = (nodes: { type?: string }[]) => nodes.some((n) => n.type === SCHEDULE);
+/** Los disparadores que no esperan a nadie. Al guardar un flujo que los tiene, se activa. */
+export const AUTOMATIC = [SCHEDULE, FOLDER];
+export const isAutomatic = ({ type }: { type?: string }) => AUTOMATIC.includes(type!);
+export const runsAlone = (nodes: { type?: string }[]) => nodes.some(isAutomatic);
 
 /** Los nodos por los que puede empezar el flujo. */
 export const triggersOf = (nodes: AppNode[], specs: NodeSpec[]) =>
