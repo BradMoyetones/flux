@@ -7,6 +7,7 @@ import App from './modules/app/react/App';
 import { OnboardingView } from './modules/onboarding/onboarding-view';
 import { Toaster } from '@flux/ui/sonner';
 import { ConfirmDialog } from './components/confirm-dialog';
+import { useApprovals } from './ui/hooks/use-approvals';
 import { useUpdater } from './ui/hooks/use-updater';
 import { TooltipProvider } from '@flux/ui/tooltip';
 import { ColorThemeProvider } from './shared/contexts/color-theme-provider';
@@ -32,6 +33,11 @@ function UpdaterComponent() {
             .catch(console.error);
     }, []);
 
+    return null;
+}
+
+function ApprovalsComponent() {
+    useApprovals();
     return null;
 }
 
@@ -73,6 +79,7 @@ async function initApp() {
 
                             {/* Componentes de utilidad en segundo plano */}
                             <UpdaterComponent />
+                            <ApprovalsComponent />
                         </TooltipProvider>
                     </ColorThemeProvider>
                 </ErrorBoundary>

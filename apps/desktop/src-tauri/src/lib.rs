@@ -168,6 +168,7 @@ pub fn run() {
                 secrets: storage::secrets::Secrets::in_keychain(&app.config().identifier, "variables"),
                 ai: crate::services::ai::Ai::new(storage::secrets::Secrets::in_keychain(&app.config().identifier, "ai")),
                 claude_code: crate::services::ai::claude_code::ClaudeCode::new(app.path().app_data_dir()?.join("claude-code")),
+                approvals: Default::default(),
                 library: storage::library::Library::new(Arc::clone(&db)),
                 db,
                 scheduler: Arc::new(scheduler),

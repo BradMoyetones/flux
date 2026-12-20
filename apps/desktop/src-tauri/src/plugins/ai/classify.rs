@@ -108,6 +108,11 @@ impl NodePlugin for ClassifyPlugin {
         spec()
     }
 
+    /// Preguntar a un modelo cuesta, pero no cambia nada.
+    fn acts(&self, _config: &Value) -> bool {
+        false
+    }
+
     async fn execute(&self, Call { config, .. }: Call<'_>) -> Result<Output, Failure> {
         let field = |key: &str| config[key].as_str().unwrap_or_default();
         let categories = categories(&config["cases"]);

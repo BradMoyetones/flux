@@ -32,7 +32,15 @@ pub struct Shape {
 }
 
 impl Shape {
-    pub fn new(rows: &Value, many: bool) -> Result<Self, String> {
+    /// La que pide un nodo con `answer_fields`. `None`: un texto.
+    pub fn wanted(config: &Value) -> Result<Option<Self>, String> {
+        match config["format"] == "fields" {
+            true => Self::new(&config["shape"], config["many"] == true).map(Some),
+            false => Ok(None),
+        }
+    }
+
+    fn new(rows: &Value, many: bool) -> Result<Self, String> {
         let rows: Vec<Row> = serde_json::from_value(rows.clone()).map_err(|e| format!("Los datos que devuelve no son válidos: {e}"))?;
         match rows.len() {
             0 => Err("Añade al menos un dato que devolver".into()),

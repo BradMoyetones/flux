@@ -36,6 +36,7 @@ pub fn build_registry(app: &AppHandle, wa: &Arc<WhatsAppManager>) -> PluginRegis
     registry.register(subflow::SubflowPlugin { app: app.clone() });
     registry.register(ai::answer::AnswerPlugin { app: app.clone() });
     registry.register(ai::classify::ClassifyPlugin { app: app.clone() });
+    registry.register(ai::agent::AgentPlugin { app: app.clone() });
     registry.register(whatsapp::plugin::WhatsAppPlugin { app: app.clone(), wa: Arc::clone(wa) });
     registry
 }
@@ -61,7 +62,7 @@ mod tests {
     /// Ejecuta un nodo suelto con esta configuración.
     pub async fn execute(plugin: &dyn NodePlugin, config: Value) -> Result<Value, String> {
         let config = resolve(&plugin.spec(), config)?;
-        plugin.execute(Call { ctx: &ctx(), node_id: "n", config: &config }).await.map(|o| o.value).map_err(|f| f.message)
+        plugin.execute(Call { ctx: &ctx(), node_id: "n", config: &config, tools: None }).await.map(|o| o.value).map_err(|f| f.message)
     }
 
     #[test]
@@ -81,6 +82,7 @@ mod tests {
             subflow::spec(),
             ai::answer::spec(),
             ai::classify::spec(),
+            ai::agent::spec(),
             whatsapp::plugin::spec(),
         ];
         for spec in specs {

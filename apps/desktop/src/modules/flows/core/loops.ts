@@ -3,10 +3,10 @@ import type { AppEdge, AppNode } from './flow-document';
 
 type Link = Pick<AppEdge, 'source' | 'target' | 'sourceHandle'>;
 
-/** Como `EACH` en `engine/spec.rs`: de esta salida cuelga lo que se repite. */
+/** Como `EACH` en `engine/spec.rs`: de esta salida cuelga lo que se repite, o las herramientas de un agente. */
 const EACH = 'each';
 
-/** Lo que se repite dentro de un nodo. Como `body` en `engine/plan.rs`. */
+/** Lo que se repite dentro de un nodo. Como `bodies` en `engine/plan.rs`. */
 function bodyOf(edges: Link[], repeat: string): Set<string> {
     const reached = new Set<string>();
     const pending = edges.filter((e) => e.source === repeat && e.sourceHandle === EACH).map((e) => e.target);

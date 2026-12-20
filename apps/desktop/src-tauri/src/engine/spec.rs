@@ -28,8 +28,8 @@ pub struct Port {
 /// La salida por la que sigue un nodo que falla, si se eligió así en sus ajustes.
 pub const ON_FAILURE: &str = "error";
 
-/// Las salidas de un nodo que repite (`NodeSpec::repeats`): por la primera va cada vuelta; por la
-/// segunda sigue el flujo cuando acaban todas.
+/// Las salidas de un nodo que repite (`NodeSpec::repeats`): por la primera va cada vuelta, o las
+/// herramientas de un agente; por la segunda sigue el flujo cuando acaban todas.
 pub const EACH: &str = "each";
 pub const DONE: &str = "done";
 
@@ -58,8 +58,9 @@ pub struct NodeSpec {
     /// El campo `Cases` que añade una salida por cada caso, delante de `outputs`.
     #[serde(rename = "outputsFrom")]
     pub outputs_from: Option<&'static str>,
-    /// Devuelve una lista en `items`, y lo que cuelga de su salida `EACH` se ejecuta una vez por
-    /// cada elemento (`engine::repeat`).
+    /// Lo que cuelga de su salida `EACH` se ejecuta varias veces. Si el nodo termina sin elegir
+    /// salida, una por cada elemento de los `items` que devuelve (`engine::repeat`); si no, las que
+    /// él decidió mientras corría (`engine::tools`).
     pub repeats: bool,
     pub import: Option<Import>,
     /// Hace algo fuera de Flux (llama a una web, envía un mensaje): probarlo tiene efectos.

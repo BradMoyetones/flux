@@ -50,7 +50,7 @@ impl NodePlugin for MessagePlugin {
         spec()
     }
 
-    async fn execute(&self, Call { ctx, node_id, config }: Call<'_>) -> Result<Output, Failure> {
+    async fn execute(&self, Call { ctx, node_id, config, .. }: Call<'_>) -> Result<Output, Failure> {
         // El mensaje lo deja quien lanza el flujo. A mano no hay ninguno, y repetir uno de verdad podría
         // contestar otra vez a esa persona.
         let message = match ctx.result(node_id) {

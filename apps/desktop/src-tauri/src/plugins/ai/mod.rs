@@ -1,5 +1,6 @@
 //! Los nodos que preguntan a un modelo de IA. Aquí está lo común: qué modelo usan y cómo se le habla.
 
+pub mod agent;
 pub mod answer;
 pub mod classify;
 mod shape;
@@ -11,9 +12,28 @@ use tauri::{AppHandle, Manager};
 
 use crate::engine::registry::Failure;
 use crate::engine::spec::Field;
-use crate::services::ai::ask::{Model, Question};
+use crate::services::ai::ask::{Model, NoAnswer, Question};
 use crate::services::ai::provider::Provider;
 use crate::state::{AiConfig, AppState};
+
+const TEXT: &str = "Do what the instruction says and answer only with the result: no greeting, no explanation, no questions. \
+    Plain text, without Markdown, unless asked. Write in the language of the instruction unless it asks for another.";
+const FIELDS: &str = "Do what the instruction says and fill in the fields. Use null for what cannot be known: never make it up. \
+    Write texts in the language of the instruction unless it asks for another, and copy names and figures as they are.";
+
+/// Responder con un texto o con datos sueltos. Los lee `Shape::wanted`.
+fn answer_fields() -> [Field; 3] {
+    [
+        Field::select("format", "Responde con", &[("text", "Un texto"), ("fields", "Datos sueltos")])
+            .help("Si es un texto, queda en {{nodo.text}}."),
+        Field::shape("shape", "Qué devuelve")
+            .when("format", ["fields"])
+            .help("Cada dato queda en {{nodo.su_nombre}}, vacío si no lo encuentra."),
+        Field::toggle("many", "Devolver una lista", false)
+            .when("format", ["fields"])
+            .help("Esos datos por cada cosa que encuentre, en {{nodo.items}}. Sirve para «Repetir por cada»."),
+    ]
+}
 
 /// Elegir modelo, igual en todos. Los ocultos los pone el propio selector.
 fn model_fields() -> [Field; 3] {
@@ -45,12 +65,20 @@ fn chosen(ai: &AiConfig, config: &Value) -> Result<Model, String> {
     Ok(Model { provider, name, effort })
 }
 
+/// El modelo que usa el nodo y dónde escuchan los de este equipo.
+fn model(app: &AppHandle, config: &Value) -> Result<(Model, String), Failure> {
+    let (model, local_url) = app.state::<Arc<AppState>>().config.read(|c| (chosen(&c.ai, config), c.ai.local_url.clone()));
+    Ok((model.map_err(Failure::permanent)?, local_url))
+}
+
 async fn ask(app: &AppHandle, config: &Value, question: Question) -> Result<Value, Failure> {
     let state = Arc::clone(app.state::<Arc<AppState>>().inner());
-    let (model, local_url) = state.config.read(|c| (chosen(&c.ai, config), c.ai.local_url.clone()));
-    let model = model.map_err(Failure::permanent)?;
-    let answer = state.ai.ask(&model, &question, &local_url).await;
-    answer.map_err(|e| Failure { message: e.message, output: None, permanent: e.permanent })
+    let (model, local_url) = model(app, config)?;
+    state.ai.ask(model, question, &local_url).await.map_err(failure)
+}
+
+fn failure(e: NoAnswer) -> Failure {
+    Failure { message: e.message, output: None, permanent: e.permanent }
 }
 
 /// Lo que sabe cualquier nodo de IA, con lo suyo en medio.

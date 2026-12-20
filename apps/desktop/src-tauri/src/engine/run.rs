@@ -16,6 +16,7 @@ use super::plan::Plan;
 use super::registry::{Call, Failure, NodePlugin, Output, PluginRegistry};
 use super::repeat::repeat;
 use super::spec::{NodeSpec, EACH, ON_FAILURE};
+use super::tools::Toolbox;
 use crate::models::runtime::NodeStatus;
 use crate::models::workflow::{Given, Node, Workflow};
 
@@ -75,9 +76,9 @@ struct Settings {
 /// Lo que es igual en toda la ejecución.
 pub(super) struct Run {
     /// Nombre del flujo, para los mensajes.
-    name: String,
+    pub name: String,
     pub plan: Plan,
-    registry: Arc<PluginRegistry>,
+    pub registry: Arc<PluginRegistry>,
     emit: Sink,
     finished: AtomicBool,
     /// El primer nodo cuyo fallo detuvo el flujo. Uno que falla y sigue no cuenta.
@@ -134,11 +135,11 @@ impl Pass {
         Arc::new(Self { run, ctx, round, outer, states: Mutex::new(nodes.map(pending).collect()) })
     }
 
-    /// La vuelta número `index` de `repeat`.
-    pub fn round(outer: Arc<Pass>, repeat: &str, index: usize, ctx: Arc<ExecutionContext>) -> Arc<Self> {
+    /// La vuelta número `index`, que recorre `nodes`.
+    pub fn round(outer: Arc<Pass>, index: usize, ctx: Arc<ExecutionContext>, nodes: &HashSet<String>) -> Arc<Self> {
         let run = Arc::clone(&outer.run);
         let round = outer.round.iter().copied().chain([index]).collect();
-        Self::new(Arc::clone(&run), ctx, run.plan.inside(repeat), round, Some(outer))
+        Self::new(run, ctx, nodes.iter(), round, Some(outer))
     }
 
     fn states(&self) -> std::sync::MutexGuard<'_, HashMap<String, State>> {
@@ -248,8 +249,8 @@ impl Pass {
                     Ok(config) => {
                         let input = Some(self.ctx.for_display(&config));
                         self.node(&node.id, NodeStatus::Running, NodeReport { input, ..Default::default() });
-                        match self.attempt(node, plugin, &config, &settings).await {
-                            Ok(Output { value: Value::Object(mut list), .. }) if spec.repeats => {
+                        match self.attempt(node, (spec, plugin), &config, &settings).await {
+                            Ok(Output { value: Value::Object(mut list), port: None, .. }) if spec.repeats => {
                                 let items = list.remove("items").and_then(|items| items.as_array().cloned());
                                 repeat(self, &node.id, items.unwrap_or_default(), &config).await
                             }
@@ -311,10 +312,20 @@ impl Pass {
         Ok((spec, plugin, settings))
     }
 
-    async fn attempt(&self, node: &Node, plugin: &dyn NodePlugin, config: &Value, settings: &Settings) -> Result<Output, Failure> {
+    async fn attempt(
+        self: &Arc<Self>,
+        node: &Node,
+        (spec, plugin): (&NodeSpec, &dyn NodePlugin),
+        config: &Value,
+        settings: &Settings,
+    ) -> Result<Output, Failure> {
         let mut left = settings.retries;
+        let tools = spec.repeats.then(|| Toolbox::new(Arc::clone(self), &node.id));
         loop {
-            let result = plugin.execute(Call { ctx: &self.ctx, node_id: &node.id, config }).await;
+            let result = plugin.execute(Call { ctx: &self.ctx, node_id: &node.id, config, tools: tools.as_ref() }).await;
+            if let Some(tools) = &tools {
+                tools.settle();
+            }
             let repeat = match &result {
                 Ok(output) => output.provisional,
                 Err(failure) => !failure.permanent,
@@ -368,7 +379,7 @@ pub async fn execute(
         .map_err(|error| pass.ctx.redact(&error))
         .and_then(|()| run.plan.problem().map_or(Ok(()), Err));
     let result = match ready {
-        Ok(()) => run_level(&pass, None).await,
+        Ok(()) => run_level(&pass, None, None).await,
         Err(error) => {
             pass.close_open_nodes(NodeStatus::Skipped, None);
             Err(error)
@@ -400,15 +411,18 @@ pub async fn execute_one(workflow: &Workflow, node: &Node, registry: Arc<PluginR
     run.finish(if error.is_some() { NodeStatus::Error } else { NodeStatus::Success }, error);
 }
 
-/// Recorre los nodos del flujo, o los de una vuelta de `repeat`, y devuelve lo que dejan.
+/// Recorre los nodos del flujo, o los de una vuelta de `repeat`, y devuelve lo que dejan. Con `only`,
+/// solo esos.
 /// El tipo va escrito porque es recursivo: un nodo de aquí puede ser otra repetición.
 pub(super) fn run_level<'a>(
     pass: &'a Arc<Pass>,
     repeat: Option<&'a str>,
+    only: Option<&'a HashSet<String>>,
 ) -> Pin<Box<dyn Future<Output = Result<Value, String>> + Send + 'a>> {
     Box::pin(async move {
         let plan = &pass.run.plan;
-        let level = plan.level(repeat);
+        let mut level = plan.level(repeat);
+        level.retain(|n| only.is_none_or(|only| only.contains(&n.id)));
 
         let mut waiting: HashMap<&str, Waiting> = HashMap::new();
         if let Some(repeat) = repeat {
@@ -512,6 +526,29 @@ mod tests {
         }
     }
 
+    /// Nodo de prueba que usa sus herramientas: «d:uno,e:dos». Sigue aunque una falle.
+    struct Helper;
+
+    #[async_trait::async_trait]
+    impl NodePlugin for Helper {
+        fn spec(&self) -> NodeSpec {
+            NodeSpec { node_type: "ayudante", ..Each.spec() }
+        }
+
+        async fn execute(&self, call: Call<'_>) -> Result<Output, Failure> {
+            let toolbox = call.tools.unwrap();
+            let tools = toolbox.tools();
+            let mut left = Vec::new();
+            for (name, given) in call.config["texto"].as_str().unwrap().split(',').filter_map(|u| u.split_once(':')) {
+                let tool = tools.iter().find(|t| t.name == name).unwrap();
+                let given = tool.params.iter().map(|(key, _)| (key.clone(), json!(given))).collect();
+                left.push(toolbox.run(tool, Value::Object(given)).await.unwrap_or_else(Value::String));
+            }
+            let params: Vec<_> = tools.iter().map(|t| &t.params).collect();
+            Ok(Output { port: Some(DONE.into()), ..json!({ "items": left, "params": params }).into() })
+        }
+    }
+
     #[async_trait::async_trait]
     impl NodePlugin for Probe {
         fn spec(&self) -> NodeSpec {
@@ -583,6 +620,7 @@ mod tests {
         registry.register(Probe::default());
         registry.register(Fork);
         registry.register(Each);
+        registry.register(Helper);
         Arc::new(registry)
     }
 
@@ -926,8 +964,32 @@ mod tests {
         workflow.edges.push(serde_json::from_value(json!({ "id": "ef", "source": "e", "target": "f" })).unwrap());
         let log = run(workflow).await;
         let error = log.finished[0].1.clone().unwrap();
-        assert!(error.contains("«f» se repite dentro de «r»") && error.contains("de «r», que está fuera"), "{error}");
+        assert!(error.contains("«f» está dentro de «r»") && error.contains("de «r», que queda fuera"), "{error}");
         assert!(log.nodes.values().all(|(status, _)| *status == NodeStatus::Skipped));
+    }
+
+    #[tokio::test]
+    async fn each_tool_runs_only_its_branch_with_what_it_is_given() {
+        // De `r` cuelgan dos herramientas: `d`, que sigue por `e`, y `g`. `f` va al terminar.
+        let mut workflow = flow(
+            &[("r", "d:uno,g:falla,d:dos"), ("d", "{{r.dato}}"), ("e", "{{d.texto}}, {{r.dato}}"), ("g", "{{r.otro}}"), ("f", "{{r.items}}")],
+            &[("r", "d"), ("d", "e"), ("r", "g"), ("r", "f")],
+        );
+        workflow.nodes[0].node_type = "ayudante".into();
+        for (i, port) in [(0, EACH), (2, EACH), (3, DONE)] {
+            workflow.edges[i].source_handle = Some(port.into());
+        }
+        let log = run(workflow).await;
+        let left = log.nodes["r"].1.clone().unwrap();
+        assert_eq!(left["params"], json!([[["dato", "«Texto» de «d», «Texto» de «e»"]], [["otro", "«Texto» de «g»"]]]));
+        let items = json!([{ "texto": "uno, uno" }, "Falló «g»: no se pudo", { "texto": "dos, dos" }]);
+        assert_eq!(left["items"], items, "y no se vuelve a repetir por cada uno de los items que devuelve");
+        assert_eq!(log.nodes["f"].1, Some(json!({ "texto": items.to_string() })));
+        assert!(!log.rounds.contains_key(&("g".into(), vec![0])) && !log.rounds.contains_key(&("d".into(), vec![1])));
+        assert_eq!(["r", "d", "e", "g", "f"].map(|id| log.nodes[id].0.clone()), {
+            use NodeStatus::{Error, Success};
+            [Success, Success, Success, Error, Success]
+        });
     }
 
     #[tokio::test]

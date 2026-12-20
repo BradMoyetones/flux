@@ -1,10 +1,10 @@
 import * as React from 'react';
 import { cn } from 'cn';
 
-const CustomToast = React.forwardRef<HTMLLIElement, React.HTMLAttributes<HTMLLIElement> & { type?: string }>(
+const CustomToast = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement> & { type?: string }>(
     ({ className, type = 'default', ...props }, ref) => {
         return (
-            <li
+            <div
                 ref={ref}
                 className={cn('cn-toast flex flex-col items-start gap-4 w-full', className)}
                 data-sonner-toast=""

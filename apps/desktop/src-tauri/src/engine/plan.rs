@@ -30,7 +30,7 @@ impl Plan {
             .nodes
             .iter()
             .filter(|n| registry.get(&n.node_type).is_some_and(|(spec, _)| spec.repeats))
-            .map(|n| (n.id.clone(), body(&edges, &n.id)))
+            .map(|n| (n.id.clone(), reached(&edges, edges.iter().filter(|e| enters(e, &n.id)).collect())))
             .collect();
         Self { nodes: workflow.nodes.clone(), edges, bodies }
     }
@@ -53,7 +53,7 @@ impl Plan {
                 .iter()
                 .find(|e| body.contains(&e.target) && !body.contains(&e.source) && !enters(e, id))?;
             Some(format!(
-                "«{}» se repite dentro de «{}» y también recibe una conexión de «{}», que está fuera. Quita una de las dos.",
+                "«{}» está dentro de «{}» y también recibe una conexión de «{}», que queda fuera. Quita una de las dos.",
                 self.label(&edge.target),
                 self.label(id),
                 self.label(&edge.source)
@@ -61,8 +61,12 @@ impl Plan {
         })
     }
 
-    fn label<'a>(&'a self, id: &'a str) -> &'a str {
-        self.nodes.iter().find(|n| n.id == id).map_or(id, |n| &n.label)
+    pub fn node(&self, id: &str) -> Option<&Node> {
+        self.nodes.iter().find(|n| n.id == id)
+    }
+
+    pub fn label<'a>(&'a self, id: &'a str) -> &'a str {
+        self.node(id).map_or(id, |n| &n.label)
     }
 
     /// Los nodos que se recorren a la vez: los del flujo, o los de una vuelta de `repeat`. Lo que
@@ -86,6 +90,13 @@ impl Plan {
         self.bodies.get(id).into_iter().flatten()
     }
 
+    /// Un nodo y todo lo que cuelga de él, empezando por él.
+    pub fn branch(&self, head: &str) -> Vec<&Node> {
+        let below = reached(&self.edges, self.outgoing(head).collect());
+        let rest = self.nodes.iter().filter(|n| n.id != head && below.contains(&n.id));
+        self.node(head).into_iter().chain(rest).collect()
+    }
+
     /// Las repeticiones que contienen a un nodo, de fuera a dentro.
     pub fn around(&self, id: &str) -> Vec<&str> {
         let mut around: Vec<_> = self.bodies.iter().filter(|(_, body)| body.contains(id)).collect();
@@ -103,9 +114,9 @@ fn enters(edge: &Edge, repeat: &str) -> bool {
     edge.source == repeat && edge.source_handle.as_deref() == Some(EACH)
 }
 
-fn body(edges: &[Edge], repeat: &str) -> HashSet<String> {
+/// Adonde se llega siguiendo esas conexiones.
+fn reached<'a>(edges: &'a [Edge], mut pending: Vec<&'a Edge>) -> HashSet<String> {
     let mut reached = HashSet::new();
-    let mut pending: Vec<&Edge> = edges.iter().filter(|e| enters(e, repeat)).collect();
     while let Some(edge) = pending.pop() {
         if reached.insert(edge.target.clone()) {
             pending.extend(edges.iter().filter(|e| e.source == edge.target));

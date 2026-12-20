@@ -1,4 +1,5 @@
 pub mod ai;
+pub mod approvals;
 pub mod autostart;
 pub mod folder;
 pub mod messages;

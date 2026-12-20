@@ -48,7 +48,7 @@ export function connectionProblem(
     const mixed = mixedLoop([...edges, link], nodes, specs);
     if (mixed && !mixedLoop(edges, nodes, specs)) {
         const label = (id: string) => nodes.find((n) => n.id === id)?.data.label;
-        return `«${label(mixed.node)}» quedaría dentro y fuera de «${label(mixed.repeat)}». Lo que va después de todas las vueltas sale por «Al terminar».`;
+        return `«${label(mixed.node)}» quedaría dentro y fuera de «${label(mixed.repeat)}». Lo que va después sale por «Al terminar».`;
     }
 }
 

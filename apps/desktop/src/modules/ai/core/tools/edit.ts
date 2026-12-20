@@ -250,7 +250,7 @@ function connect(ctx: ToolContext, source: AppNode, target: AppNode, port: strin
     if (mixed && !mixedLoop(edges, nodes, ctx.specs)) {
         const name = (id: string) => nodes.find((n) => n.id === id)?.data.name;
         throw new ToolError(
-            `${name(mixed.node)} would be both inside and outside of the repetition of ${name(mixed.repeat)}. Connect what runs after all the rounds from port "done"`
+            `${name(mixed.node)} would be both inside and outside of ${name(mixed.repeat)}. Connect what runs after it from port "done"`
         );
     }
     onConnect({ ...link, targetHandle: null });

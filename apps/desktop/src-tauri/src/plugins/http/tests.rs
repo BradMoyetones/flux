@@ -44,7 +44,7 @@ fn ctx() -> ExecutionContext {
 
 async fn send(ctx: &ExecutionContext, config: Value) -> Result<Output, Failure> {
     let config = resolve_fields(&spec().fields, &config, ctx)?;
-    HttpPlugin.execute(Call { ctx, node_id: "n", config: &config }).await
+    HttpPlugin.execute(Call { ctx, node_id: "n", config: &config, tools: None }).await
 }
 
 fn rows(pairs: &[(&str, &str)]) -> Value {
@@ -152,4 +152,13 @@ async fn connection_problems_say_what_happened() {
     assert!(message(json!({ "url": loops })).await.contains("redirecciones"));
     let html = serve(|_| ("200 OK", "", "<html>".into())).await;
     assert!(message(json!({ "url": html, "responseType": "json" })).await.contains("no es JSON"));
+}
+
+#[test]
+fn reading_does_not_act_unless_the_site_comes_from_another_node() {
+    let acts = |method: &str, url: &str| HttpPlugin.acts(&json!({ "method": method, "url": url }));
+    assert!(acts("POST", "https://a.co") && acts("DELETE", "https://a.co"));
+    assert!(!acts("GET", "https://a.co/{{agent_1.id}}?q={{agent_1.q}}") && !acts("GET", "{{vars.API}}/x"));
+    assert!(acts("GET", "{{agent_1.url}}") && acts("GET", "https://{{ agent_1.site }}.co/x") && acts("GET", "{{vars.A}}{{agent_1.b}}"));
+    assert!(!HttpPlugin.acts(&json!({})));
 }

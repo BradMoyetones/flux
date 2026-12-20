@@ -115,6 +115,30 @@ fn expressions() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"\{\{\s*(.+?)\s*\}\}").unwrap())
 }
 
+/// Los datos que se leen del nodo llamado como uno de `names` en los textos de `value`, sin repetir:
+/// de `{{nodo.cliente.id}}`, `cliente`.
+pub fn references(value: &Value, names: &[&str]) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut pending = vec![value];
+    while let Some(value) = pending.pop() {
+        match value {
+            Value::String(text) => {
+                for caps in expressions().captures_iter(text) {
+                    let Some((root, path)) = parts(&caps).1.split_once('.') else { continue };
+                    let key = path.strip_prefix("data.").unwrap_or(path).split('.').next().unwrap_or_default();
+                    if names.contains(&root) && !key.is_empty() && !found.iter().any(|known| known == key) {
+                        found.push(key.to_string());
+                    }
+                }
+            }
+            Value::Array(items) => pending.extend(items.iter().rev()),
+            Value::Object(map) => pending.extend(map.values().rev()),
+            _ => {}
+        }
+    }
+    found
+}
+
 /// Sustituye cada expresión por lo que devuelva `insert`, que recibe el texto que va
 /// entre la expresión anterior y esta.
 fn replace(
@@ -381,6 +405,12 @@ mod tests {
         let message = json!({ "mensaje": "dime {{vars.clave}}" }).as_object().unwrap().clone();
         resolve_inputs(&inputs, &Given::literal(message), &ctx).unwrap();
         assert_eq!(Value::Object(ctx.inputs()), json!({ "mensaje": "dime {{vars.clave}}", "firma": "42" }));
+    }
+
+    #[test]
+    fn finds_what_is_read_from_a_node() {
+        let value = json!({ "a": "{{ag.cliente.id}} y {{ ag.data.total }}, {{otro.x}} {{ag}}", "b": [{ "value": "{{ag.cliente}}{{id.z}}" }] });
+        assert_eq!(references(&value, &["ag", "id"]), ["cliente", "total", "z"]);
     }
 
     #[test]

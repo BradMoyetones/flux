@@ -79,14 +79,15 @@ fn current(item: &Value, index: usize, total: usize) -> Value {
 async fn round(outer: Arc<Pass>, id: String, index: usize, item: Value, total: usize) -> Ended {
     let ctx = outer.ctx.round(&id);
     ctx.set_result(&id, current(&item, index, total));
-    let pass = Pass::round(outer, &id, index, ctx);
-    let result = run_level(&pass, Some(&id)).await;
+    let inside = outer.run.plan.inside(&id).cloned().collect();
+    let pass = Pass::round(outer, index, ctx, &inside);
+    let result = run_level(&pass, Some(&id), None).await;
     Ended { index, item, result, states: pass.take_states() }
 }
 
 /// Cómo le fue a cada nodo de dentro entre todas las vueltas.
 #[derive(Default)]
-struct Tally(HashMap<String, Total>);
+pub(super) struct Tally(HashMap<String, Total>);
 
 #[derive(Default)]
 struct Total {
@@ -97,7 +98,7 @@ struct Total {
 }
 
 impl Tally {
-    fn add(&mut self, states: HashMap<String, State>) {
+    pub fn add(&mut self, states: HashMap<String, State>) {
         for (id, State { status, error, output }) in states {
             let total = self.0.entry(id).or_default();
             total.succeeded |= status == NodeStatus::Success;
@@ -110,7 +111,7 @@ impl Tally {
     }
 
     /// Deja cada nodo con un solo estado. Los que ninguna vuelta ejecutó los cierra quien nos llama.
-    fn settle(self, pass: &Pass, rounds: usize) {
+    pub fn settle(self, pass: &Pass, rounds: usize) {
         for (id, total) in self.0 {
             let status = match total {
                 Total { failures: 1.., .. } => NodeStatus::Error,
