@@ -73,8 +73,15 @@ export type NodeFieldKind =
   | { kind: 'toggle' }
   | { kind: 'select'; options: NodeFieldChoice[]; retired: NodeFieldChoice[] }
   | { kind: 'keyValue'; files: boolean }
+  | { kind: 'cases' }
   | { kind: 'custom'; component: string }
   | { kind: 'hidden' };
+
+/** Una fila de un campo `cases`. El `id` no cambia al editarla: de él cuelgan las conexiones. */
+export interface CaseRow {
+  id: string;
+  value: string;
+}
 
 /** Una fila de un campo `keyValue`. */
 export interface KeyValueRow {
@@ -110,6 +117,8 @@ export interface NodeSpec {
   fields: NodeField[];
   /** Vacío si el nodo tiene una sola salida. */
   outputs: { id: string; label: string }[];
+  /** El campo `cases` que añade una salida por cada caso, delante de `outputs`. */
+  outputsFrom: string | null;
   /** El nodo se puede rellenar pegando un texto (`api.nodes.import`). */
   import: { label: string; placeholder: string } | null;
   /** Hace algo fuera de Flux (llama a una web, envía un mensaje): probarlo tiene efectos. */

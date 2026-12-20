@@ -34,6 +34,7 @@ const spec = (type: string, fields: NodeField[], extra: Partial<NodeSpec> = {}):
     summary: [],
     fields,
     outputs: [],
+    outputsFrom: null,
     import: null,
     external: false,
     trigger: false,

@@ -21,6 +21,7 @@ const spec: NodeSpec = {
     summary: [],
     fields,
     outputs: [{ id: 'yes', label: 'Sí' }, { id: 'no', label: 'No' }],
+    outputsFrom: null,
     import: null,
     external: false,
     trigger: false,

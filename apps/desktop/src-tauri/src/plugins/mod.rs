@@ -2,6 +2,7 @@ mod assign;
 mod condition;
 mod extract;
 mod http;
+mod switch;
 pub mod trigger;
 mod wait;
 pub mod whatsapp;
@@ -23,6 +24,7 @@ pub fn build_registry(app: &AppHandle, wa: &Arc<WhatsAppManager>) -> PluginRegis
     registry.register(extract::ExtractPlugin);
     registry.register(assign::AssignPlugin);
     registry.register(condition::ConditionPlugin);
+    registry.register(switch::SwitchPlugin);
     registry.register(wait::WaitPlugin);
     registry.register(whatsapp::plugin::WhatsAppPlugin { app: app.clone(), wa: Arc::clone(wa) });
     registry
@@ -61,6 +63,7 @@ mod tests {
             extract::spec(),
             assign::spec(),
             condition::spec(),
+            switch::spec(),
             wait::spec(),
             whatsapp::plugin::spec(),
         ];

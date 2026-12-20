@@ -1,4 +1,5 @@
-import type { KeyValueRow, NodeField } from '@flux/api';
+import type { CaseRow, KeyValueRow, NodeField } from '@flux/api';
+import { freeCaseId } from '@/modules/flows/core/outputs';
 import { activeFields, fieldValue } from '@/modules/flows/plugins/specs';
 
 /**
@@ -83,6 +84,10 @@ function coerce(field: NodeField, raw: unknown): { value: unknown } | { problem:
             const rows = toRows(raw);
             return rows ? { value: rows } : expected('a list of {key, value}');
         }
+        case 'cases': {
+            const rows = toCases(raw);
+            return rows ? { value: rows } : expected('a list of {id, value}; the ids are numbers and do not repeat');
+        }
         case 'json':
             if (typeof raw === 'string') return { value: raw };
             return typeof raw === 'object' ? { value: JSON.stringify(raw, null, 2) } : expected('JSON');
@@ -91,6 +96,21 @@ function coerce(field: NodeField, raw: unknown): { value: unknown } | { problem:
                 ? { value: String(raw) }
                 : expected('text');
     }
+}
+
+/** Acepta filas `{id, value}` o solo los valores. A la que no trae id se le da uno libre. */
+function toCases(raw: unknown): CaseRow[] | undefined {
+    if (!Array.isArray(raw)) return undefined;
+    const given = raw.map((row) => (row && typeof row === 'object' ? row : { value: row }) as { id?: unknown; value?: unknown });
+    const ids = given.flatMap(({ id }) => (id == null ? [] : [String(id)]));
+    // Solo números: otro id podría ser el de «Otro» o el de «Si falla».
+    if (new Set(ids).size !== ids.length || !ids.every((id) => /^\d+$/.test(id))) return undefined;
+    const taken: CaseRow[] = ids.map((id) => ({ id, value: '' }));
+    return given.map(({ id, value }) => {
+        const row = { id: id == null ? freeCaseId(taken) : String(id), value: String(value ?? '') };
+        taken.push(row);
+        return row;
+    });
 }
 
 /** Acepta filas `{key, value}` o un objeto `{clave: valor}`. */

@@ -64,23 +64,31 @@ impl NodePlugin for ConditionPlugin {
             }
             operator => compare(left, operator, right).map_err(Failure::permanent)?,
         };
-        Ok(Output { port: Some(if result { YES } else { NO }), ..output(result).into() })
+        Ok(Output { port: Some(if result { YES } else { NO }.into()), ..output(result).into() })
+    }
+}
+
+fn parsed(text: &str) -> Option<f64> {
+    text.parse().ok().filter(|n: &f64| n.is_finite())
+}
+
+/// Dos números se comparan como números: `42` es `42.0`.
+pub fn equal(left: &str, right: &str) -> bool {
+    let (left, right) = (left.trim(), right.trim());
+    match (parsed(left), parsed(right)) {
+        (Some(a), Some(b)) => a == b,
+        _ => left == right,
     }
 }
 
 fn compare(left: &str, operator: &str, right: &str) -> Result<bool, String> {
     let (left, right) = (left.trim(), right.trim());
-    let parsed = |text: &str| text.parse::<f64>().ok().filter(|n| n.is_finite());
     let number = |text: &str| {
         parsed(text).ok_or_else(|| format!("«{text}» no es un número. El nodo Extraer puede convertirlo"))
     };
-    let equal = || match (parsed(left), parsed(right)) {
-        (Some(a), Some(b)) => a == b,
-        _ => left == right,
-    };
     Ok(match operator {
-        "equals" => equal(),
-        "differs" => !equal(),
+        "equals" => equal(left, right),
+        "differs" => !equal(left, right),
         "greater" => number(left)? > number(right)?,
         "greaterOrEqual" => number(left)? >= number(right)?,
         "less" => number(left)? < number(right)?,
@@ -126,7 +134,7 @@ mod tests {
             let ctx = ExecutionContext::new(Arc::new(|k| Err(k.into())), Arc::new(move |id| before.clone().filter(|_| id == "n")));
             let config: Value = json!({ "left": "42", "operator": "changed" });
             let output = ConditionPlugin.execute(Call { ctx: &ctx, node_id: "n", config: &config }).await.unwrap();
-            assert_eq!(output.port, Some(port));
+            assert_eq!(output.port.as_deref(), Some(port));
         }
     }
 }

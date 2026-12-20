@@ -167,7 +167,7 @@ export function useEditor() {
                 const room = makeRoom(nodes, from, to, sidesOf(edge, from, to).to);
                 setNodes(room.nodes);
                 const id = create(spec, room.position);
-                setEdges(splitEdge(edges, edgeId, id, outputsOf(spec)[0].id));
+                setEdges(splitEdge(edges, edgeId, id, outputsOf(spec, { config: defaultConfig(spec) })[0].id));
                 endStep();
                 openNode(id);
             },

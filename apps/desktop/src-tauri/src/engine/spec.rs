@@ -49,6 +49,9 @@ pub struct NodeSpec {
     pub fields: Vec<Field>,
     /// Vacío si el nodo tiene una sola salida.
     pub outputs: &'static [Port],
+    /// El campo `Cases` que añade una salida por cada caso, delante de `outputs`.
+    #[serde(rename = "outputsFrom")]
+    pub outputs_from: Option<&'static str>,
     pub import: Option<Import>,
     /// Hace algo fuera de Flux (llama a una web, envía un mensaje): probarlo tiene efectos.
     pub external: bool,
@@ -91,6 +94,8 @@ pub enum FieldKind {
     /// Lista ordenada de `{ key, value, enabled }`. Con `files`, `file: true` indica que el
     /// valor es la ruta de un archivo.
     KeyValue { files: bool },
+    /// Lista de `{ id, value }`. Cada fila es una salida del nodo, y `id` no cambia al editarla.
+    Cases,
     /// Texto que se edita con un componente propio de la interfaz.
     Custom { component: &'static str },
     /// Dato que acompaña a otro campo y no se edita.
@@ -170,6 +175,11 @@ impl Field {
 
     pub fn key_value_or_file(key: &'static str, label: &'static str) -> Self {
         Self::new(key, label, FieldKind::KeyValue { files: true }, json!([]))
+    }
+
+    /// Empieza con dos casos por rellenar.
+    pub fn cases(key: &'static str, label: &'static str) -> Self {
+        Self::new(key, label, FieldKind::Cases, json!([{ "id": "1", "value": "" }, { "id": "2", "value": "" }]))
     }
 
     pub fn custom(key: &'static str, label: &'static str, component: &'static str, default: &'static str) -> Self {
@@ -263,6 +273,7 @@ impl NodeSpec {
         let conditions = self.fields.iter().flat_map(|f| &f.when).map(|c| c.key);
         conditions
             .chain(self.summary.iter().copied())
+            .chain(self.outputs_from)
             .filter(|key| !known(key))
             .map(|key| format!("{}: no existe el campo '{key}'", self.node_type))
             .collect()

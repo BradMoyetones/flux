@@ -14,6 +14,18 @@ const fields: NodeField[] = [
 ];
 
 describe('la IA solo escribe lo que el nodo admite', () => {
+    it('los casos conservan su id, los nuevos reciben uno libre y ninguno puede pisar «Otro»', () => {
+        const cases = [{ ...fields[0], key: 'cases', kind: 'cases', default: [] } as NodeField];
+        const rows = (raw: unknown) => applyConfig(cases, {}, { cases: raw });
+        expect(rows(['nuevo', { id: 1, value: 'enviado' }, 7]).config.cases).toEqual([
+            { id: '2', value: 'nuevo' },
+            { id: '1', value: 'enviado' },
+            { id: '3', value: '7' },
+        ]);
+        expect(rows([{ id: 'other', value: 'x' }]).problems).toHaveLength(1);
+        expect(rows([{ id: '1', value: 'x' }, { id: '1', value: 'y' }]).problems).toHaveLength(1);
+    });
+
     it('un campo inventado o una opción que no existe no cambia nada y dice qué vale', () => {
         const current = { url: 'https://a.test' };
         const result = applyConfig(fields, current, { url: 'https://b.test', verb: 'GET', method: 'FETCH' });
