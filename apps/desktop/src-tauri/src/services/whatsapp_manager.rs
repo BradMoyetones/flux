@@ -388,7 +388,7 @@ impl WhatsAppManager {
 const PROCESS_CLOSED: &str = "El proceso de WhatsApp se cerró inesperadamente.";
 
 fn unknown(account: &str) -> AppError {
-    AppError::WhatsApp(format!("la cuenta '{account}' no existe. Vincúlala en Ajustes → WhatsApp."))
+    AppError::WhatsApp(format!("la cuenta '{account}' no existe. Vincúlala en Ajustes › Conexiones."))
 }
 
 fn not_ready(account: &Account) -> AppError {

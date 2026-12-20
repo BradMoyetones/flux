@@ -26,13 +26,19 @@ export const FlowNode = memo(({ id, type, data, selected }: NodeProps<AppNode>) 
     const Icon = nodeIcon(spec?.icon);
     const outputs = outputsOf(spec, data);
 
-    let choice: string | undefined;
-    const texts: string[] = [];
+    // En el orden de los campos, para que se lea como una frase: «total» [es mayor que] «100».
+    const summary: { text: string; choice: boolean }[] = [];
     for (const field of spec ? activeFields(spec.fields, data.config) : []) {
         if (!spec!.summary.includes(field.key)) continue;
         const value = String(fieldValue(spec!.fields, field.key, data.config) ?? '');
-        if (field.kind === 'select') choice ??= fieldChoices(field, value).find((c) => c.value === value)?.label;
-        else if (value || field.required) texts.push(value || `Falta: ${field.label}`);
+        const choice = field.kind === 'select';
+        const text = choice
+            ? fieldChoices(field, value).find((c) => c.value === value)?.label
+            : value.replace('https://', '') || (field.required && `Falta: ${field.label}`);
+        const last = summary.at(-1);
+        if (!text) continue;
+        if (last && !last.choice && !choice) last.text += ` · ${text}`;
+        else summary.push({ text, choice });
     }
 
     const actions: Action[] = [
@@ -43,7 +49,13 @@ export const FlowNode = memo(({ id, type, data, selected }: NodeProps<AppNode>) 
         { label: 'Preguntar a la IA', icon: Sparkles, keys: shortcut('I'), run: () => askAi(id) },
         { label: 'Duplicar', icon: Copy, keys: shortcut('D'), run: () => duplicate(id) },
         '-',
-        { label: 'Eliminar', icon: Trash2, keys: deleteKey(), destructive: true, run: () => flow.getState().removeNode(id) },
+        {
+            label: 'Eliminar',
+            icon: Trash2,
+            keys: deleteKey(),
+            destructive: true,
+            run: () => flow.getState().removeNode(id),
+        },
     ];
 
     return (
@@ -87,22 +99,39 @@ export const FlowNode = memo(({ id, type, data, selected }: NodeProps<AppNode>) 
                             </>
                         )}
                     </div>
-                    {(choice || texts.length > 0) && (
-                        <div className="flex items-center gap-1.5 px-2.5 pb-2 text-xs text-muted-foreground">
-                            {choice && (
-                                <Badge variant="secondary" className="h-4.5 px-1.5 text-[11px]">
-                                    {choice}
-                                </Badge>
+                    {summary.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 px-2.5 pb-2 text-xs text-muted-foreground">
+                            {summary.map(({ text, choice }, index) =>
+                                choice ? (
+                                    <Badge key={index} variant="secondary" className="h-4.5 px-1.5 text-[11px]">
+                                        {text}
+                                    </Badge>
+                                ) : (
+                                    <span
+                                        key={index}
+                                        title={text}
+                                        // El último cabe en lo que queda de línea; los de antes no se recortan por él.
+                                        className={cn(
+                                            'truncate',
+                                            index === summary.length - 1 ? 'min-w-6 flex-1 basis-0' : 'max-w-full'
+                                        )}
+                                    >
+                                        {text}
+                                    </span>
+                                )
                             )}
-                            <span className="min-w-0 truncate" title={texts.join('\n')}>
-                                {texts.join(' · ').replace('https://', '')}
-                            </span>
                         </div>
                     )}
                     {data.error && (
                         // El margen va por fuera: dentro asomaría la línea que se corta.
                         <div className="border-t px-2.5 py-1.5">
-                            <p className="line-clamp-3 text-xs wrap-anywhere text-destructive" title={data.error}>
+                            <p
+                                className={cn(
+                                    'line-clamp-3 text-xs wrap-anywhere',
+                                    data.status === 'skipped' ? 'text-muted-foreground' : 'text-destructive'
+                                )}
+                                title={data.error}
+                            >
                                 {data.error}
                             </p>
                         </div>

@@ -19,7 +19,7 @@ import { configureNode, nodeOutputs, outputsOf } from '../core/outputs';
 import { tidyEdges, tidyNodes, type Direction } from '../core/tidy';
 import { leadWith, startOf } from '../core/triggers';
 import { useFlowStoreApi } from '../core/use-flow-store';
-import { defaultConfig, useNodeSpecs } from '../plugins/specs';
+import { defaultConfig, newConfig, useNodeSpecs } from '../plugins/specs';
 import { toLink } from './use-connections';
 
 export type NodeTab = 'config' | 'result';
@@ -81,7 +81,7 @@ export function useEditor() {
         const arrange = (patch: Partial<EditorLayout>) => setLayout((layout) => ({ ...layout, ...patch }));
         const openNode = (id: string, tab: NodeTab = 'config') => arrange({ right: { kind: 'node', id, tab } });
         const create = (spec: NodeSpec, position?: { x: number; y: number }) =>
-            flow.getState().addNode({ type: spec.type, label: spec.label, config: defaultConfig(spec), position });
+            flow.getState().addNode({ type: spec.type, label: spec.label, config: newConfig(spec), position });
 
         const run = (from?: string, values?: Given) => {
             arrange({ run: null, bottom: true, asking: undefined });

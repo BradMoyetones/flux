@@ -32,6 +32,8 @@ export function useWhatsAppAccounts(): WhatsAppAccount[] {
     return useStore((s) => s.accounts);
 }
 
+export const whatsAppAccounts = () => useStore.getState().accounts;
+
 /** Cómo se muestra cada estado y qué acción lo resuelve (`null`: ya está en marcha). */
 export const ACCOUNT_STATES: Record<WhatsAppAccountState, { label: string; tone: Tone; action: string | null }> = {
     stopped: { label: 'Detenida', tone: 'neutral', action: 'Conectar' },

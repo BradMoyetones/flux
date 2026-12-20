@@ -8,7 +8,7 @@ import { mixedLoop } from '@/modules/flows/core/loops';
 import { configureNode, nodeOutputs } from '@/modules/flows/core/outputs';
 import { nodeNameError } from '@/modules/flows/core/node-names';
 import { isAutomatic, leadWith, SCHEDULE } from '@/modules/flows/core/triggers';
-import { defaultConfig } from '@/modules/flows/plugins/specs';
+import { newConfig, nodeLabel } from '@/modules/flows/plugins/specs';
 import { errorMessage } from '@/shared/utils/error-message';
 import { applyConfig } from './config';
 import { findNode, markNode, shown, specOf } from './shared';
@@ -33,10 +33,10 @@ export const addNode = defineTool({
         port: z.string().optional().describe('If `after` has several outputs, which one it leaves from (for example yes or no)'),
     }),
     approval: edit,
-    title: ({ label, type }) => `Añadir ${label ?? type}`,
+    title: ({ label, type }) => `Añadir ${label ?? nodeLabel(type)}`,
     run: async ({ type, label, config, after, port }, ctx) => {
         const spec = specOf(ctx, type);
-        const change = applyConfig(spec.fields, defaultConfig(spec), config ?? {});
+        const change = applyConfig(spec.fields, newConfig(spec), config ?? {});
         if (change.problems.length) throw new ToolError(change.problems.join('\n'));
         if (after && spec.trigger) throw new ToolError(`${type} starts the flow: it cannot go after a node`);
         const previous = after ? findNode(ctx, after) : undefined;

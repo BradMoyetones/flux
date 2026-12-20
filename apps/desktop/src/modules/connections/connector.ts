@@ -28,7 +28,9 @@ export interface Connector {
     logo: { Icon: IconType; color?: string };
     /** Lo que hay que saber antes de conectarlo. */
     notice?: string;
+    /** Sus cuentas: como hook, y una vez. */
     useAccounts: () => ConnectedAccount[];
+    accounts: () => ConnectedAccount[];
     /** Añadir, revisar y quitar cuentas. */
     Accounts: ComponentType;
 }

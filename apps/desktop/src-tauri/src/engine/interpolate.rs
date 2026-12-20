@@ -220,6 +220,11 @@ pub fn to_text(value: &Value) -> String {
     match value {
         Value::String(text) => text.clone(),
         Value::Null => String::new(),
+        // 999.0 se lee 999. A partir de 2^53 un decimal ya no distingue enteros seguidos.
+        Value::Number(n) if n.is_f64() => match n.as_f64() {
+            Some(n) if n.fract() == 0.0 && n.abs() < 9_007_199_254_740_992.0 => (n as i64).to_string(),
+            _ => n.to_string(),
+        },
         other => other.to_string(),
     }
 }
@@ -249,15 +254,36 @@ fn resolve(expression: &str, ctx: &ExecutionContext) -> Result<Value, String> {
 /// El dato que hay en `path` ("items.0.name"). `node` solo sirve para explicar el fallo.
 pub fn navigate(node: &str, value: &Value, path: &str) -> Result<Value, String> {
     let mut current = value;
+    let mut walked = node.to_string();
     for key in path.split('.').filter(|k| !k.is_empty()) {
         // Un array se recorre por posición: "items.0.name"
         let next = match key.parse::<usize>() {
             Ok(index) if current.is_array() => current.get(index),
             _ => current.get(key),
         };
-        current = next.ok_or_else(|| format!("{node}.{path}: el campo '{key}' no existe en el resultado"))?;
+        current = next.ok_or_else(|| format!("«{walked}» no tiene «{key}». {}", what_is_there(current, key)))?;
+        walked = format!("{walked}.{key}");
     }
     Ok(current.clone())
+}
+
+/// Qué se puede pedir en lugar de `missing`: casi siempre el dato está un nivel más adentro.
+fn what_is_there(value: &Value, missing: &str) -> String {
+    const SHOWN: usize = 12;
+    match value {
+        Value::Object(map) if map.is_empty() => "Está vacío".into(),
+        Value::Object(map) => {
+            if let Some(parent) = map.iter().find_map(|(key, inner)| inner.get(missing).map(|_| key)) {
+                return format!("Está en «{parent}.{missing}»");
+            }
+            let keys: Vec<_> = map.keys().take(SHOWN).map(String::as_str).collect();
+            format!("Tiene: {}{}", keys.join(", "), if map.len() > SHOWN { "…" } else { "" })
+        }
+        Value::Array(items) if items.is_empty() => "Es una lista vacía".into(),
+        Value::Array(items) => format!("Es una lista de {}: se elige uno por su posición, desde 0", items.len()),
+        Value::Null => "No trajo ningún dato".into(),
+        _ => "Es un solo valor, sin datos dentro".into(),
+    }
 }
 
 fn resolve_global(key: &str) -> Result<String, String> {
@@ -339,9 +365,18 @@ mod tests {
         let text = |t: &str| render_text(t, &ctx);
         assert_eq!(text("Hay {{consulta.total}} y {{ consulta.data.lista.0.id }}").unwrap(), "Hay 42 y 7");
         assert_eq!(text("{{vars.clave}}{{custom.clave}}").unwrap(), "s3cretas3creta");
-        assert!(text("{{consulta.falta}}").unwrap_err().contains("falta"));
+        assert_eq!(text("{{consulta.falta}}").unwrap_err(), "«consulta» no tiene «falta». Tiene: lista, nada, texto, total");
+        assert_eq!(text("{{consulta.lista.id}}").unwrap_err(), "«consulta.lista» no tiene «id». Es una lista de 1: se elige uno por su posición, desde 0");
         assert!(text("{{otro.total}}").is_err());
         assert_eq!(ctx.redact("error en s3creta"), "error en ••••");
+
+        ctx.set_result("web", json!({ "body": { "pedidos": [] }, "statusCode": 200 }));
+        assert_eq!(text("{{web.data.pedidos}}").unwrap_err(), "«web» no tiene «pedidos». Está en «body.pedidos»");
+    }
+
+    #[test]
+    fn a_whole_number_reads_without_decimals() {
+        assert_eq!([json!(999.0), json!(-3.0), json!(1249.9), json!(7), json!(1e20)].map(|n| to_text(&n)), ["999", "-3", "1249.9", "7", "1e+20"]);
     }
 
     #[test]

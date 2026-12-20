@@ -1,8 +1,9 @@
 //! Sigue por un camino u otro según un valor.
 
 use async_trait::async_trait;
-use serde_json::json;
+use serde_json::{json, Value};
 
+use crate::engine::interpolate::to_text;
 use crate::engine::registry::{Call, Failure, NodePlugin, Output};
 use crate::engine::spec::{Field, NodeSpec, Port, LOGIC};
 
@@ -63,7 +64,8 @@ impl NodePlugin for ConditionPlugin {
             }
             "changed" => {
                 let now = ctx.for_display(&output(true));
-                ctx.previous(node_id).is_none_or(|before| before["value"] != now["value"])
+                let text = |output: &Value| to_text(&output["value"]);
+                ctx.previous(node_id).is_none_or(|before| !equal(&text(&before), &text(&now)))
             }
             operator => compare(left, operator, right).map_err(Failure::permanent)?,
         };
@@ -108,7 +110,6 @@ fn compare(left: &str, operator: &str, right: &str) -> Result<bool, String> {
 mod tests {
     use std::sync::Arc;
 
-    use serde_json::Value;
 
     use super::*;
     use crate::engine::context::ExecutionContext;

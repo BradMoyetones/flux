@@ -223,6 +223,8 @@ function Runs() {
         : nodes.flatMap(({ id, data }) => (data.status ? [{ ...data, id, status: data.status }] : []));
     const entry =
         entries.find((e) => e.id === picked) ??
+        // Antes el que detuvo el flujo que uno que falló y se dejó pasar.
+        entries.find((e) => e.status === 'error' && run?.error?.includes(`«${e.label}»`)) ??
         entries.find((e) => e.status === 'error') ??
         entries.filter((e) => !NOT_RUN[e.status]).pop() ??
         entries[0];

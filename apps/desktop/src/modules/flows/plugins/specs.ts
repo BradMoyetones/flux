@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { create } from 'zustand';
 import { Bot, Braces, BrainCircuit, Clock, Database, FolderSearch, GitBranch, Globe, Hand, MessageCircle, MessageSquare, Plug, Puzzle, Repeat, Signpost, Split, Tags, TextSearch, Timer, Workflow, type LucideIcon } from 'lucide-react';
 import { api, type NodeField, type NodeSpec } from '@flux/api';
+import { accountsOf } from '@/modules/connections/connectors';
 
 /**
  * Los nodos se describen en Rust. Aquí solo se piden una vez y se leen: añadir un nodo no
@@ -27,6 +28,9 @@ export function useNodeSpec(type: string | undefined): NodeSpec | undefined {
 
 const ICONS: Record<string, LucideIcon> = { Bot, Braces, BrainCircuit, Clock, Database, FolderSearch, GitBranch, Globe, Hand, MessageCircle, MessageSquare, Plug, Repeat, Signpost, Split, Tags, TextSearch, Timer, Workflow };
 
+/** El nombre de un tipo de nodo, para decirlo fuera del editor. */
+export const nodeLabel = (type: string) => useStore.getState().specs.find((s) => s.type === type)?.label ?? type;
+
 export function nodeIcon(name: string | undefined): LucideIcon {
     return ICONS[name ?? ''] ?? Puzzle;
 }
@@ -48,6 +52,13 @@ export function defaultConfig(spec: NodeSpec): Config {
     return Object.fromEntries(
         spec.fields.filter((f) => f.default !== null).map((f) => [f.key, structuredClone(f.default)]),
     );
+}
+
+/** La configuración de un nodo recién añadido: con una cuenta puesta, si ya hay alguna conectada. */
+export function newConfig(spec: NodeSpec): Config {
+    const accounts = accountsOf(spec.connector?.id);
+    const account = accounts.find((a) => a.tone === 'success') ?? accounts[0];
+    return { ...defaultConfig(spec), ...(account && { [spec.connector!.account]: account.id }) };
 }
 
 /** Opciones de un selector. Una que ya no se ofrece sigue visible en los nodos que la usan. */
