@@ -1,6 +1,6 @@
 use tauri::{command, AppHandle, State};
 use chrono::{DateTime, Utc};
-use crate::models::workflow::{Trigger, Workflow};
+use crate::models::workflow::Workflow;
 use crate::services::scheduler::preview;
 use crate::state::AppState;
 use std::sync::Arc;
@@ -27,8 +27,8 @@ pub async fn cmd_unschedule_workflow(
     state.scheduler.unschedule_workflow(&workflow_id).await
 }
 
-/// Cuándo se ejecutaría con este trigger, o por qué no es válido.
+/// Cuándo saltaría un nodo «Horario» con esta configuración, o por qué no es válida.
 #[command]
-pub async fn cmd_next_run(app: AppHandle, trigger: Trigger) -> Result<Option<DateTime<Utc>>, AppError> {
-    preview(&trigger, &crate::storage::config::get_default_timezone(&app))
+pub async fn cmd_next_run(app: AppHandle, config: serde_json::Value) -> Result<Option<DateTime<Utc>>, AppError> {
+    preview(&config, &crate::storage::config::get_default_timezone(&app))
 }

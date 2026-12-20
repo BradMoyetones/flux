@@ -20,7 +20,7 @@ import { activeFields, fieldChoices, fieldValue, nodeIcon, useNodeSpec } from '.
 export const FlowNode = memo(({ id, type, data, selected }: NodeProps<AppNode>) => {
     const spec = useNodeSpec(type);
     const flow = useFlowStoreApi();
-    const { test, openNode, duplicate, askAi } = useEditor();
+    const { test, execute, openNode, duplicate, askAi } = useEditor();
     // Lo que tocó la IA brilla mientras sigue trabajando.
     const glowing = useChat((s) => s.running) && !!data.ai;
     const Icon = nodeIcon(spec?.icon);
@@ -36,7 +36,9 @@ export const FlowNode = memo(({ id, type, data, selected }: NodeProps<AppNode>) 
     }
 
     const actions: Action[] = [
-        { label: 'Probar', icon: Play, disabled: !spec || data.status === 'running', run: () => test(id) },
+        spec?.trigger
+            ? { label: 'Ejecutar desde aquí', icon: Play, run: () => execute(id) }
+            : { label: 'Probar', icon: Play, disabled: !spec || data.status === 'running', run: () => test(id) },
         { label: 'Configurar', icon: Pencil, run: () => openNode(id) },
         { label: 'Preguntar a la IA', icon: Sparkles, keys: shortcut('I'), run: () => askAi(id) },
         { label: 'Duplicar', icon: Copy, keys: shortcut('D'), run: () => duplicate(id) },
@@ -57,6 +59,8 @@ export const FlowNode = memo(({ id, type, data, selected }: NodeProps<AppNode>) 
                 <BaseNode
                     className={cn(
                         'w-56 rounded-lg text-[13px] shadow-sm outline-none',
+                        // Se reconoce de un vistazo por dónde empieza el flujo.
+                        spec?.trigger && 'rounded-l-3xl pl-1.5',
                         data.status === 'error' && 'border-destructive',
                         data.status === 'running' && 'border-primary',
                         data.status === 'skipped' && 'opacity-60',

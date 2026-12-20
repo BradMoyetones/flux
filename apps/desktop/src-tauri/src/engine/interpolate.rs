@@ -65,7 +65,7 @@ fn resolve_field(field: &Field, saved: Option<&Value>, ctx: &ExecutionContext) -
             ctx.hide(&secret);
             Ok(Value::String(secret))
         }
-        (FieldKind::Text { .. } | FieldKind::Select { .. } | FieldKind::Custom { .. }, value) => {
+        (FieldKind::Text { .. } | FieldKind::DateTime | FieldKind::Select { .. } | FieldKind::Custom { .. }, value) => {
             render_text(&to_text(value), ctx).map(Value::String)
         }
     }

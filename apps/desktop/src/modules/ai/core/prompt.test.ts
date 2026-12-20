@@ -20,6 +20,7 @@ const spec: NodeSpec = {
     outputs: [{ id: 'yes', label: 'Sí' }, { id: 'no', label: 'No' }],
     import: null,
     external: false,
+    trigger: false,
     settings: [],
 };
 

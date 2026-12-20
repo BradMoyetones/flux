@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { connectionProblem, splitEdge } from './connections';
+import type { NodeSpec } from '@flux/api';
 import type { AppEdge } from './flow-document';
-import type { Output } from './outputs';
 
-const nodes = ['a', 'b', 'c'].map((id) => ({ id, data: { name: id, label: id.toUpperCase(), config: {} } }));
+const nodes = ['a', 'b', 'c', 'start'].map((id) => ({ id, type: id, data: { name: id, label: id.toUpperCase(), config: {} } }));
 const edges: AppEdge[] = [
     { id: '1', source: 'a', target: 'b', sourceHandle: 'yes', data: { fromSide: 'bottom', toSide: 'right' } },
     { id: '2', source: 'b', target: 'c' },
@@ -12,12 +12,10 @@ const outputs = [
     { id: 'yes', label: 'Sí' },
     { id: 'no', label: 'No' },
 ];
-const problem = (
-    source: string,
-    target: string,
-    sourceHandle: string | null = null,
-    from: Output[] = [{ id: null, label: '' }]
-) => connectionProblem({ source, target, sourceHandle }, edges, nodes, from);
+const problem = (source: string, target: string, sourceHandle: string | null = null, from: typeof outputs = []) => {
+    const specs = [{ type: source, outputs: from }, { type: 'start', outputs: [], trigger: true }] as unknown as NodeSpec[];
+    return connectionProblem({ source, target, sourceHandle }, edges, nodes, specs);
+};
 
 describe('qué conexiones se pueden hacer', () => {
     it('avisa con los nombres si el flujo daría vueltas', () => {
@@ -29,6 +27,10 @@ describe('qué conexiones se pueden hacer', () => {
     });
     it('con varias salidas hay que decir cuál', () => {
         expect(problem('a', 'c', null, outputs)).toContain('«Sí» o «No»');
+    });
+    it('nada va antes de un disparador', () => {
+        expect(problem('a', 'start')).toContain('empieza por «START»');
+        expect(problem('start', 'a')).toBeUndefined();
     });
     it('un nodo no va a sí mismo, y saltarse uno vale', () => {
         expect(problem('a', 'a')).toBeDefined();

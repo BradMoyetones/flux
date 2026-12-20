@@ -14,6 +14,8 @@ export const workflows = {
   createWorkflow: (workspace: string) => invoke<string>('cmd_create_workflow', { workspace }),
   saveWorkflow: (path: string, workflow: Workflow) => invoke<void>('cmd_save_workflow', { path, workflow }),
   getWorkflow: (path: string) => invoke<OpenedWorkflow>('cmd_get_workflow', { path }),
+  /** Lleva al formato actual un flujo que no está en un archivo. `file.schemaVersion` dice en cuál está. */
+  upgradeWorkflow: (file: object) => invoke<Workflow>('cmd_upgrade_workflow', { file }),
   deleteWorkflow: (path: string) => invoke<void>('cmd_delete_workflow', { path }),
   renameWorkflow: (oldPath: string, newName: string) => invoke<string>('cmd_rename_workflow', { oldPath, newName }),
 };

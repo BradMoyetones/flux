@@ -11,7 +11,6 @@ import {
   type NodeStatus,
   type RunRecord,
   type Scheduled,
-  type Trigger,
   type SchedulerStatus,
   type WorkflowMetadata
 } from '@flux/api';
@@ -31,7 +30,9 @@ import {
   type AppNodeData,
   type FlowDoc,
 } from './flow-document';
+import { reaches } from './connections';
 import { nodeNameError, renameReferences, uniqueNodeName } from './node-names';
+import { hasSchedule } from './triggers';
 
 export interface FlowState {
   workflowId: string;
@@ -40,7 +41,6 @@ export interface FlowState {
   originalWorkflowName: string;
   description?: string;
   metadata?: WorkflowMetadata;
-  trigger: Trigger;
   nodes: AppNode[];
   edges: AppEdge[];
   /** Hay una ejecución en marcha. */
@@ -58,8 +58,8 @@ export interface FlowState {
   loadError?: string;
   /** Huella del documento tal como está en disco. `snapshotOf(estado) !== savedSnapshot` ⇒ hay cambios sin guardar. */
   savedSnapshot: string;
-  /** El trigger que hay en el archivo. */
-  savedTrigger: Trigger;
+  /** El archivo tiene algún horario. */
+  savedWithSchedule: boolean;
   /** Huellas para deshacer (la última, la más reciente) y para rehacer. */
   past: string[];
   future: string[];
@@ -70,7 +70,6 @@ export interface FlowState {
   onConnect: (connection: Connection & Pick<AppEdge, 'data'>) => void;
   setNodes: (nodes: AppNode[]) => void;
   setEdges: (edges: AppEdge[]) => void;
-  setTrigger: (trigger: Trigger) => void;
   setWorkflowName: (name: string) => void;
   setDescription: (desc: string) => void;
 
@@ -85,8 +84,8 @@ export interface FlowState {
   updateNodeStatus: (event: Pick<NodeExecutionEvent, 'node_id' | 'status'> & Partial<NodeRunData>) => void;
   /** Ejecuta solo este nodo, con los datos que dejaron los anteriores. */
   testNode: (nodeId: string) => Promise<void>;
-  /** Ejecuta el flujo una vez, ahora. */
-  executeWorkflow: () => Promise<void>;
+  /** Ejecuta el flujo una vez, ahora. Con `from`, un disparador, solo lo que cuelga de él. */
+  executeWorkflow: (from?: string) => Promise<void>;
   stopWorkflow: () => Promise<void>;
   /** Activa o pausa la programación. */
   setActive: (active: boolean) => Promise<void>;
@@ -107,11 +106,11 @@ export interface FlowState {
 
 export type FlowStoreApi = StoreApi<FlowState>;
 
-/** Los nodos tal como están antes de ejecutarse. */
-function withoutResults(nodes: AppNode[]): AppNode[] {
+/** Los nodos tal como están antes de ejecutarse. Los que no cuelgan de `from` no van a correr. */
+function beforeRun({ nodes, edges }: Pick<FlowState, 'nodes' | 'edges'>, from?: string): AppNode[] {
   return nodes.map((n) => ({
     ...n,
-    data: { ...n.data, status: 'pending', ms: undefined, input: undefined, output: undefined, error: undefined },
+    data: { ...n.data, status: !from || reaches(edges, from, n.id) ? 'pending' : undefined, ms: undefined, input: undefined, output: undefined, error: undefined },
   }));
 }
 
@@ -120,7 +119,22 @@ function withoutResults(nodes: AppNode[]): AppNode[] {
 const DRAFT_PREFIX = 'flux.draft.v1:';
 const DRAFT_DEBOUNCE_MS = 600;
 
-interface Draft { base: string; doc: FlowDoc }
+interface Draft {
+  base: string;
+  doc: FlowDoc;
+  /** El formato en que está. Los borradores de antes de guardarlo son de la 2. */
+  version?: number;
+}
+
+/** Un borrador de una versión anterior de Flux, en el formato del archivo tal como se abre ahora. */
+async function upgradeDraft(draft: Draft, version: number | undefined): Promise<Draft> {
+  const schemaVersion = draft.version ?? 2;
+  if (schemaVersion === version) return draft;
+  const upgrade = async (doc: object) =>
+    workflowToDoc(await api.workflows.upgradeWorkflow({ ...doc, schemaVersion }));
+  const [base, doc] = await Promise.all([upgrade(JSON.parse(draft.base)), upgrade(draft.doc)]);
+  return { base: snapshotOf(docToState(base)), doc, version };
+}
 
 function readDraft(path: string): Draft | undefined {
   try {
@@ -158,6 +172,7 @@ function createFlowStore(enableDrafts: boolean): { store: FlowStoreApi; dispose:
   let pause: ReturnType<typeof setTimeout> | undefined;
   // Pasos abiertos con `beginStep`: mientras haya alguno, la ráfaga no se cierra por pausa.
   let held = 0;
+  let schemaVersion: number | undefined;
   // Cada nodo tal como se vio por última vez: un nodo borrado vuelve con su último resultado.
   const seen = new Map<string, AppNode>();
 
@@ -195,7 +210,6 @@ function createFlowStore(enableDrafts: boolean): { store: FlowStoreApi; dispose:
     workflowName: "Flujo",
     originalWorkflowName: "Flujo",
     description: "",
-    trigger: { type: "manual" },
     nodes: [],
     edges: [],
     isExecuting: false,
@@ -204,7 +218,7 @@ function createFlowStore(enableDrafts: boolean): { store: FlowStoreApi; dispose:
     runs: [],
     loaded: false,
     savedSnapshot: '',
-    savedTrigger: { type: "manual" },
+    savedWithSchedule: false,
     past: [],
     future: [],
 
@@ -244,7 +258,6 @@ function createFlowStore(enableDrafts: boolean): { store: FlowStoreApi; dispose:
       restore(savedSnapshot);
     },
 
-    setTrigger: (trigger: Trigger) => set({ trigger }),
     setWorkflowName: (workflowName: string) => set({ workflowName }),
     setDescription: (description: string) => set({ description }),
 
@@ -256,6 +269,7 @@ function createFlowStore(enableDrafts: boolean): { store: FlowStoreApi; dispose:
       try {
         const workflow = await api.workflows.getWorkflow(filePath);
         const doc = workflowToDoc(workflow);
+        schemaVersion = workflow.schemaVersion;
 
         set({
           ...docToState(doc),
@@ -263,7 +277,7 @@ function createFlowStore(enableDrafts: boolean): { store: FlowStoreApi; dispose:
           workflowPath: filePath,
           originalWorkflowName: doc.name,
           metadata: workflow.metadata,
-          savedTrigger: doc.trigger,
+          savedWithSchedule: hasSchedule(doc.nodes),
           loaded: true,
         });
         if (workflow.problems?.length) {
@@ -280,14 +294,18 @@ function createFlowStore(enableDrafts: boolean): { store: FlowStoreApi; dispose:
 
         // ¿Había cambios sin guardar de una sesión anterior? Solo valen si el archivo no cambió.
         if (enableDrafts) {
-          const draft = readDraft(filePath);
+          const saved = readDraft(filePath);
+          const draft = saved && (await upgradeDraft(saved, schemaVersion).catch((e) => {
+            console.error('No se pudo leer el borrador:', e);
+            return undefined;
+          }));
           if (draft && draft.base === base) {
             const restored = docToState(draft.doc);
             if (snapshotOf(restored) !== base) {
               set(restored);
               toast.info('Se restauraron cambios sin guardar', { description: doc.name });
             }
-          } else if (draft) {
+          } else if (saved) {
             removeDraft(filePath);
           }
         }
@@ -397,14 +415,14 @@ function createFlowStore(enableDrafts: boolean): { store: FlowStoreApi; dispose:
       }
     },
 
-    executeWorkflow: async () => {
+    executeWorkflow: async (from) => {
       const state = get();
       if (!state.workflowId || state.isExecuting) return;
 
       const payload = buildWorkflow(state, state.workflowPath);
-      set({ isExecuting: true, tested: false, nodes: withoutResults(state.nodes) });
+      set({ isExecuting: true, tested: false, nodes: beforeRun(state, from) });
       try {
-        await api.execution.executeWorkflow(payload);
+        await api.execution.executeWorkflow(payload, from);
       } catch (err) {
         set({
           isExecuting: false,
@@ -487,12 +505,12 @@ function createFlowStore(enableDrafts: boolean): { store: FlowStoreApi; dispose:
       removeDraft(startPath);
       removeDraft(pathToSave);
       // Lo que se haya cambiado mientras se guardaba sigue sin guardar.
-      set({ workflowPath: pathToSave, savedSnapshot: snapshotOf(state), savedTrigger: state.trigger });
+      set({ workflowPath: pathToSave, savedSnapshot: snapshotOf(state), savedWithSchedule: hasSchedule(state.nodes) });
 
       // Programar un flujo lo activa; uno en pausa sigue en pausa.
       const wasScheduled = state.schedule !== null;
-      if (state.trigger.type === 'cron') {
-        if (wasScheduled || state.savedTrigger.type !== 'cron') await get().setActive(true);
+      if (hasSchedule(state.nodes)) {
+        if (wasScheduled || !state.savedWithSchedule) await get().setActive(true);
       } else if (wasScheduled) {
         await get().setActive(false);
       }
@@ -510,7 +528,7 @@ function createFlowStore(enableDrafts: boolean): { store: FlowStoreApi; dispose:
           const s = store.getState();
           if (!s.loaded || !s.workflowPath) return;
           if (snapshotOf(s) === s.savedSnapshot) removeDraft(s.workflowPath);
-          else writeDraft(s.workflowPath, { base: s.savedSnapshot, doc: stateToDoc(s) });
+          else writeDraft(s.workflowPath, { base: s.savedSnapshot, doc: stateToDoc(s), version: schemaVersion });
         }, DRAFT_DEBOUNCE_MS);
       })
     : () => {};
@@ -630,9 +648,9 @@ export const setupFlowListeners = async () => {
     });
   });
 
-  await api.events.listen<{ workflow_id: string }>('workflow://started-tick', (event) => {
+  await api.events.listen<{ workflow_id: string; node_id: string }>('workflow://started-tick', (event) => {
     forEachStoreOf(event.payload.workflow_id, (store) => {
-      store.setState({ nodes: withoutResults(store.getState().nodes) });
+      store.setState({ nodes: beforeRun(store.getState(), event.payload.node_id) });
     });
   });
 
@@ -641,8 +659,8 @@ export const setupFlowListeners = async () => {
 
     forEachStoreOf(workflow_id, (store) => store.getState().hydrateExecutionState());
 
-    if (status === 'expired') toast.info('El flujo programado expiró', { description: 'Llegó su fecha de expiración y se desprogramó.' });
-    if (status === 'completed') toast.info('El flujo programado terminó', { description: 'Alcanzó su máximo de ejecuciones y se desprogramó.' });
+    if (status === 'expired') toast.info('Un horario terminó', { description: 'Llegó su fecha de fin y ya no lanzará el flujo.' });
+    if (status === 'completed') toast.info('Un horario terminó', { description: 'Alcanzó su máximo de ejecuciones y ya no lanzará el flujo.' });
   });
 
   await api.events.listen<{ path: string, metadata: WorkflowMetadata }>('workflow://metadata-updated', (event) => {

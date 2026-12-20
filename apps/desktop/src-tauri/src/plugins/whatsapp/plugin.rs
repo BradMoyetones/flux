@@ -114,7 +114,7 @@ mod tests {
     #[test]
     fn finds_every_account_once() {
         let workflow: Workflow = serde_json::from_value(json!({
-            "id": "w", "name": "w", "trigger": { "type": "manual" }, "edges": [],
+            "id": "w", "name": "w", "edges": [],
             "nodes": [
                 { "id": "1", "type": "whatsapp", "label": "", "config": { "sessionId": "trabajo" } },
                 { "id": "2", "type": "whatsapp", "label": "", "config": {} },

@@ -1,10 +1,11 @@
 import { z } from 'zod';
-import { api, type Trigger } from '@flux/api';
+import { api } from '@flux/api';
 import { reaches } from '@/modules/flows/core/connections';
 import type { AppNode } from '@/modules/flows/core/flow-document';
 import { arrangeNodes } from '@/modules/flows/core/layout';
 import { configureNode, nodeOutputs } from '@/modules/flows/core/outputs';
 import { nodeNameError } from '@/modules/flows/core/node-names';
+import { leadWith, SCHEDULE } from '@/modules/flows/core/triggers';
 import { defaultConfig } from '@/modules/flows/plugins/specs';
 import { errorMessage } from '@/shared/utils/error-message';
 import { applyConfig } from './config';
@@ -30,12 +31,14 @@ export const addNode = defineTool({
     }),
     approval: edit,
     title: ({ label, type }) => `Añadir ${label ?? type}`,
-    run: ({ type, label, config, after, port }, ctx) => {
+    run: async ({ type, label, config, after, port }, ctx) => {
         const spec = specOf(ctx, type);
         const change = applyConfig(spec.fields, defaultConfig(spec), config ?? {});
         if (change.problems.length) throw new ToolError(change.problems.join('\n'));
+        if (after && spec.trigger) throw new ToolError(`${type} starts the flow: it cannot go after a node`);
         const previous = after ? findNode(ctx, after) : undefined;
         const handle = previous ? sourcePort(ctx, previous, port) : null;
+        const next = await nextRun(type, change.config);
 
         const id = ctx.flow.getState().addNode({
             type,
@@ -43,10 +46,18 @@ export const addNode = defineTool({
             config: change.config,
         });
         if (previous) connect(ctx, previous, findNode(ctx, id), handle);
-        arrangeNodes(ctx.flow, [id], ctx.specs);
+        const connected = spec.trigger ? leadWith(ctx.flow, ctx.specs, id, true).map((n) => n.data.name) : [];
+        if (!spec.trigger) arrangeNodes(ctx.flow, [id], ctx.specs);
         markNode(ctx, id, 'new');
         ctx.reveal(id, 'config');
-        return { content: { name: findNode(ctx, id).data.name, notes: change.notes } };
+        return {
+            content: {
+                name: findNode(ctx, id).data.name,
+                notes: change.notes,
+                ...(connected.length && { connectedTo: connected }),
+                ...next,
+            },
+        };
     },
 });
 
@@ -63,7 +74,7 @@ export const updateNode = defineTool({
     }),
     approval: edit,
     title: ({ node }) => `Cambiar ${node}`,
-    run: ({ node: ref, label, name, config, settings }, ctx) => {
+    run: async ({ node: ref, label, name, config, settings }, ctx) => {
         const node = findNode(ctx, ref);
         const spec = specOf(ctx, node.type);
         const fields = applyConfig(spec.fields, node.data.config, config ?? {});
@@ -75,6 +86,7 @@ export const updateNode = defineTool({
             ...(renamed ? [nodeNameError(name, node.id, ctx.flow.getState().nodes)].filter((e) => e !== undefined) : []),
         ];
         if (problems.length) throw new ToolError(problems.join('\n'));
+        const next = config ? await nextRun(spec.type, fields.config) : {};
 
         const diff: FieldDiff[] = [
             ...(renamed ? [{ key: 'name', field: 'Nombre', before: node.data.name, after: name }] : []),
@@ -91,7 +103,7 @@ export const updateNode = defineTool({
         if (renamed) ctx.flow.getState().renameNode(node.id, name);
         markNode(ctx, node.id, 'changed');
         ctx.reveal(node.id, 'config');
-        return { content: { changed: diff.map((d) => d.key), notes: [...fields.notes, ...common.notes] }, diff };
+        return { content: { changed: diff.map((d) => d.key), notes: [...fields.notes, ...common.notes], ...next }, diff };
     },
 });
 
@@ -146,32 +158,6 @@ export const disconnectNodes = defineTool({
     },
 });
 
-export const setTrigger = defineTool({
-    name: 'set_trigger',
-    description:
-        'Sets when the flow runs: by hand (manual) or scheduled with a 5-field cron expression, in the given IANA time zone. Returns the next run.',
-    input: z.object({
-        type: z.enum(['manual', 'cron']),
-        expression: z.string().optional().describe('5-field cron, for example "0 9 * * 1-5"'),
-        timezone: z.string().optional().describe('IANA time zone, for example "America/Bogota"'),
-    }),
-    approval: edit,
-    title: ({ type, expression }) => (type === 'cron' ? `Programar ${expression ?? ''}` : 'Ejecutar a mano'),
-    run: async ({ type, expression, timezone }, ctx) => {
-        const current = ctx.flow.getState().trigger;
-        let trigger: Trigger = { type: 'manual' };
-        if (type === 'cron') {
-            if (!expression) throw new ToolError('Missing `expression`, the 5-field cron');
-            trigger = { ...(current.type === 'cron' && current), type: 'cron', expression, ...(timezone && { timezone }) };
-        }
-        const next = await api.scheduler.nextRun(trigger).catch((e) => {
-            throw new ToolError(errorMessage(e));
-        });
-        ctx.flow.getState().setTrigger(trigger);
-        return { content: { trigger, nextRun: next } };
-    },
-});
-
 export const updateFlow = defineTool({
     name: 'update_flow',
     description: "Changes the flow's name or description.",
@@ -186,6 +172,15 @@ export const updateFlow = defineTool({
     },
 });
 
+/** Un horario que el motor no entiende no se pone; uno válido dice cuándo saltaría. */
+async function nextRun(type: string, config: Record<string, unknown>): Promise<{ nextRun?: string | null }> {
+    if (type !== SCHEDULE) return {};
+    const next = await api.scheduler.nextRun(config).catch((e) => {
+        throw new ToolError(errorMessage(e));
+    });
+    return { nextRun: next };
+}
+
 /** La salida desde la que se conecta: obligatoria si hay varias, y debe existir. */
 function sourcePort(ctx: ToolContext, node: AppNode, port: string | undefined): string | null {
     const outputs = nodeOutputs(ctx.specs, node);
@@ -198,6 +193,8 @@ function sourcePort(ctx: ToolContext, node: AppNode, port: string | undefined): 
 
 function connect(ctx: ToolContext, source: AppNode, target: AppNode, port: string | null) {
     if (source.id === target.id) throw new ToolError('A node cannot connect to itself');
+    if (specOf(ctx, target.type).trigger)
+        throw new ToolError(`${target.data.name} starts the flow: nothing can go before it`);
     const { edges, onConnect } = ctx.flow.getState();
     if (edges.some((e) => e.source === source.id && e.target === target.id && (e.sourceHandle ?? null) === port))
         return;

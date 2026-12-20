@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { ToolSpec } from '../model/types';
-import { addNode, connectNodes, disconnectNodes, removeNode, setTrigger, updateFlow, updateNode } from './edit';
+import { addNode, connectNodes, disconnectNodes, removeNode, updateFlow, updateNode } from './edit';
 import { getFlow, getNodeResult, listVariables } from './read';
 import { runNode } from './run';
 import type { FlowTool } from './types';
@@ -17,7 +17,6 @@ export const FLOW_TOOLS: FlowTool[] = [
     removeNode,
     connectNodes,
     disconnectNodes,
-    setTrigger,
     updateFlow,
     runNode,
 ];

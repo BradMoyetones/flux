@@ -5,7 +5,6 @@ import { buildWorkflow, docToState, snapshotOf, workflowToDoc } from './flow-doc
 const workflow = (edge: object): Workflow => ({
     id: 'w',
     name: 'Ventas',
-    trigger: { type: 'manual' },
     nodes: [{ id: 'a', name: 'a', type: 'http', label: 'A', config: {}, position: { x: 0, y: 0 } }],
     edges: [{ id: 'e', source: 'a', target: 'a', ...edge }],
 });
@@ -19,9 +18,9 @@ it('el lado elegido se abre y se guarda; uno que no existe se ignora', () => {
     expect(saved.toSide).toBeUndefined();
 });
 
-// Un borrador guarda la huella del archivo: si cambiara al actualizar Flux, se perderían esos cambios.
-it('sin lados elegidos, la huella es la de las versiones anteriores', () => {
+// Un borrador guarda la huella del archivo: si cambiara sin subir de formato, se perderían esos cambios.
+it('sin lados elegidos, no aparecen en la huella', () => {
     expect(snapshotOf(opened({ fromSide: null }))).toBe(
-        '{"name":"Ventas","description":"","trigger":{"type":"manual"},"nodes":[{"id":"a","type":"http","name":"a","label":"A","config":{},"settings":{},"position":{"x":0,"y":0}}],"edges":[{"id":"e","source":"a","target":"a","sourceHandle":null,"targetHandle":null}]}'
+        '{"name":"Ventas","description":"","nodes":[{"id":"a","type":"http","name":"a","label":"A","config":{},"settings":{},"position":{"x":0,"y":0}}],"edges":[{"id":"e","source":"a","target":"a","sourceHandle":null,"targetHandle":null}]}'
     );
 });

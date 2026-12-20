@@ -23,6 +23,10 @@ fn app_state(app: &AppHandle) -> Result<tauri::State<'_, Arc<AppState>>, AppErro
         .ok_or_else(|| AppError::Internal("AppState no disponible".into()))
 }
 
+fn node_missing() -> AppError {
+    AppError::Internal("El nodo no está en el flujo".into())
+}
+
 pub fn is_running(app: &AppHandle, workflow_id: &str) -> bool {
     app.try_state::<Arc<AppState>>()
         .map(|s| {
@@ -137,7 +141,7 @@ pub async fn test_node(app: &AppHandle, workflow: Workflow, node_id: &str) -> Re
         .iter()
         .find(|n| n.id == node_id)
         .cloned()
-        .ok_or_else(|| AppError::Internal("El nodo no está en el flujo".into()))?;
+        .ok_or_else(node_missing)?;
     let known = state.last_contexts.lock().unwrap_or_else(|e| e.into_inner()).get(&workflow.id).cloned();
     let ctx = known.unwrap_or_else(|| new_context(&state, &workflow));
     remember(&state, &workflow, &ctx);
@@ -167,8 +171,10 @@ pub fn stop_test(app: &AppHandle, node_id: &str) -> Result<(), AppError> {
 }
 
 /// Lanza un workflow en segundo plano. Política de solapamiento: **skip** — si ya hay
-/// un run de ese workflow en curso devuelve `AlreadyRunning` y no lanza otro.
-pub fn start_run(app: &AppHandle, workflow: Workflow, trigger: &str) -> Result<(), AppError> {
+/// un run de ese workflow en curso devuelve `AlreadyRunning` y no lanza otro. Con `from`, el nodo
+/// que lo dispara, solo se ejecuta lo que cuelga de él.
+pub fn start_run(app: &AppHandle, workflow: Workflow, from: Option<&str>, trigger: &str) -> Result<(), AppError> {
+    let workflow = from.map_or(Some(workflow.clone()), |id| workflow.starting_at(id)).ok_or_else(node_missing)?;
     let state = app_state(app)?;
     let app_state = Arc::clone(&state);
     let workflow_id = workflow.id.clone();

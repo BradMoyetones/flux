@@ -6,9 +6,10 @@ use crate::services::scheduler::Scheduled;
 use crate::errors::AppError;
 use crate::state::AppState;
 
+/// Con `from`, solo lo que cuelga de ese disparador.
 #[command]
-pub async fn cmd_execute_workflow(app: AppHandle, workflow: Workflow) -> Result<(), AppError> {
-    runs::start_run(&app, workflow, "manual")
+pub async fn cmd_execute_workflow(app: AppHandle, workflow: Workflow, from: Option<String>) -> Result<(), AppError> {
+    runs::start_run(&app, workflow, from.as_deref(), "manual")
 }
 
 /// Detiene el run en curso. Idempotente: si no hay nada ejecutándose devuelve Ok.

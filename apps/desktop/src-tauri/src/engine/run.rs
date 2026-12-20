@@ -56,13 +56,11 @@ struct Incoming {
 }
 
 /// Ajustes comunes de un nodo (`spec::settings_for`).
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
 struct Settings {
     retries: u32,
-    #[serde(default)]
     retry_delay_ms: u64,
-    #[serde(default)]
     on_error: String,
 }
 
@@ -402,7 +400,7 @@ mod tests {
             .map(|(id, text)| json!({ "id": id, "name": id, "type": "prueba", "label": id, "config": { "texto": text } }))
             .collect();
         let edges: Vec<_> = edges.iter().map(|(a, b)| json!({ "id": format!("{a}{b}"), "source": a, "target": b })).collect();
-        serde_json::from_value(json!({ "name": "f", "trigger": { "type": "manual" }, "nodes": nodes, "edges": edges })).unwrap()
+        serde_json::from_value(json!({ "name": "f", "nodes": nodes, "edges": edges })).unwrap()
     }
 
     #[derive(Default)]
@@ -583,7 +581,8 @@ mod tests {
 
         // Sin nada en «Si falla», el fallo detiene el flujo.
         let mut alone = with("falla");
-        alone.edges.remove(1);
+        alone.nodes.retain(|n| n.id != "mal");
+        alone.edges.retain(|e| e.source != "mal" && e.target != "mal");
         let log = run(alone).await;
         assert_eq!((&log.finished[0].0, log.culprit.as_deref()), (&NodeStatus::Error, Some("a")));
         assert_eq!(log.nodes["bien"].0, NodeStatus::Skipped);

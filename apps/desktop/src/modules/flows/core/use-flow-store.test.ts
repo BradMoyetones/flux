@@ -2,10 +2,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flowTabPath } from '@/shared/router/route-meta';
 
 const workflow = {
+    schemaVersion: 3,
     id: 'wf-1',
     name: 'Ventas',
     description: '',
-    trigger: { type: 'manual' },
     nodes: [{ id: 'n1', name: 'n1', type: 'http', label: 'HTTP', config: { url: 'https://a.test' }, position: { x: 10, y: 20 } }],
     edges: [],
     metadata: { total_executions: 0 },
@@ -15,6 +15,7 @@ const apiMock = vi.hoisted(() => ({
     getWorkflow: vi.fn(),
     saveWorkflow: vi.fn(),
     renameWorkflow: vi.fn(),
+    upgradeWorkflow: vi.fn(),
 }));
 
 const executionMock = vi.hoisted(() => ({ testNode: vi.fn(), executeWorkflow: vi.fn(), getActiveWorkflows: vi.fn() }));
@@ -182,15 +183,14 @@ describe('store de flujo por tab', () => {
     it('guardar activa un flujo recién programado, respeta la pausa y lo desactiva al pasarlo a manual', async () => {
         const { store } = await setup();
         const { getState } = store;
-        const cron = (expression: string) => ({ type: 'cron' as const, expression });
         await getState().loadWorkflow(FILE);
 
-        getState().setTrigger(cron('0 * * * *'));
+        const id = getState().addNode({ type: 'schedule', label: 'Horario', config: { expression: '0 * * * *' } });
         await getState().saveWorkflow();
         expect(schedulerMock.scheduleWorkflow).toHaveBeenCalledTimes(1);
 
         // El motor dice que no está activo: alguien lo pausó.
-        getState().setTrigger(cron('5 * * * *'));
+        getState().updateNode(id, { config: { expression: '5 * * * *' } });
         await getState().saveWorkflow();
         expect(schedulerMock.scheduleWorkflow).toHaveBeenCalledTimes(1);
 
@@ -198,9 +198,33 @@ describe('store de flujo por tab', () => {
         executionMock.getActiveWorkflows.mockResolvedValue({ executing: [], scheduled });
         await getState().setActive(true);
         expect(getState().schedule).toEqual(scheduled[0]);
-        getState().setTrigger({ type: 'manual' });
+        getState().removeNode(id);
         await getState().saveWorkflow();
         expect(schedulerMock.unscheduleWorkflow).toHaveBeenCalledWith('wf-1');
+    });
+
+    it('un borrador de una versión anterior se convierte al formato del archivo', async () => {
+        const node = { ...workflow.nodes[0], settings: {} };
+        const old = { name: 'Ventas', description: '', trigger: { type: 'manual' }, nodes: [node], edges: [] };
+        const draft = { base: JSON.stringify(old), doc: { ...old, description: 'sin guardar' } };
+        localStorage.setItem(`flux.draft.v1:${FILE}`, JSON.stringify(draft));
+        apiMock.upgradeWorkflow.mockImplementation(async ({ trigger: _, ...doc }) => ({ ...doc, schemaVersion: 3 }));
+
+        const { store } = await setup();
+        await store.getState().loadWorkflow(FILE);
+        expect(apiMock.upgradeWorkflow).toHaveBeenCalledWith(expect.objectContaining({ schemaVersion: 2 }));
+        expect(store.getState().description).toBe('sin guardar');
+    });
+
+    it('al ejecutar desde un disparador solo espera lo que cuelga de él', async () => {
+        const { store } = await setup();
+        await store.getState().loadWorkflow(FILE);
+        const add = (type: string) => store.getState().addNode({ type, label: type, config: {} });
+        const [schedule, after] = [add('schedule'), add('http')];
+        store.getState().onConnect({ source: schedule, target: after, sourceHandle: null, targetHandle: null });
+        await store.getState().executeWorkflow(schedule);
+        expect(executionMock.executeWorkflow).toHaveBeenCalledWith(expect.anything(), schedule);
+        expect(store.getState().nodes.map((n) => n.data.status)).toEqual([undefined, 'pending', 'pending']);
     });
 
     it('lo que se cambia mientras se guarda sigue sin guardar', async () => {
