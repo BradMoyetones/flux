@@ -40,7 +40,8 @@ Quote the on-screen labels exactly as written here; they are in Spanish.
 ${specs.map(describeSpec).join('\n\n')}
 
 # Settings every node has (update_node › settings)
-${(specs[0]?.settings ?? []).map(describeField).join('\n')}`;
+${(specs[0]?.settings ?? []).map(describeField).join('\n')}
+With onError "branch" the node gets one more output, port "error" (Si falla): connect from it what should happen when the node fails, for example sending a warning. It only runs if the node fails; what hangs from the normal output runs only if it works.`;
 }
 
 function describeSpec(spec: NodeSpec): string {

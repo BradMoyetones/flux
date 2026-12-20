@@ -37,7 +37,17 @@ const spec = (type: string, fields: NodeField[], extra: Partial<NodeSpec> = {}):
     outputs: [],
     import: null,
     external: false,
-    settings: [{ ...base, key: 'retries', kind: 'number', min: 0, default: 0 }],
+    settings: [
+        { ...base, key: 'retries', kind: 'number', min: 0, default: 0 },
+        {
+            ...base,
+            key: 'onError',
+            kind: 'select',
+            default: 'stop',
+            options: ['stop', 'continue', 'branch'].map((value) => ({ value, label: value })),
+            retired: [],
+        },
+    ],
     ...extra,
 });
 const specs = [
@@ -120,6 +130,21 @@ describe('herramientas del asistente sobre el flujo', () => {
         const [pedir, decidir] = flow.getState().nodes;
         expect(pedir.data).toMatchObject({ name: 'consulta', ai: 'changed', settings: { retries: 2 } });
         expect(decidir.data.config.left).toBe('{{consulta.precio}}');
+    });
+
+    it('«Si falla» es una salida más mientras esté puesta; al quitarla se va lo que salía por ella', async () => {
+        const { call, flow } = await setup();
+        await expect(call('add_node', { type: 'http', after: 'pedir', port: 'error' })).rejects.toThrow('single output');
+        await call('update_node', { node: 'pedir', settings: { onError: 'branch' } });
+        await call('add_node', { type: 'http', after: 'pedir', port: 'error' });
+        await expect(call('connect', { from: 'pedir', to: 'decidir', port: 'otra' })).rejects.toThrow('none (its normal output), error (Si falla)');
+        expect(flow.getState().edges.map((e) => e.sourceHandle ?? null)).toEqual([null, 'error']);
+
+        await call('update_node', { node: 'pedir', settings: { onError: 'stop' } });
+        expect(flow.getState().edges.map((e) => e.id)).toEqual(['e1']);
+        flow.getState().undo();
+        expect(flow.getState().edges).toHaveLength(2);
+        expect(flow.getState().nodes[0].data.settings).toEqual({ onError: 'branch' });
     });
 
     it('no crea ciclos ni conexiones repetidas, y avisa al quitar un nodo que otros usan', async () => {

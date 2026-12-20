@@ -1,12 +1,10 @@
 import type { CSSProperties } from 'react';
 import { Position, useConnection, useNodeConnections } from '@xyflow/react';
 import { cn } from 'cn';
-import type { NodeSpec } from '@flux/api';
 import { BaseHandle } from '@flux/ui/react-flow/base-handle';
 import { LabeledHandle } from '@flux/ui/react-flow/labeled-handle';
+import type { Output } from '../core/outputs';
 import { ANYWHERE, handleId, HEADER_DOT, SIDES, type Side } from '../core/sides';
-
-type Outputs = NodeSpec['outputs'];
 
 /** A la altura de la cabecera, para que las conexiones salgan rectas aunque un nodo crezca. */
 const AT_HEADER = { top: HEADER_DOT };
@@ -26,12 +24,14 @@ const ANCHOR = 'pointer-events-none opacity-0';
 
 /**
  * Por dónde se une un nodo con otros. Se arrastra desde un punto y se suelta en cualquier parte del
- * nodo siguiente; soltarlo en un punto elige ese lado. Con varias salidas se empieza desde la suya.
+ * nodo siguiente; soltarlo en un punto elige ese lado. Las salidas con nombre se empiezan desde el suyo.
  */
-export function NodeHandles({ id, outputs }: { id: string; outputs: Outputs }) {
+export function NodeHandles({ id, outputs }: { id: string; outputs: Output[] }) {
     // Solo cambia al empezar y al terminar de arrastrar una conexión desde otro nodo.
     const receiving = useConnection((c) => c.inProgress && c.fromNode.id !== id);
-    const single = !outputs.length;
+    const named = outputs.filter((o) => o.id);
+    /** Los puntos de los lados son los de la salida sin nombre. */
+    const single = outputs.some((o) => !o.id);
     const incoming = useNodeConnections({ id, handleType: 'target' }).map((c) => c.targetHandle);
     /** Donde ya entra una línea se agarra la línea, no el punto. Por la derecha es por donde se suele salir. */
     const startsFrom = (side: Side) => single && (side === 'right' || !incoming.includes(side));
@@ -65,15 +65,15 @@ export function NodeHandles({ id, outputs }: { id: string; outputs: Outputs }) {
                     )}
                 />
             ))}
-            {outputs.map((output, index) =>
+            {named.map((output, index) =>
                 [Position.Top, Position.Bottom].map((side) => (
                     <BaseHandle
-                        key={output.id + side}
+                        key={handleId(side, output.id)}
                         id={handleId(side, output.id)}
                         type="source"
                         position={side}
                         isConnectableStart={false}
-                        style={{ left: `${((index + 1) / (outputs.length + 1)) * 100}%` }}
+                        style={{ left: `${((index + 1) / (named.length + 1)) * 100}%` }}
                         className={ANCHOR}
                     />
                 ))
@@ -82,12 +82,13 @@ export function NodeHandles({ id, outputs }: { id: string; outputs: Outputs }) {
     );
 }
 
-/** Las salidas de un nodo que elige por dónde seguir, cada una con su punto. */
-export function NodeOutputs({ outputs }: { outputs: Outputs }) {
-    if (!outputs.length) return null;
+/** Las salidas con nombre de un nodo («Sí», «No», «Si falla»), cada una con su punto. */
+export function NodeOutputs({ outputs }: { outputs: Output[] }) {
+    const named = outputs.filter((o) => o.id);
+    if (!named.length) return null;
     return (
         <div className="border-t py-1 text-xs">
-            {outputs.map((output) => (
+            {named.map((output) => (
                 <div key={output.id} className="relative">
                     <LabeledHandle
                         id={handleId('right', output.id)}

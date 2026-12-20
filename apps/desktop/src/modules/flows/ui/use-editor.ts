@@ -11,7 +11,9 @@ import { tabScopedAtom } from '@/shared/state/tab-scoped';
 import { tabActions } from '@/shared/state/tabs';
 import { errorMessage } from '@/shared/utils/error-message';
 import { sidesOf, splitEdge } from '../core/connections';
+import type { AppNodeData } from '../core/flow-document';
 import { makeRoom } from '../core/layout';
+import { configureNode, nodeOutputs, outputsOf } from '../core/outputs';
 import { tidyEdges, tidyNodes, type Direction } from '../core/tidy';
 import { useFlowStoreApi } from '../core/use-flow-store';
 import { defaultConfig, useNodeSpecs } from '../plugins/specs';
@@ -132,9 +134,8 @@ export function useEditor() {
             /** Coloca todo el flujo. Los lados elegidos a mano eran para como estaba antes. */
             tidy: (direction: Direction) => {
                 const { nodes, edges, setNodes, setEdges, beginStep } = flow.getState();
-                const ports = (type?: string) => specs.find((s) => s.type === type)?.outputs.map((o) => o.id) ?? [];
                 const endStep = beginStep();
-                const placed = tidyNodes(nodes, edges, direction, (node) => ports(node.type));
+                const placed = tidyNodes(nodes, edges, direction, (node) => nodeOutputs(specs, node));
                 setNodes(placed);
                 setEdges(tidyEdges(edges, placed, direction));
                 endStep();
@@ -149,10 +150,11 @@ export function useEditor() {
                 const room = makeRoom(nodes, from, to, sidesOf(edge, from, to).to);
                 setNodes(room.nodes);
                 const id = create(spec, room.position);
-                setEdges(splitEdge(edges, edgeId, id, spec.outputs[0]?.id ?? null));
+                setEdges(splitEdge(edges, edgeId, id, outputsOf(spec)[0].id));
                 endStep();
                 openNode(id);
             },
+            configure: (id: string, data: Partial<AppNodeData>) => configureNode(flow, specs, id, data),
             /** Sin `id`, el nodo seleccionado. */
             duplicate: (id = flow.getState().nodes.find((node) => node.selected)?.id) => {
                 const copy = id && flow.getState().duplicateNode(id);

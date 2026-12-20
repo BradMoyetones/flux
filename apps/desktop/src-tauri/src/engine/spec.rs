@@ -23,6 +23,9 @@ pub struct Port {
     pub label: &'static str,
 }
 
+/// La salida por la que sigue un nodo que falla, si se eligió así en sus ajustes.
+pub const ON_FAILURE: &str = "error";
+
 /// El nodo se puede rellenar a partir de un texto pegado (`NodePlugin::import`).
 #[derive(Serialize, Clone, Copy)]
 pub struct Import {
@@ -228,13 +231,14 @@ pub fn settings_for(spec: &NodeSpec) -> Vec<Field> {
         Field::number("retries", "Reintentos", 0).section("Si falla"),
         Field::number("retryDelayMs", "Espera entre reintentos (ms)", 1_000).unless("retries", [0]),
     ];
+    let (stop, next) = (("stop", "Detener el flujo"), ("continue", "Continuar con el siguiente"));
+    let branch = ("branch", "Seguir por «Si falla»");
     // Un nodo que elige el camino no puede elegir ninguno si falla.
-    if spec.outputs.is_empty() {
-        fields.push(
-            Field::select("onError", "Después", &[("stop", "Detener el flujo"), ("continue", "Continuar con el siguiente")])
-                .help("Al continuar, el motivo queda en {{nodo.error}}, vacío si no hubo fallo."),
-        );
-    }
+    let options = if spec.outputs.is_empty() { vec![stop, next, branch] } else { vec![stop, branch] };
+    fields.push(
+        Field::select("onError", "Después", &options)
+            .help("Si el flujo sigue, el motivo queda en {{nodo.error}}, vacío si no hubo fallo."),
+    );
     fields
 }
 

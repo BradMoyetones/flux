@@ -1,6 +1,7 @@
 import dagre from '@dagrejs/dagre';
 import { boxOf, reaches, sidesOf } from './connections';
 import type { AppEdge, AppNode } from './flow-document';
+import type { Output } from './outputs';
 import { HEADER_DOT } from './sides';
 
 /** Hacia dónde se lee el flujo. */
@@ -14,7 +15,7 @@ export function tidyNodes(
     nodes: AppNode[],
     edges: AppEdge[],
     direction: Direction,
-    portsOf: (node: AppNode) => string[]
+    outputs: (node: AppNode) => Output[]
 ): AppNode[] {
     const graph = new dagre.graphlib.Graph();
     graph.setDefaultEdgeLabel(() => ({}));
@@ -35,8 +36,8 @@ export function tidyNodes(
     // «Sí» va antes que «No». Dos órdenes que se contradicen no tienen solución: vale el primero.
     const order: { source: string; target: string }[] = [];
     for (const node of nodes) {
-        const children = portsOf(node).flatMap((port) =>
-            edges.filter((e) => e.source === node.id && e.sourceHandle === port).map((e) => e.target)
+        const children = outputs(node).flatMap(({ id }) =>
+            edges.filter((e) => e.source === node.id && (e.sourceHandle ?? null) === id).map((e) => e.target)
         );
         children.slice(1).forEach((target, i) => {
             if (!reaches(order, target, children[i])) order.push({ source: children[i], target });
