@@ -21,6 +21,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use super::Effort;
 use crate::errors::AppError;
+pub use locate::search_path;
 pub use mcp::ToolDef;
 use mcp::ToolReply;
 

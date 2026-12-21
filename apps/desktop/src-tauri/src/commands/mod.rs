@@ -12,6 +12,7 @@ pub mod scheduler;
 pub mod notifications;
 pub mod runs;
 pub mod nodes;
+pub mod scripts;
 
 pub fn get_handlers() -> impl Fn(tauri::ipc::Invoke) -> bool {
     tauri::generate_handler![
@@ -49,6 +50,9 @@ pub fn get_handlers() -> impl Fn(tauri::ipc::Invoke) -> bool {
         nodes::cmd_list_nodes,
         nodes::cmd_import_node,
         nodes::cmd_connector_users,
+        scripts::cmd_script_allowed,
+        scripts::cmd_script_allow,
+        scripts::cmd_script_params,
         runs::cmd_list_runs,
         runs::cmd_get_run,
         runs::cmd_node_rounds,

@@ -15,6 +15,7 @@ import { ai } from './modules/ai';
 import { approvals } from './modules/approvals';
 import { google } from './modules/google';
 import { mcp } from './modules/mcp';
+import { scripts } from './modules/scripts';
 
 export const api = {
   workflows,
@@ -35,6 +36,7 @@ export const api = {
   approvals,
   google,
   mcp,
+  scripts,
 };
 
 export { APPROVALS_EVENT } from './modules/approvals';
@@ -43,4 +45,5 @@ export { LOG_EVENT } from './modules/window';
 export { NOTIFICATION_OPEN_EVENT } from './modules/notifications';
 export { WHATSAPP_ACCOUNTS_EVENT } from './modules/whatsapp';
 export type { ClaudeCodeEvent, ClaudeCodeRun } from './modules/ai';
+export type { CodeNodeType } from './modules/scripts';
 export * from './types';

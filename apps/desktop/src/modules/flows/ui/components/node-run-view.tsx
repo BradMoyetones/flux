@@ -83,7 +83,8 @@ export function NodeRunView({
             {error && (
                 <div
                     role="alert"
-                    className="m-2 rounded-md bg-destructive/10 p-2 text-xs wrap-break-word text-destructive"
+                    // Respeta los saltos de línea: un error de un script trae las últimas líneas de su traza.
+                    className="m-2 max-h-56 shrink-0 overflow-auto rounded-md bg-destructive/10 p-2 text-xs wrap-break-word whitespace-pre-wrap text-destructive"
                 >
                     {error}
                     {onExplain && (

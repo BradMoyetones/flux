@@ -6,7 +6,9 @@ pub mod folder;
 pub mod google;
 mod http;
 mod mcp;
+mod program;
 mod repeat;
+mod script;
 mod subflow;
 mod switch;
 pub mod trigger;
@@ -46,6 +48,8 @@ pub fn build_registry(app: &AppHandle, wa: &Arc<WhatsAppManager>, google: &Arc<G
     registry.register(repeat::RepeatPlugin);
     registry.register(wait::WaitPlugin);
     registry.register(subflow::SubflowPlugin { app: app.clone() });
+    registry.register(script::ScriptPlugin { app: app.clone() });
+    registry.register(program::ProgramPlugin { app: app.clone() });
     registry.register(ai::answer::AnswerPlugin { app: app.clone() });
     registry.register(ai::classify::ClassifyPlugin { app: app.clone() });
     registry.register(ai::agent::AgentPlugin { app: app.clone() });
@@ -98,6 +102,8 @@ mod tests {
             repeat::spec(),
             wait::spec(),
             subflow::spec(),
+            script::spec(),
+            program::spec(),
             ai::answer::spec(),
             ai::classify::spec(),
             ai::agent::spec(),
