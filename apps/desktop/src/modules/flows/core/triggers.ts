@@ -1,7 +1,7 @@
 import type { NodeSpec } from '@flux/api';
 import type { AppNode } from './flow-document';
 import { nextTo } from './layout';
-import type { FlowStoreApi } from './use-flow-store';
+import type { FlowStoreApi } from './flow-state';
 
 /** Como sus nombres en `models/workflow.rs`. */
 export const SCHEDULE = 'schedule';

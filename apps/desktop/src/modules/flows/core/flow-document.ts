@@ -8,6 +8,8 @@ export type AppNodeData = {
     label: string;
     config: Record<string, any>;
     settings?: Record<string, unknown>;
+    /** La de su tipo (`NodeSpec.version`). */
+    version?: number;
     status?: NodeStatus;
     input?: unknown;
     output?: unknown;
@@ -47,6 +49,7 @@ export interface FlowDoc {
         config: Record<string, any>;
         settings: Record<string, unknown>;
         position: { x: number; y: number };
+        version?: number;
     }[];
     edges: ({
         id: string;
@@ -83,6 +86,7 @@ export function stateToDoc(s: DocState): FlowDoc {
             config: n.data.config,
             settings: n.data.settings ?? {},
             position: { x: Math.round(n.position.x), y: Math.round(n.position.y) },
+            version: n.data.version,
         })),
         edges: s.edges.map((e) => ({
             id: e.id,
@@ -107,7 +111,7 @@ export function docToState(doc: FlowDoc): DocState {
             id: n.id,
             type: n.type,
             position: n.position,
-            data: { name: n.name, label: n.label, config: n.config, settings: n.settings },
+            data: { name: n.name, label: n.label, config: n.config, settings: n.settings, version: n.version },
         })),
         edges: doc.edges.map(({ fromSide, toSide, ...edge }) => ({ ...edge, data: { fromSide, toSide } })),
         notes: (doc.notes ?? []).map(toAppNote),
@@ -128,6 +132,7 @@ export function workflowToDoc(workflow: Workflow): FlowDoc {
             config: n.config || {},
             settings: n.settings ?? {},
             position: n.position || { x: 200, y: index * 150 },
+            version: n.version,
         })),
         edges: workflow.edges.map((e) => ({
             id: e.id,

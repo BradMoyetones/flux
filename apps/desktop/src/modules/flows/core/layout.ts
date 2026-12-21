@@ -1,7 +1,7 @@
 import type { NodeSpec } from '@flux/api';
 import { nodeOutputs } from './outputs';
 import { directSides, HEADER_DOT, type Box, type Side } from './sides';
-import type { FlowStoreApi } from './use-flow-store';
+import type { FlowStoreApi } from './flow-state';
 
 interface XY {
     x: number;

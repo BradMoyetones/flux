@@ -15,6 +15,7 @@ const spec: NodeSpec = {
     type: 'if',
     label: 'Si / si no',
     description: 'Sigue por un camino u otro.',
+    version: 1,
     icon: '',
     color: '',
     category: { label: '', icon: '' },

@@ -80,6 +80,8 @@ pub struct NodeSpec {
     pub trigger: bool,
     /// Ajustes comunes a todos los nodos. Los pone el registro (`settings_for`).
     pub settings: Vec<Field>,
+    /// La versión de este tipo de nodo (`models::node_versions`). La pone el registro.
+    pub version: u64,
 }
 
 #[derive(Serialize, Clone)]

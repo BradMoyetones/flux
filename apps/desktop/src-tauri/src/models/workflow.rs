@@ -4,6 +4,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
+use super::node_versions;
 use crate::errors::AppError;
 
 /// Versión del formato `.flux` que escribe esta app. Un archivo sin versión es la 0.
@@ -166,6 +167,9 @@ pub struct Node {
     #[serde(default, skip_serializing_if = "Value::is_null")]
     pub settings: Value,
     pub position: Option<XYPosition>,
+    /// La de su tipo con la que se guardó (`node_versions`). Uno recién añadido no la trae.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<u64>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -296,6 +300,9 @@ fn migrate(file: &mut Value) -> Result<(), AppError> {
         step(file);
     }
     file["schemaVersion"] = json!(SCHEMA_VERSION);
+    for node in file["nodes"].as_array_mut().into_iter().flatten() {
+        node_versions::upgrade(node)?;
+    }
     Ok(())
 }
 
@@ -375,7 +382,14 @@ impl Workflow {
     /// Contenido que se escribe en el `.flux`. De lo que ya hay en `disk` conserva las
     /// estadísticas, que las lleva el backend, y los campos que esta versión no conoce.
     pub fn to_saved(&self, disk: Option<Value>) -> Result<Value, AppError> {
-        let mut file = serde_json::to_value(Self { schema_version: SCHEMA_VERSION, metadata: None, ..self.clone() })?;
+        // Lo que llega del editor ya está en la versión actual de cada tipo, aunque sea nuevo.
+        let nodes = self
+            .nodes
+            .iter()
+            .map(|n| Node { version: Some(n.version.unwrap_or_else(|| node_versions::current(&n.node_type))), ..n.clone() })
+            .collect();
+        let mut file =
+            serde_json::to_value(Self { schema_version: SCHEMA_VERSION, metadata: None, nodes, ..self.clone() })?;
         let mut disk = disk.unwrap_or_else(|| json!({}));
         migrate(&mut disk)?;
 
@@ -594,5 +608,25 @@ mod tests {
         assert_eq!(flow(&["http", SCHEDULE, MANUAL]).entry(is_trigger), Some(MANUAL));
         assert_eq!(flow(&["http", SCHEDULE]).entry(is_trigger), Some(SCHEDULE));
         assert_eq!(flow(&["http"]).entry(is_trigger), None);
+    }
+
+    #[test]
+    fn every_node_is_saved_with_the_version_of_its_type() {
+        let (mut flow, _) = Workflow::from_saved(old_file()).unwrap();
+        assert!(flow.nodes.iter().all(|n| n.version == Some(1)));
+
+        // Uno recién añadido en el editor llega sin versión: es de la actual.
+        let new: Node = serde_json::from_value(json!({ "id": "c", "type": "wait" })).unwrap();
+        flow.nodes.push(new);
+        let saved = flow.to_saved(None).unwrap();
+        assert!(saved["nodes"].as_array().unwrap().iter().all(|n| n["version"] == 1), "{saved}");
+    }
+
+    #[test]
+    fn a_node_saved_by_a_newer_app_keeps_the_flow_closed() {
+        let mut file = old_file();
+        file["nodes"][1]["version"] = json!(99);
+        let error = Workflow::from_saved(file).unwrap_err().to_string();
+        assert!(error.contains("«Avisar»") && error.contains("Actualiza"), "{error}");
     }
 }
