@@ -18,6 +18,7 @@ pub const LOGIC: Category = Category { label: "Lógica", icon: "GitBranch" };
 pub const AI: Category = Category { label: "IA", icon: "BrainCircuit" };
 pub const GOOGLE: Category = Category { label: "Google", icon: "Cloud" };
 pub const MESSAGING: Category = Category { label: "Mensajería", icon: "MessageSquare" };
+pub const CODE: Category = Category { label: "Código", icon: "Code" };
 
 /// Una de las salidas de un nodo que elige por dónde sigue el flujo.
 #[derive(Serialize, Clone, Copy)]
@@ -123,6 +124,8 @@ pub enum FieldKind {
     Shape,
     /// Texto que se edita con un componente propio de la interfaz.
     Custom { component: &'static str },
+    /// Código o una orden: llega tal cual, sin resolver `{{ }}`, para que los datos no puedan cambiar lo que se ejecuta.
+    Code { multiline: bool },
     /// Dato que acompaña a otro campo y no se edita.
     Hidden,
 }
@@ -166,6 +169,10 @@ impl Field {
 
     pub fn multiline(key: &'static str, label: &'static str) -> Self {
         Self::new(key, label, FieldKind::Text { multiline: true }, "")
+    }
+
+    pub fn code(key: &'static str, label: &'static str, multiline: bool) -> Self {
+        Self::new(key, label, FieldKind::Code { multiline }, "")
     }
 
     pub fn secret(key: &'static str, label: &'static str) -> Self {

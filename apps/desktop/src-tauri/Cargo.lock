@@ -12,6 +12,7 @@ dependencies = [
  "chrono-tz",
  "croner",
  "dom_query",
+ "flate2",
  "http-body-util",
  "hyper",
  "hyper-util",
@@ -28,6 +29,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "tar",
  "tauri",
  "tauri-build",
  "tauri-plugin-autostart",
@@ -48,6 +50,7 @@ dependencies = [
  "trash",
  "url",
  "uuid",
+ "zip",
 ]
 
 [[package]]
@@ -6901,6 +6904,7 @@ checksum = "caa8cd6af31c3b31c6631b8f483848b91589021b28fffe50adada48d4f4d2ed1"
 dependencies = [
  "arbitrary",
  "crc32fast",
+ "flate2",
  "indexmap 2.14.2",
  "memchr",
 ]

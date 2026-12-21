@@ -12,10 +12,13 @@ import { CasesField } from '../ui/components/cases-field';
 import { KeyValueBuilder } from '../ui/components/key-value-builder';
 import { ShapeField } from '../ui/components/shape-field';
 import { AiModelField } from './ai-model-field';
+import { CodeField } from './code-field';
 import { activeFields, fieldChoices, fieldValue } from './specs';
 import { DateTimeField } from './date-time-field';
 import { FolderField } from './folder-field';
 import { CronField, TimezoneField } from './schedule-fields';
+import { ScriptParamsField } from './script-params';
+import { PermissionField } from './script-permission';
 import { SecretField } from './secret-field';
 import { WorkflowField, WorkflowInputsField } from './subflow-fields';
 import { WebhookField } from './webhook-field';
@@ -41,6 +44,9 @@ const CUSTOM_FIELDS: Record<string, React.ComponentType<CustomFieldProps>> = {
     'whatsapp-group': WhatsAppGroupField,
     'whatsapp-contact': WhatsAppContactField,
     'webhook-url': WebhookField,
+    'script-params': ScriptParamsField,
+    'script-permission': (props) => <PermissionField nodeType="script" {...props} />,
+    'program-permission': (props) => <PermissionField nodeType="program" {...props} />,
 };
 
 /** Un formulario a partir de la descripción de sus campos. Cada `section` se pliega. */
@@ -163,6 +169,18 @@ function FieldRow(props: FieldProps) {
             />
         );
     }
+    if (field.kind === 'code' && field.multiline) {
+        return (
+            <CodeField
+                label={field.label}
+                value={String(value ?? '')}
+                lang={String(config.language ?? 'text')}
+                placeholder={field.placeholder ?? undefined}
+                help={help}
+                onChange={(code) => onChange({ [field.key]: code })}
+            />
+        );
+    }
     const label = (
         <Label htmlFor={id} className="text-[13px] font-normal text-muted-foreground">
             {field.label}
@@ -233,6 +251,18 @@ function FieldControl({ id, field, value, config, onChange }: FieldProps & { id:
             if (Custom) return <Custom id={id} value={text} config={config} onChange={onChange} />;
             break;
         }
+        case 'code':
+            // Una orden de una línea; el código de varias lo dibuja `CodeField`.
+            return (
+                <Input
+                    id={id}
+                    value={text}
+                    onChange={(e) => set(e.target.value)}
+                    placeholder={placeholder}
+                    spellCheck={false}
+                    className="font-mono md:text-xs"
+                />
+            );
         case 'json':
             return (
                 <Textarea

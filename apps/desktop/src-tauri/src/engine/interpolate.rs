@@ -49,7 +49,7 @@ fn resolve_field(field: &Field, saved: Option<&Value>, ctx: &ExecutionContext) -
         },
         (FieldKind::Json, Value::String(template)) => render_json(template, ctx).map(Value::String),
         (FieldKind::Json, value) => Ok(Value::String(render_texts(value, ctx)?.to_string())),
-        (FieldKind::Number { .. } | FieldKind::Toggle | FieldKind::Hidden, value) => Ok(value.clone()),
+        (FieldKind::Number { .. } | FieldKind::Toggle | FieldKind::Hidden | FieldKind::Code { .. }, value) => Ok(value.clone()),
         (FieldKind::KeyValue { .. } | FieldKind::WorkflowInputs { .. }, Value::Array(rows)) => rows
             .iter()
             .filter(|row| row["enabled"] != false && row["key"].as_str().is_some_and(|key| !key.trim().is_empty()))

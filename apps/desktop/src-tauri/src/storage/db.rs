@@ -96,6 +96,13 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (run_id, node_id, round)
     );
     ",
+    // v5: el código que la persona dejó ejecutar en este equipo, por su huella.
+    "
+    CREATE TABLE script_permissions (
+        hash       TEXT PRIMARY KEY,
+        allowed_at TEXT NOT NULL
+    );
+    ",
 ];
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -245,7 +252,7 @@ impl Db {
     /// Factory reset: vacía todas las tablas (la conexión sigue abierta, así que no se borra el archivo).
     pub fn wipe(&self) -> Result<(), AppError> {
         self.conn()
-            .execute_batch("DELETE FROM node_runs; DELETE FROM runs; DELETE FROM workflows; DELETE FROM meta; DELETE FROM ai_chats;")?;
+            .execute_batch("DELETE FROM node_runs; DELETE FROM runs; DELETE FROM workflows; DELETE FROM meta; DELETE FROM ai_chats; DELETE FROM script_permissions;")?;
         Ok(())
     }
 
@@ -262,6 +269,20 @@ impl Db {
         self.conn().execute(
             "INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             [key, value],
+        )?;
+        Ok(())
+    }
+
+    // ──── código permitido en este equipo ────
+
+    pub fn script_allowed(&self, hash: &str) -> Result<bool, AppError> {
+        Ok(self.conn().query_row("SELECT 1 FROM script_permissions WHERE hash = ?1", [hash], |_| Ok(())).optional()?.is_some())
+    }
+
+    pub fn allow_script(&self, hash: &str) -> Result<(), AppError> {
+        self.conn().execute(
+            "INSERT OR REPLACE INTO script_permissions (hash, allowed_at) VALUES (?1, ?2)",
+            [hash, &chrono::Utc::now().to_rfc3339()],
         )?;
         Ok(())
     }

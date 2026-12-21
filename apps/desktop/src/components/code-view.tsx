@@ -1,18 +1,27 @@
 import { useEffect, useRef } from 'react';
-import { defaultKeymap } from '@codemirror/commands';
+import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import {
     bracketMatching,
     codeFolding,
     foldGutter,
     foldKeymap,
     HighlightStyle,
+    indentOnInput,
     LanguageDescription,
     syntaxHighlighting,
 } from '@codemirror/language';
 import { languages } from '@codemirror/language-data';
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search';
 import { Compartment, EditorState } from '@codemirror/state';
-import { drawSelection, EditorView, highlightActiveLineGutter, keymap, lineNumbers } from '@codemirror/view';
+import {
+    drawSelection,
+    EditorView,
+    highlightActiveLine,
+    highlightActiveLineGutter,
+    keymap,
+    lineNumbers,
+    placeholder as hint,
+} from '@codemirror/view';
 import { tags as t } from '@lezer/highlight';
 import { cn } from 'cn';
 
@@ -79,6 +88,9 @@ const theme = EditorView.theme({
     },
     '.cm-lineNumbers .cm-gutterElement': { minWidth: '32px', padding: '0 4px 0 12px', opacity: '0.6' },
     '.cm-activeLineGutter': { backgroundColor: 'transparent' },
+    '.cm-activeLine': { backgroundColor: 'transparent' },
+    '&.cm-focused .cm-activeLine': { backgroundColor: 'color-mix(in oklab, var(--muted) 60%, transparent)' },
+    '.cm-placeholder': { color: 'var(--muted-foreground)' },
     '.cm-lineNumbers .cm-activeLineGutter': { opacity: '1', color: 'var(--foreground)' },
     '.cm-foldGutter .cm-gutterElement': {
         display: 'flex',
@@ -181,8 +193,8 @@ const PHRASES = EditorState.phrases.of({
 const CHEVRON =
     '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>';
 
-const BASE = [
-    EditorState.readOnly.of(true),
+/** Lo que comparten el visor y el editor. */
+const DISPLAY = [
     PHRASES,
     lineNumbers(),
     highlightActiveLineGutter(),
@@ -200,9 +212,20 @@ const BASE = [
     bracketMatching(),
     highlightSelectionMatches(),
     search({ top: true }),
-    keymap.of([...searchKeymap, ...foldKeymap, ...defaultKeymap]),
+    keymap.of([...searchKeymap, ...foldKeymap]),
     syntaxHighlighting(highlight),
     theme,
+];
+
+const BASE = [EditorState.readOnly.of(true), DISPLAY, keymap.of(defaultKeymap)];
+
+/** Tab sangra; Esc y luego Tab sale del editor, como recomienda CodeMirror para el teclado. */
+const EDITING = [
+    DISPLAY,
+    history(),
+    indentOnInput(),
+    highlightActiveLine(),
+    keymap.of([indentWithTab, ...historyKeymap, ...defaultKeymap]),
 ];
 
 /**
@@ -250,4 +273,76 @@ export function CodeView({
     }, [value, lang, wrap]);
 
     return <div ref={host} className={cn('h-full min-h-0 overflow-hidden select-text', className)} />;
+}
+
+/**
+ * Un editor de código con el aspecto de `CodeView`: colores, números de línea, plegado, búsqueda (⌘F),
+ * deshacer y Tab para sangrar. Ocupa el alto de su padre.
+ */
+export function CodeEditor({
+    value,
+    onChange,
+    lang,
+    placeholder,
+    autoFocus = false,
+    label,
+    className,
+}: {
+    value: string;
+    onChange: (value: string) => void;
+    lang: string;
+    placeholder?: string;
+    autoFocus?: boolean;
+    /** Nombre accesible del área de texto. */
+    label?: string;
+    className?: string;
+}) {
+    const host = useRef<HTMLDivElement>(null);
+    const view = useRef<EditorView | null>(null);
+    const language = useRef(new Compartment());
+    const changed = useRef(onChange);
+    changed.current = onChange;
+
+    useEffect(() => {
+        const editor = new EditorView({
+            parent: host.current!,
+            state: EditorState.create({
+                doc: value,
+                extensions: [
+                    EDITING,
+                    language.current.of([]),
+                    placeholder ? hint(placeholder) : [],
+                    label ? EditorView.contentAttributes.of({ 'aria-label': label }) : [],
+                    EditorView.updateListener.of((update) => {
+                        if (update.docChanged) changed.current(update.state.doc.toString());
+                    }),
+                ],
+            }),
+        });
+        view.current = editor;
+        if (autoFocus) editor.focus();
+        return () => editor.destroy();
+        // Se crea una vez: el texto y el lenguaje se actualizan abajo sin perder el cursor ni el historial.
+    }, []);
+
+    // Solo cuando cambia desde fuera (otro editor del mismo campo, deshacer del flujo).
+    useEffect(() => {
+        const editor = view.current;
+        if (editor && editor.state.doc.toString() !== value) {
+            editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: value } });
+        }
+    }, [value]);
+
+    useEffect(() => {
+        let current = true;
+        LanguageDescription.matchLanguageName(languages, lang)
+            ?.load()
+            .then((support) => current && view.current?.dispatch({ effects: language.current.reconfigure(support) }))
+            .catch(console.error);
+        return () => {
+            current = false;
+        };
+    }, [lang]);
+
+    return <div ref={host} className={cn('h-full min-h-0 overflow-hidden', className)} />;
 }

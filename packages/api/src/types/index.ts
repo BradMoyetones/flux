@@ -94,6 +94,7 @@ export type NodeFieldKind =
   | { kind: 'text'; multiline: boolean }
   | { kind: 'secret' }
   | { kind: 'json' }
+  | { kind: 'code'; multiline: boolean }
   | { kind: 'number'; min: number }
   | { kind: 'dateTime' }
   | { kind: 'toggle' }
@@ -370,6 +371,15 @@ export interface McpServer {
   tools: Record<string, McpPermission>;
   /** Ya no acepta la clave o el permiso: hay que conectarlo otra vez. */
   expired: boolean;
+}
+
+/** Un parámetro de `main` en un nodo Script. `kind`: `text`, `number`, `integer`, `boolean`, `object`, `list` o `any`. */
+export interface ScriptParam {
+  name: string;
+  kind: string;
+  /** Tal como está escrito en el código. */
+  default: string | null;
+  required: boolean;
 }
 
 export interface McpTool {

@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { create } from 'zustand';
-import { Bot, Braces, BrainCircuit, CalendarDays, Clock, Cloud, Database, FolderSearch, GitBranch, Globe, Hand, HardDrive, Mail, MessageCircle, MessageSquare, Plug, Puzzle, Repeat, Sheet, Signpost, Split, Tags, TextSearch, Timer, Webhook, Workflow, type LucideIcon } from 'lucide-react';
+import { Bot, Braces, BrainCircuit, CalendarDays, Clock, Cloud, Code, Database, FileCode, FolderSearch, GitBranch, Globe, Hand, HardDrive, Mail, MessageCircle, MessageSquare, Plug, Puzzle, Repeat, Sheet, Signpost, Split, SquareTerminal, Tags, TextSearch, Timer, Webhook, Workflow, type LucideIcon } from 'lucide-react';
 import { api, type NodeField, type NodeSpec } from '@flux/api';
 import { accountsOf } from '@/modules/connections/connectors';
 import { newToken } from './webhook-field';
@@ -27,7 +27,7 @@ export function useNodeSpec(type: string | undefined): NodeSpec | undefined {
     return useNodeSpecs().find((spec) => spec.type === type);
 }
 
-const ICONS: Record<string, LucideIcon> = { Bot, Braces, BrainCircuit, CalendarDays, Clock, Cloud, Database, FolderSearch, GitBranch, Globe, Hand, HardDrive, Mail, MessageCircle, MessageSquare, Plug, Repeat, Sheet, Signpost, Split, Tags, TextSearch, Timer, Webhook, Workflow };
+const ICONS: Record<string, LucideIcon> = { Bot, Braces, BrainCircuit, CalendarDays, Clock, Cloud, Code, Database, FileCode, FolderSearch, GitBranch, Globe, Hand, HardDrive, Mail, MessageCircle, MessageSquare, Plug, Repeat, Sheet, Signpost, Split, SquareTerminal, Tags, TextSearch, Timer, Webhook, Workflow };
 
 /** El nombre de un tipo de nodo, para decirlo fuera del editor. */
 export const nodeLabel = (type: string) => useStore.getState().specs.find((s) => s.type === type)?.label ?? type;
