@@ -35,10 +35,10 @@ pub fn spec() -> NodeSpec {
             Field::custom("groupId", "Grupo", "whatsapp-group", "").required().when("from", ["group"]),
             Field::hidden("groupName").when("from", ["group"]),
             Field::text("contains", "Solo si contiene")
-                .placeholder("pedido, cotización")
+                .example("pedido, cotización")
                 .help("Basta con una de las palabras, separadas por comas. Vacío es cualquier mensaje."),
             Field::text("sample", "Mensaje de prueba")
-                .placeholder("Hola")
+                .example("Hola")
                 .help("Lo que recibe el flujo al pulsar «Ejecutar», como si te lo escribieras tú: si contesta, te llega a ti."),
         ],
         ..trigger::base()

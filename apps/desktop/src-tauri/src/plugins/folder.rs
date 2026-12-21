@@ -26,7 +26,7 @@ pub fn spec() -> NodeSpec {
                 &[("created", "Aparece un archivo"), ("modified", "Cambia un archivo"), ("deleted", "Se borra un archivo")],
             ),
             Field::text("filter", "Solo estos archivos")
-                .placeholder("*.pdf, factura-*")
+                .example("*.pdf, factura-*")
                 .help("Separados por comas. Vacío es cualquiera."),
             Field::toggle("subfolders", "También en las subcarpetas", false),
         ],

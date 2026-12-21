@@ -17,7 +17,7 @@ use serde_json::{json, Value};
 
 use super::{account, emails, free_path, read, url};
 use crate::engine::registry::{Call, Failure, NodePlugin, Output};
-use crate::engine::spec::{Connector, Field, NodeSpec, GOOGLE};
+use crate::engine::spec::{Browse, Connector, Field, NodeSpec, GOOGLE};
 use crate::services::google::{self, Google, Service, Session};
 
 pub struct GmailPlugin(pub Arc<Google>);
@@ -56,25 +56,26 @@ pub fn spec() -> NodeSpec {
             Field::text("messageId", "Correo")
                 .required()
                 .when("action", ONE)
-                .placeholder("{{gmail_1.messages.0.id}}")
+                .example("{{gmail_1.messages.0.id}}")
                 .help("El id de un correo que encontró otro nodo de Gmail."),
-            Field::text("to", "Para").required().when("action", ["send"]).placeholder("ana@empresa.com, luis@empresa.com"),
+            Field::text("to", "Para").required().when("action", ["send"]).example("ana@empresa.com, luis@empresa.com"),
             Field::text("subject", "Asunto").required().when("action", ["send"]),
             Field::multiline("body", "Mensaje").required().when("action", WRITE),
             Field::toggle("html", "El mensaje es HTML", false).when("action", WRITE),
             Field::toggle("replyAll", "Responder a todos", false).when("action", ["reply"]),
             Field::multiline("attachments", "Archivos adjuntos")
                 .when("action", WRITE)
-                .placeholder("C:\\informes\\ventas.pdf")
+                .example("C:\\informes\\ventas.pdf")
+                .browse(Browse::Files)
                 .help("La ruta de cada archivo, una por línea."),
             Field::text("cc", "Con copia a").when("action", WRITE).section("Copias"),
             Field::text("bcc", "Con copia oculta a").when("action", WRITE),
             Field::text("query", "Buscar")
                 .when("action", ["search"])
-                .placeholder("from:banco is:unread newer_than:1d")
+                .example("from:banco is:unread newer_than:1d")
                 .help("Se escribe como en el buscador de Gmail. Vacío, los últimos que llegaron."),
             Field::number("limit", "Máximo", 10).when("action", ["search"]).help("Hasta 100, del más nuevo al más antiguo."),
-            Field::text("folder", "Guardar en la carpeta").required().when("action", ["attachments"]).placeholder("C:\\facturas"),
+            Field::text("folder", "Guardar en la carpeta").required().when("action", ["attachments"]).example("C:\\facturas").browse(Browse::Folder),
             Field::select(
                 "operation",
                 "Qué hacer",

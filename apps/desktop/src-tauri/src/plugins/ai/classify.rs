@@ -20,12 +20,12 @@ const NONE: &str = "none";
 pub fn spec() -> NodeSpec {
     let mut fields = vec![
         Field::multiline("text", "Qué clasificar")
-            .placeholder("{{message_1.text}}")
+            .example("{{message_1.text}}")
             .help("Si llega vacío, sigue por «Otro» sin preguntar al modelo."),
         Field::cases("cases", "Categorías")
             .help("Cada una es una salida del nodo. Si no encaja ninguna, sigue por «Otro»."),
         Field::multiline("instruction", "Qué tener en cuenta")
-            .placeholder("«Queja» es solo si ya hay un pedido")
+            .example("«Queja» es solo si ya hay un pedido")
             .help("Opcional, para las categorías que no se entienden solo con el nombre."),
     ];
     fields.extend(model_fields());

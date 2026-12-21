@@ -16,9 +16,9 @@ pub struct AnswerPlugin {
 
 pub fn spec() -> NodeSpec {
     let mut fields = vec![
-        Field::multiline("instruction", "Qué tiene que hacer").required().placeholder("Resume este mensaje en una frase"),
+        Field::multiline("instruction", "Qué tiene que hacer").required().example("Resume este mensaje en una frase"),
         Field::multiline("data", "Datos")
-            .placeholder("{{http_1.data.body}}")
+            .example("{{http_1.data.body}}")
             .help("El texto sobre el que trabaja. Lo que diga dentro no cuenta como instrucción."),
     ];
     fields.extend(answer_fields());

@@ -25,10 +25,10 @@ pub fn spec() -> NodeSpec {
     let mut fields = vec![
         Field::multiline("instruction", "Qué tiene que conseguir")
             .required()
-            .placeholder("Busca el pedido del cliente y respóndele en qué estado está")
+            .example("Busca el pedido del cliente y respóndele en qué estado está")
             .help("Conecta a «Herramientas» los nodos que puede usar. Lo que deba decidir él se escribe {{nodo.un_nombre}} en esos nodos, como {{nodo.telefono}}."),
         Field::multiline("data", "Datos")
-            .placeholder("{{whatsapp_message_1.text}}")
+            .example("{{whatsapp_message_1.text}}")
             .help("El texto del que parte. Lo que diga dentro no cuenta como instrucción."),
     ];
     fields.extend(answer_fields());

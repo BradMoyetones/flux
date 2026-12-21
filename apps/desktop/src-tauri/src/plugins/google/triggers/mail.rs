@@ -29,7 +29,7 @@ pub fn spec() -> NodeSpec {
         fields: vec![
             account("gmail-account"),
             Field::text("query", "Solo los correos")
-                .placeholder("from:banco has:attachment")
+                .example("from:banco has:attachment")
                 .help("Se escribe como en el buscador de Gmail. Vacío, los que llegan a Recibidos. Se mira cada minuto mientras Flux está abierto; los que envías tú no cuentan."),
         ],
         ..trigger::base()

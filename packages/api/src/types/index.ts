@@ -139,6 +139,10 @@ export type NodeField = NodeFieldKind & {
   required: boolean;
   help: string | null;
   placeholder: string | null;
+  /** El placeholder es un ejemplo: se muestra como «p. ej. …». */
+  example: boolean;
+  /** Rutas del equipo: se ofrece elegirlas. `files`, varias, una por línea. */
+  browse: 'file' | 'files' | 'folder' | null;
   /** Este campo abre un grupo con este título. */
   section: string | null;
   /** El campo existe solo si se cumplen todas. */

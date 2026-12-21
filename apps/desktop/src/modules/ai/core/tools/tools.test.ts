@@ -23,7 +23,7 @@ vi.mock('@flux/api', () => ({
     },
 }));
 
-const base = { label: '', required: false, help: null, placeholder: null, section: null, when: [] };
+const base = { label: '', required: false, help: null, placeholder: null, example: false, browse: null, section: null, when: [] };
 const spec = (type: string, fields: NodeField[], extra: Partial<NodeSpec> = {}): NodeSpec => ({
     type,
     label: type,

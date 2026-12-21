@@ -4,7 +4,7 @@ import { activeFields, defaultConfig, fieldChoices, newConfig } from './specs';
 
 vi.mock('@flux/api', () => ({ api: {} }));
 
-const base = { label: '', required: false, help: null, placeholder: null, section: null, when: [] };
+const base = { label: '', required: false, help: null, placeholder: null, example: false, browse: null, section: null, when: [] };
 const action = {
     ...base, key: 'action', kind: 'select', default: 'send',
     options: [{ value: 'send', label: 'Enviar' }], retired: [{ value: 'old', label: 'Antigua' }],

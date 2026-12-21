@@ -25,7 +25,7 @@ pub fn spec() -> NodeSpec {
         fields: vec![
             Field::multiline("items", "Lista")
                 .required()
-                .placeholder("{{http_1.data.body.clientes}}")
+                .example("{{http_1.data.body.clientes}}")
                 .help("Una lista de otro nodo, o un elemento por línea. En cada vuelta, {{nodo.item}} es el elemento y {{nodo.number}} su número."),
             Field::number("parallel", "A la vez", 1)
                 .help("Cuántas vueltas corren al mismo tiempo, hasta 10. Con 1 van en orden, de una en una.")

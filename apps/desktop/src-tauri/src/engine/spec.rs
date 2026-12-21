@@ -84,6 +84,16 @@ pub struct NodeSpec {
     pub version: u64,
 }
 
+/// Un campo de rutas del equipo: la app le pone un botón para elegirlas.
+#[derive(Serialize, Clone, Copy, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Browse {
+    File,
+    /// Varios archivos, uno por línea.
+    Files,
+    Folder,
+}
+
 #[derive(Serialize, Clone)]
 pub struct Field {
     pub key: &'static str,
@@ -94,6 +104,9 @@ pub struct Field {
     pub required: bool,
     pub help: Option<&'static str>,
     pub placeholder: Option<&'static str>,
+    /// El placeholder es un ejemplo, no lo que pasa si se deja vacío: la app lo muestra como «p. ej. …».
+    pub example: bool,
+    pub browse: Option<Browse>,
     /// Este campo abre un grupo con este título.
     pub section: Option<&'static str>,
     /// El campo existe solo si se cumplen todas.
@@ -160,6 +173,8 @@ impl Field {
             required: false,
             help: None,
             placeholder: None,
+            example: false,
+            browse: None,
             section: None,
             when: Vec::new(),
         }
@@ -245,6 +260,18 @@ impl Field {
 
     pub fn placeholder(mut self, text: &'static str) -> Self {
         self.placeholder = Some(text);
+        self
+    }
+
+    pub fn browse(mut self, kind: Browse) -> Self {
+        self.browse = Some(kind);
+        self
+    }
+
+    /// Un valor de muestra: así no parece que el campo ya esté relleno.
+    pub fn example(mut self, text: &'static str) -> Self {
+        self.placeholder = Some(text);
+        self.example = true;
         self
     }
 

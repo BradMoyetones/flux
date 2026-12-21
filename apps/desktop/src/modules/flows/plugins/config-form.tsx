@@ -5,7 +5,6 @@ import { Input } from '@flux/ui/input';
 import { Label } from '@flux/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@flux/ui/select';
 import { Switch } from '@flux/ui/switch';
-import { Textarea } from '@flux/ui/textarea';
 import { AccountField } from '@/modules/connections/account-field';
 import { CONNECTORS } from '@/modules/connections/connectors';
 import { CasesField } from '../ui/components/cases-field';
@@ -15,6 +14,7 @@ import { AiModelField } from './ai-model-field';
 import { CodeField } from './code-field';
 import { activeFields, fieldChoices, fieldValue } from './specs';
 import { DateTimeField } from './date-time-field';
+import { ExpressionField } from './expression/expression-field';
 import { FolderField } from './folder-field';
 import { CronField, TimezoneField } from './schedule-fields';
 import { ScriptParamsField } from './script-params';
@@ -53,10 +53,13 @@ const CUSTOM_FIELDS: Record<string, React.ComponentType<CustomFieldProps>> = {
 export function ConfigForm({
     fields,
     config,
+    missing = [],
     onChange,
 }: {
     fields: NodeField[];
     config: Config;
+    /** Las claves de los obligatorios vacíos que hay que marcar. */
+    missing?: string[];
     onChange: (config: Config) => void;
 }) {
     const groups: { title: string | null; fields: NodeField[] }[] = [];
@@ -76,6 +79,7 @@ export function ConfigForm({
                 field={field}
                 value={fieldValue(fields, field.key, config)}
                 config={config}
+                invalid={missing.includes(field.key)}
                 onChange={(patch) => onChange({ ...config, ...patch })}
             />
         ));
@@ -117,16 +121,29 @@ interface FieldProps {
     field: NodeField;
     value: unknown;
     config: Config;
+    /** Obligatorio y vacío al querer probar el nodo. */
+    invalid?: boolean;
     onChange: (patch: Config) => void;
 }
+
+const REQUIRED = 'Rellena este campo para probar el nodo.';
+
+/** Un ejemplo se lee como tal, para que el campo no parezca ya relleno. */
+const hintOf = (field: NodeField) =>
+    field.placeholder ? (field.example ? `p. ej. ${field.placeholder}` : field.placeholder) : undefined;
 
 /** Los controles cortos van en la misma línea que su nombre. */
 const SHORT = ['toggle', 'select', 'number', 'dateTime'];
 
 function FieldRow(props: FieldProps) {
-    const { field, value, config, onChange } = props;
+    const { field, value, config, invalid, onChange } = props;
     const id = useId();
-    const help = field.help && <p className="text-[11px] leading-snug text-muted-foreground">{field.help}</p>;
+    const help = (
+        <>
+            {invalid && <p className="text-[11px] leading-snug text-destructive">{REQUIRED}</p>}
+            {field.help && <p className="text-[11px] leading-snug text-muted-foreground">{field.help}</p>}
+        </>
+    );
 
     if (field.kind === 'keyValue') {
         return (
@@ -175,9 +192,26 @@ function FieldRow(props: FieldProps) {
                 label={field.label}
                 value={String(value ?? '')}
                 lang={String(config.language ?? 'text')}
-                placeholder={field.placeholder ?? undefined}
+                placeholder={hintOf(field)}
                 help={help}
                 onChange={(code) => onChange({ [field.key]: code })}
+            />
+        );
+    }
+    // El texto y el JSON aceptan `{{ }}`: llevan su propio encabezado, con «Datos» y «Ampliar».
+    if (field.kind === 'text' || field.kind === 'json') {
+        return (
+            <ExpressionField
+                id={id}
+                label={field.label}
+                value={typeof value === 'string' ? value : value == null ? '' : JSON.stringify(value, null, 2)}
+                multiline={field.kind === 'text' && field.multiline}
+                json={field.kind === 'json'}
+                placeholder={hintOf(field)}
+                browse={field.browse}
+                invalid={invalid}
+                help={help}
+                onChange={(text) => onChange({ [field.key]: text })}
             />
         );
     }
@@ -187,7 +221,7 @@ function FieldRow(props: FieldProps) {
         </Label>
     );
     return (
-        <div className="space-y-1">
+        <div className="space-y-1" aria-invalid={invalid || undefined}>
             {SHORT.includes(field.kind) ? (
                 <div className="flex min-h-7 items-center justify-between gap-3">
                     {label}
@@ -206,7 +240,7 @@ function FieldRow(props: FieldProps) {
 
 function FieldControl({ id, field, value, config, onChange }: FieldProps & { id: string }) {
     const text = String(value ?? '');
-    const placeholder = field.placeholder ?? undefined;
+    const placeholder = hintOf(field);
     const set = (next: unknown) => onChange({ [field.key]: next });
 
     switch (field.kind) {
@@ -263,28 +297,6 @@ function FieldControl({ id, field, value, config, onChange }: FieldProps & { id:
                     className="font-mono md:text-xs"
                 />
             );
-        case 'json':
-            return (
-                <Textarea
-                    id={id}
-                    value={text}
-                    onChange={(e) => set(e.target.value)}
-                    placeholder={placeholder}
-                    className="min-h-16 font-mono md:text-xs"
-                />
-            );
-        case 'text':
-            if (field.multiline) {
-                return (
-                    <Textarea
-                        id={id}
-                        value={text}
-                        onChange={(e) => set(e.target.value)}
-                        placeholder={placeholder}
-                        className="min-h-16"
-                    />
-                );
-            }
     }
     return <Input id={id} value={text} onChange={(e) => set(e.target.value)} placeholder={placeholder} />;
 }
