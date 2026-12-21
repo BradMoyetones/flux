@@ -9,6 +9,7 @@ import { startHome, useHomeStore } from '@/modules/home/stores/home-store';
 import { openSettings } from '@/modules/settings/ui/screens';
 import { useShortcuts } from '@/shared/shortcuts';
 import { HOME_TAB, tabActions } from '@/shared/state/tabs';
+import { CommandPalette } from './command-palette';
 
 /** Los atajos que valen en cualquier pantalla. Los del editor están en él. */
 function useAppShortcuts() {
@@ -59,6 +60,7 @@ export default function App() {
             <main className="min-h-0 flex-1">
                 <Workspace />
             </main>
+            <CommandPalette />
         </div>
     );
 }

@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { useHotkeys } from '@mantine/hooks';
 import { isMac, isTyping } from './utils/platform';
 
@@ -31,6 +32,8 @@ export const SHORTCUT_GROUPS = {
 };
 
 export const SHORTCUTS = {
+    // Con la paleta abierta, la misma tecla la cierra.
+    commands: { group: 'app', label: 'Buscar una acción, un flujo o un ajuste', keys: ['mod+K'], when: 'unhandled' },
     newFlow: { group: 'app', label: 'Nuevo flujo', keys: ['mod+N'] },
     settings: { group: 'app', label: 'Abrir Ajustes', keys: ['mod+,'] },
     shortcuts: { group: 'app', label: 'Ver los atajos de teclado', keys: ['F1'] },
@@ -110,9 +113,27 @@ export const shortcutText = (id: ShortcutId) => shortcutKeys(id).join(isMac() ? 
 /** Algo abierto por encima, con sus propias teclas. */
 const OVERLAY = '[role=dialog],[role=alertdialog],[role=menu],[role=listbox]';
 
+type Action = (event: KeyboardEvent) => void;
+
+/** Los que alguien escucha ahora: lo que se puede hacer desde la pantalla abierta. */
+const connected = new Map<ShortcutId, Action>();
+
+/** Lo que hace ese atajo aquí y ahora, para ofrecerlo sin la tecla; nada si en esta pantalla no vale. */
+export function connectedShortcut(id: ShortcutId): (() => void) | undefined {
+    const action = connected.get(id);
+    return action && (() => action(new KeyboardEvent('keydown')));
+}
+
 /** Escucha esos atajos mientras el componente está montado. */
-export function useShortcuts(actions: Partial<Record<ShortcutId, (event: KeyboardEvent) => void>>) {
+export function useShortcuts(actions: Partial<Record<ShortcutId, Action>>) {
     const mod = isMac() ? 'meta' : 'ctrl';
+
+    useEffect(() => {
+        const mine = Object.entries(actions) as [ShortcutId, Action][];
+        mine.forEach(([id, action]) => connected.set(id, action));
+        return () => mine.forEach(([id, action]) => connected.get(id) === action && connected.delete(id));
+    });
+
     useHotkeys(
         (Object.keys(actions) as ShortcutId[]).flatMap((id) => {
             const { keys, when } = shortcutOf(id);

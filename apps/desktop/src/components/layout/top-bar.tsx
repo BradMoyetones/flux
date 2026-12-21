@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { Reorder } from 'motion/react';
 import { useStore } from 'zustand';
-import { ChevronDown, FolderOpen, Plug, Plus, Settings, X } from 'lucide-react';
+import { ChevronDown, FolderOpen, Plug, Plus, Search, Settings, X } from 'lucide-react';
 import { cn } from 'cn';
 import { api } from '@flux/api';
 import { Button } from '@flux/ui/button';
@@ -12,6 +12,7 @@ import { Logo } from '@/components/logo';
 import { InlineEdit } from '@/components/inline-edit';
 import { StatusIcon } from '@/components/status';
 import { Tip } from '@/components/tip';
+import { openCommands } from '@/modules/app/react/command-palette';
 import { useConnections } from '@/modules/connections/connectors';
 import { getFlowStore, isFlowTabDirty, useFlowDirty } from '@/modules/flows/core/use-flow-store';
 import { useHomeStore } from '@/modules/home/stores/home-store';
@@ -87,6 +88,11 @@ export function TopBar() {
                 </Button>
             </Tip>
             <div data-tauri-drag-region className="min-w-4 flex-1 self-stretch" />
+            <Tip text="Buscar comandos" keys={shortcutText('commands')}>
+                <Button variant="ghost" size="icon-sm" aria-label="Buscar comandos" onClick={openCommands}>
+                    <Search />
+                </Button>
+            </Tip>
             <Tip text={problem ? `${problem.name}: una cuenta necesita atención` : 'Conexiones'}>
                 <Button
                     variant="ghost"

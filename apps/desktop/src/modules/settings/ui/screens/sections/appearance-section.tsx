@@ -6,7 +6,7 @@ import { useColorTheme } from '@/shared/contexts/color-theme-provider';
 import { COLORS } from '@/shared/utils/themes';
 import { SectionCard, SettingRow } from '../../components/controls';
 
-const THEMES = [
+export const THEMES = [
     { value: 'light', label: 'Claro', icon: Sun },
     { value: 'dark', label: 'Oscuro', icon: Moon },
     { value: 'system', label: 'Sistema', icon: Monitor },

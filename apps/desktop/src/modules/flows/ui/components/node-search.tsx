@@ -4,20 +4,13 @@ import { Button } from '@flux/ui/button';
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from '@flux/ui/command';
 import { Popover, PopoverContent, PopoverTrigger } from '@flux/ui/popover';
 import { Tip } from '@/components/tip';
-import { plain } from '@/shared/utils/plain';
 import { shortcutText } from '@/shared/shortcuts';
+import { matches } from '@/shared/utils/search';
 import { boxOf } from '../../core/connections';
 import type { AppNode } from '../../core/flow-document';
 import { useFlowStore } from '../../core/use-flow-store';
 import { nodeIcon, useNodeSpecs } from '../../plugins/specs';
 import { useEditor, useEditorLayout } from '../use-editor';
-
-/** Primero los que se llaman así; después los que lo usan por dentro (una URL, un texto, otro nodo). */
-function matches(_: string, search: string, [title, ...inside]: string[] = []) {
-    const wanted = plain(search.trim());
-    if (plain(title).includes(wanted)) return 1;
-    return plain(inside.join(' ')).includes(wanted) ? 0.5 : 0;
-}
 
 /** Encontrar un nodo del flujo e ir a él. */
 export function NodeSearch() {
