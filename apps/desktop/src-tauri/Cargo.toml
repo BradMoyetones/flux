@@ -50,7 +50,7 @@ tracing = "0.1.44"
 tracing-subscriber = "0.3.23"
 rusqlite = { version = "0.40.2", features = ["bundled", "serde_json"] }
 keyring = "4.2"
-rmcp = { version = "3.16", default-features = false, features = ["auth", "client", "transport-streamable-http-client-reqwest", "reqwest-native-tls"] }
+rmcp = { version = "3.16", default-features = false, features = ["auth", "client", "transport-streamable-http-client-reqwest", "reqwest-native-tls", "transport-child-process"] }
 mail-builder = { version = "2.0.2", default-features = false }
 # La misma que ya trae Tauri.
 mime_guess = "2"
@@ -65,6 +65,8 @@ url = "2"
 zip = { version = "4", default-features = false, features = ["deflate-flate2"] }
 flate2 = "1"
 tar = "0.4"
+# La misma que ya trae rmcp: lanza los servidores MCP sin ventana de consola.
+process-wrap = { version = "11", features = ["tokio1"] }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-updater = "2"

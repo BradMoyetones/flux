@@ -3,6 +3,7 @@
 pub mod params;
 pub mod runtimes;
 
+use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -13,12 +14,15 @@ use tokio::process::Command;
 
 pub const SCRIPT: &str = "script";
 pub const PROGRAM: &str = "program";
+/// Un servidor MCP que se lanza con una orden.
+pub const MCP: &str = "mcp";
 
 /// Lo que se aprueba: si cambia una letra de lo que se ejecuta, hay que volver a aprobarlo.
 pub fn fingerprint(node_type: &str, config: &Value) -> Result<String, String> {
     let keys: &[&str] = match node_type {
         SCRIPT => &["language", "code"],
         PROGRAM => &["command", "folder"],
+        MCP => &["command"],
         _ => return Err(format!("«{node_type}» no ejecuta código")),
     };
     let mut hash = Sha256::new();
@@ -43,16 +47,33 @@ pub struct Ran {
 impl Ran {
     /// Lo último que escribió, que es donde suele estar el error.
     pub fn failure(&self) -> String {
-        let text = if self.stderr.trim().is_empty() { &self.stdout } else { &self.stderr };
-        let lines: Vec<&str> = text.trim_end().lines().collect();
-        let tail = lines[lines.len().saturating_sub(12)..].join("\n");
-        let tail = match tail.char_indices().rev().nth(1500) {
-            Some((i, _)) => format!("…{}", &tail[i..]),
-            None => tail,
-        };
+        let tail = tail(if self.stderr.trim().is_empty() { &self.stdout } else { &self.stderr });
         let code = self.code.map_or("sin código".into(), |c| format!("código {c}"));
         if tail.is_empty() { format!("Terminó con error ({code})") } else { format!("Terminó con error ({code}):\n{tail}") }
     }
+}
+
+/// Las últimas líneas de lo que escribió un programa, que es donde suele estar el error.
+pub fn tail(text: &str) -> String {
+    let lines: Vec<&str> = text.trim_end().lines().collect();
+    let tail = lines[lines.len().saturating_sub(12)..].join("\n");
+    match tail.char_indices().rev().nth(1500) {
+        Some((i, _)) => format!("…{}", &tail[i..]),
+        None => tail,
+    }
+}
+
+/// En Windows, `npx` es `npx.cmd`: Rust solo busca `.exe`, así que se busca como lo hace la terminal.
+pub fn resolve(program: &str) -> PathBuf {
+    let path = PathBuf::from(program);
+    if !cfg!(windows) || path.extension().is_some() || path.components().count() > 1 {
+        return path;
+    }
+    let path_var = crate::services::ai::claude_code::search_path();
+    std::env::split_paths(&path_var)
+        .flat_map(|dir| [".exe", ".cmd", ".bat", ".com"].map(|ext| dir.join(format!("{program}{ext}"))))
+        .find(|candidate| candidate.is_file())
+        .unwrap_or(path)
 }
 
 /// Lo ejecuta sin ventana, le pasa `stdin` y lo corta si se pasa del límite.
@@ -163,6 +184,14 @@ mod tests {
         );
         assert!(split_command("echo \"sin cerrar").is_err());
         assert!(split_command("   ").is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_program_is_found_like_the_terminal_finds_it() {
+        assert!(resolve("cmd").ends_with("cmd.exe"));
+        assert_eq!(resolve(r"C:\x\y"), std::path::PathBuf::from(r"C:\x\y"));
+        assert_eq!(resolve("no-existe-123"), std::path::PathBuf::from("no-existe-123"));
     }
 
     #[test]

@@ -101,8 +101,15 @@ pub struct GoogleAccount {
 pub struct McpServer {
     /// Con el que lo eligen los nodos.
     pub name: String,
+    /// Vacío si se lanza con una orden.
     pub url: String,
     pub access: McpAccess,
+    /// La orden que lo lanza en este equipo, si es de los que se lanzan así.
+    #[serde(default)]
+    pub command: String,
+    /// Los nombres de sus variables de entorno. Los valores van en el llavero.
+    #[serde(default)]
+    pub env: Vec<String>,
     /// Dónde va la clave, si tiene.
     #[serde(default)]
     pub header: String,
@@ -121,6 +128,8 @@ pub enum McpAccess {
     Key,
     /// Con una cuenta, en el navegador.
     Login,
+    /// Un programa de este equipo que Flux lanza con `command` y con el que habla por su entrada y su salida.
+    Command,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]

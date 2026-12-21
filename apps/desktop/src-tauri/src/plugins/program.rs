@@ -49,7 +49,7 @@ impl NodePlugin for ProgramPlugin {
     async fn execute(&self, Call { config, .. }: Call<'_>) -> Result<Output, Failure> {
         check_allowed(&self.app, PROGRAM, config)?;
         let parts = scripts::split_command(config["command"].as_str().unwrap_or_default()).map_err(Failure::permanent)?;
-        let mut command = Command::new(&parts[0]);
+        let mut command = Command::new(scripts::resolve(&parts[0]));
         command.args(&parts[1..]);
         match config["folder"].as_str().map(str::trim).filter(|f| !f.is_empty()) {
             Some(folder) if !Path::new(folder).is_dir() => return Err(Failure::permanent(format!("No existe la carpeta «{folder}»"))),

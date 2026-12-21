@@ -1,32 +1,49 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type ClipboardEvent, type FormEvent } from 'react';
 import { toast } from 'sonner';
 import { cn } from 'cn';
-import { ChevronDown, Plus, RotateCcw, Trash2, Wrench } from 'lucide-react';
+import { ChevronDown, Plus, RotateCcw, Trash2, Wrench, X } from 'lucide-react';
 import { api, type McpPermission, type McpServer, type McpTool, type NewMcpServer } from '@flux/api';
 import { Button } from '@flux/ui/button';
 import { Input } from '@flux/ui/input';
 import { Label } from '@flux/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@flux/ui/select';
 import { Spinner } from '@flux/ui/spinner';
+import { Tabs, TabsList, TabsTrigger } from '@flux/ui/tabs';
 import { confirmAction } from '@/components/confirm-dialog';
 import { TONE_DOT, whoUses } from '@/modules/connections/connector';
 import { useUserStore } from '@/shared/stores/user-store';
 import { errorMessage } from '@/shared/utils/error-message';
+import { readServerJson } from './claude-config';
 
-const EMPTY: NewMcpServer = { name: '', url: '', header: '', key: '' };
+const EMPTY: NewMcpServer = { name: '', url: '', header: '', key: '', command: '', env: [] };
 
-const ACCESS = { open: 'Sin clave', key: 'Con clave', login: 'Con tu cuenta' } as const;
+const ACCESS = { open: 'Sin clave', key: 'Con clave', login: 'Con tu cuenta', command: 'En este equipo' } as const;
+
+/** Dónde está el servidor: en una dirección, o es un programa que Flux lanza aquí. */
+type Where = 'url' | 'command';
 
 /** Conectar, revisar y quitar servidores MCP, y decidir qué puede usar un agente sin preguntar. */
 export function McpServers() {
     const servers = useUserStore((s) => s.mcp);
     const [form, setForm] = useState(EMPTY);
+    const [where, setWhere] = useState<Where>('url');
     /** Se está conectando: si pide una cuenta, espera a que la persona acepte en el navegador. */
-    const [waiting, setWaiting] = useState(false);
+    const [waiting, setWaiting] = useState<Where | null>(null);
     const [open, setOpen] = useState<string | null>(null);
 
     const connect = async (server: NewMcpServer) => {
-        setWaiting(true);
+        if (server.command) {
+            const ok = await confirmAction({
+                title: `Ejecutar «${server.name.trim()}» en este equipo`,
+                message:
+                    `Flux ejecutará «${server.command.trim()}» con los permisos de tu usuario cada vez que use el servidor: ` +
+                    'puede leer y cambiar tus archivos y conectarse a internet. Conéctalo solo si confías en quien lo hizo. ' +
+                    'Si la orden cambia, tendrás que permitirla de nuevo.',
+                action: 'Ejecutar y conectar',
+            });
+            if (!ok) return;
+        }
+        setWaiting(server.command ? 'command' : 'url');
         try {
             await api.mcp.connect(server);
             toast.success(`«${server.name.trim()}» está conectado`);
@@ -34,18 +51,41 @@ export function McpServers() {
         } catch (e) {
             toast.error(errorMessage(e));
         } finally {
-            setWaiting(false);
+            setWaiting(null);
         }
     };
 
     const submit = (e: FormEvent) => {
         e.preventDefault();
-        void connect(form);
+        void connect(
+            where === 'command'
+                ? { ...EMPTY, name: form.name, command: form.command, env: form.env }
+                : { ...form, command: '', env: [] }
+        );
     };
+
+    // Casi todos los servidores dan su configuración en JSON: pegada, se reparte en los campos.
+    const paste = (e: ClipboardEvent<HTMLInputElement>) => {
+        const pasted = readServerJson(e.clipboardData.getData('text'));
+        if (!pasted) return;
+        e.preventDefault();
+        setForm((f) => ({
+            ...f,
+            name: f.name || pasted.name,
+            command: pasted.command,
+            url: pasted.url,
+            env: pasted.env,
+        }));
+        setWhere(pasted.command ? 'command' : 'url');
+        toast.success('Configuración leída: revisa los campos y conecta');
+    };
+
+    const setEnv = (i: number, patch: Partial<NewMcpServer['env'][number]>) =>
+        setForm((f) => ({ ...f, env: f.env.map((v, j) => (j === i ? { ...v, ...patch } : v)) }));
 
     // Con clave hay que escribirla otra vez; con cuenta basta volver a pasar por el navegador.
     const reconnect = ({ name, url, header, access }: McpServer) =>
-        access === 'key' ? setForm({ name, url, header, key: '' }) : connect({ name, url, header, key: '' });
+        access === 'key' ? setForm({ ...EMPTY, name, url, header }) : connect({ ...EMPTY, name, url, header });
 
     const remove = async ({ name }: McpServer) => {
         const users = await api.nodes.connectorUsers('mcp').catch(() => []);
@@ -71,13 +111,22 @@ export function McpServers() {
                         />
                         <div className="min-w-0 flex-1">
                             <p className="truncate text-sm font-medium">{server.name}</p>
-                            <p className="truncate text-xs text-muted-foreground" title={server.url}>
+                            <p className="truncate text-xs text-muted-foreground" title={server.url || server.command}>
                                 {server.expired ? 'Ya no acepta la clave o el permiso' : ACCESS[server.access]} ·{' '}
-                                {server.url}
+                                {server.access === 'command' ? (
+                                    <span className="font-mono">{server.command}</span>
+                                ) : (
+                                    server.url
+                                )}
                             </p>
                         </div>
                         {server.expired ? (
-                            <Button variant="outline" size="sm" disabled={waiting} onClick={() => reconnect(server)}>
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                disabled={waiting !== null}
+                                onClick={() => reconnect(server)}
+                            >
                                 <RotateCcw />
                                 Conectar de nuevo
                             </Button>
@@ -100,7 +149,7 @@ export function McpServers() {
                             size="icon-sm"
                             aria-label={`Quitar ${server.name}`}
                             title="Quitar"
-                            disabled={waiting}
+                            disabled={waiting !== null}
                             onClick={() => remove(server)}
                         >
                             <Trash2 />
@@ -114,7 +163,9 @@ export function McpServers() {
                 <div className="flex items-center gap-3 rounded-lg border border-dashed p-3" role="status">
                     <Spinner />
                     <p className="min-w-0 flex-1 text-xs text-muted-foreground">
-                        Conectando. Si el servidor pide una cuenta, entra y acepta en el navegador.
+                        {waiting === 'command'
+                            ? 'Arrancando el servidor. La primera vez puede tardar mientras descarga lo que necesita.'
+                            : 'Conectando. Si el servidor pide una cuenta, entra y acepta en el navegador.'}
                     </p>
                     <Button variant="outline" size="sm" onClick={() => api.mcp.cancel()}>
                         Cancelar
@@ -122,6 +173,12 @@ export function McpServers() {
                 </div>
             ) : (
                 <form onSubmit={submit} className="flex flex-col gap-3 rounded-lg border border-dashed p-3">
+                    <Tabs value={where} onValueChange={(value) => setWhere(value as Where)}>
+                        <TabsList className="w-full">
+                            <TabsTrigger value="url">Por dirección</TabsTrigger>
+                            <TabsTrigger value="command">En este equipo</TabsTrigger>
+                        </TabsList>
+                    </Tabs>
                     <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
                         <Field id="mcp-name" label="Nombre">
                             <Input
@@ -133,42 +190,121 @@ export function McpServers() {
                                 onChange={(e) => setForm({ ...form, name: e.target.value })}
                             />
                         </Field>
-                        <Field id="mcp-url" label="Dirección">
-                            <Input
-                                id="mcp-url"
-                                required
-                                type="url"
-                                placeholder="https://mcp.ejemplo.com/mcp"
-                                value={form.url}
-                                onChange={(e) => setForm({ ...form, url: e.target.value })}
-                            />
-                        </Field>
+                        {where === 'url' ? (
+                            <Field id="mcp-url" label="Dirección">
+                                <Input
+                                    id="mcp-url"
+                                    required
+                                    type="url"
+                                    placeholder="https://mcp.ejemplo.com/mcp"
+                                    value={form.url}
+                                    onPaste={paste}
+                                    onChange={(e) => setForm({ ...form, url: e.target.value })}
+                                />
+                            </Field>
+                        ) : (
+                            <Field id="mcp-command" label="Orden">
+                                <Input
+                                    id="mcp-command"
+                                    required
+                                    spellCheck={false}
+                                    autoComplete="off"
+                                    className="font-mono md:text-xs"
+                                    placeholder="npx -y @modelcontextprotocol/server-filesystem C:\Users\tú\Documentos"
+                                    value={form.command}
+                                    onPaste={paste}
+                                    onChange={(e) => setForm({ ...form, command: e.target.value })}
+                                />
+                            </Field>
+                        )}
                     </div>
-                    <div className="grid gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-                        <Field id="mcp-key" label="Clave (opcional)">
-                            <Input
-                                id="mcp-key"
-                                type="password"
-                                autoComplete="off"
-                                placeholder="Si el servidor te dio una"
-                                value={form.key}
-                                onChange={(e) => setForm({ ...form, key: e.target.value })}
-                            />
-                        </Field>
-                        <Field id="mcp-header" label="Va en la cabecera">
-                            <Input
-                                id="mcp-header"
-                                placeholder="Authorization"
-                                disabled={!form.key}
-                                value={form.header}
-                                onChange={(e) => setForm({ ...form, header: e.target.value })}
-                            />
-                        </Field>
-                    </div>
-                    <p className="text-xs text-muted-foreground">
-                        Sin clave, Flux entra directamente o, si el servidor pide una cuenta, abre el navegador para que
-                        aceptes. La clave y el permiso se guardan en el llavero del sistema.
-                    </p>
+                    {where === 'url' ? (
+                        <>
+                            <div className="grid gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+                                <Field id="mcp-key" label="Clave (opcional)">
+                                    <Input
+                                        id="mcp-key"
+                                        type="password"
+                                        autoComplete="off"
+                                        placeholder="Si el servidor te dio una"
+                                        value={form.key}
+                                        onChange={(e) => setForm({ ...form, key: e.target.value })}
+                                    />
+                                </Field>
+                                <Field id="mcp-header" label="Va en la cabecera">
+                                    <Input
+                                        id="mcp-header"
+                                        placeholder="Authorization"
+                                        disabled={!form.key}
+                                        value={form.header}
+                                        onChange={(e) => setForm({ ...form, header: e.target.value })}
+                                    />
+                                </Field>
+                            </div>
+                            <p className="text-xs text-muted-foreground">
+                                Sin clave, Flux entra directamente o, si el servidor pide una cuenta, abre el navegador
+                                para que aceptes. La clave y el permiso se guardan en el llavero del sistema.
+                            </p>
+                        </>
+                    ) : (
+                        <>
+                            <div role="group" aria-labelledby="mcp-env" className="flex flex-col gap-1.5">
+                                <div className="flex items-center justify-between gap-3">
+                                    <span id="mcp-env" className="text-xs font-medium">
+                                        Variables de entorno (opcional)
+                                    </span>
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="sm"
+                                        className="h-6 px-1.5 text-xs"
+                                        onClick={() => setForm({ ...form, env: [...form.env, { key: '', value: '' }] })}
+                                    >
+                                        <Plus />
+                                        Añadir
+                                    </Button>
+                                </div>
+                                {form.env.map((v, i) => (
+                                    <div key={i} className="flex gap-1">
+                                        <Input
+                                            aria-label="Nombre de la variable"
+                                            placeholder="API_KEY"
+                                            spellCheck={false}
+                                            className="min-w-0 flex-1 font-mono md:text-xs"
+                                            value={v.key}
+                                            onChange={(e) => setEnv(i, { key: e.target.value })}
+                                        />
+                                        <Input
+                                            aria-label={`Valor de ${v.key || 'la variable'}`}
+                                            type="password"
+                                            autoComplete="off"
+                                            placeholder="Valor"
+                                            className="min-w-0 flex-[2]"
+                                            value={v.value}
+                                            onChange={(e) => setEnv(i, { value: e.target.value })}
+                                        />
+                                        <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="icon"
+                                            aria-label={`Quitar ${v.key || 'la variable'}`}
+                                            onClick={() =>
+                                                setForm({ ...form, env: form.env.filter((_, j) => j !== i) })
+                                            }
+                                        >
+                                            <X />
+                                        </Button>
+                                    </div>
+                                ))}
+                            </div>
+                            <p className="text-xs text-muted-foreground">
+                                Flux lanza esta orden en tu equipo cada vez que usa el servidor y habla con él por su
+                                entrada y su salida. Es la que dan sus instrucciones como «command» y «args»; también
+                                puedes pegar aquí el JSON de su configuración. Las variables se guardan en el llavero
+                                del sistema.
+                            </p>
+                        </>
+                    )}
                     <Button type="submit" className="self-start">
                         <Plus />
                         Conectar
