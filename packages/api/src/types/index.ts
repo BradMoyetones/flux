@@ -357,7 +357,8 @@ export interface GoogleConfig {
 }
 
 /** Cómo entra Flux en un servidor MCP. La clave o el permiso van en el llavero. */
-export type McpAccess = 'open' | 'key' | 'login';
+/** `command`: un programa de este equipo que Flux lanza con `McpServer.command`. */
+export type McpAccess = 'open' | 'key' | 'login' | 'command';
 
 /** Lo que la persona decidió sobre una herramienta. Sin decidir, un agente pide permiso si puede cambiar algo. */
 export type McpPermission = 'allow' | 'ask' | 'block';
@@ -368,6 +369,10 @@ export interface McpServer {
   access: McpAccess;
   /** Dónde va la clave, si tiene. */
   header: string;
+  /** La orden que lo lanza, si es de este equipo. */
+  command: string;
+  /** Los nombres de sus variables de entorno; los valores están en el llavero. */
+  env: string[];
   tools: Record<string, McpPermission>;
   /** Ya no acepta la clave o el permiso: hay que conectarlo otra vez. */
   expired: boolean;
@@ -397,6 +402,9 @@ export interface NewMcpServer {
   header: string;
   /** Vacío: sin clave, o con una cuenta si el servidor la pide. */
   key: string;
+  /** Si no está vacía, Flux lo lanza en este equipo con esta orden y `url`, `header` y `key` no cuentan. */
+  command: string;
+  env: { key: string; value: string }[];
 }
 
 export interface AppConfig {

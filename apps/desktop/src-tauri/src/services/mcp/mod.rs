@@ -1,19 +1,23 @@
-//! Un servidor MCP: otro programa, remoto o en este equipo, que ofrece herramientas por HTTP.
+//! Un servidor MCP: otro programa que ofrece herramientas, por HTTP o lanzado en este equipo con una orden.
 
 pub mod connections;
 mod login;
 
 use std::collections::HashMap;
 use std::future::Future;
+use std::process::Stdio;
 use std::time::Duration;
 
 use reqwest::header::{HeaderName, HeaderValue};
 use rmcp::model::{CallToolRequestParams, CallToolResult, ContentBlock, Tool};
 use rmcp::service::{RoleClient, RunningService};
 use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
-use rmcp::transport::StreamableHttpClientTransport;
+use rmcp::transport::{StreamableHttpClientTransport, TokioChildProcess};
 use rmcp::ServiceExt;
 use serde_json::{json, Map, Value};
+use tokio::io::AsyncReadExt;
+
+use crate::services::scripts;
 
 /// Lo que se espera a una herramienta, contando conectar.
 const TIMEOUT: Duration = Duration::from_secs(120);
@@ -21,9 +25,10 @@ const TIMEOUT: Duration = Duration::from_secs(120);
 /// Con esto empieza el motivo si no acepta la clave.
 pub const REJECTED: &str = "Pide una clave o la que tiene no vale";
 
-pub struct Server {
-    pub url: String,
-    pub headers: Vec<(String, String)>,
+pub enum Server {
+    Http { url: String, headers: Vec<(String, String)> },
+    /// Habla por la entrada y la salida del programa: `line` es la orden ya separada.
+    Command { line: Vec<String>, env: Vec<(String, String)> },
 }
 
 impl Server {
@@ -54,17 +59,76 @@ impl Server {
         tokio::time::timeout(TIMEOUT, work).await.map_err(late)?
     }
 
-    // shortcut: cada uso abre su conexión; guardarla si un servidor necesita recordar algo entre dos usos.
+    // shortcut: cada uso abre su conexión (y lanza el programa); guardarla si un servidor necesita recordar algo entre dos usos o tarda en arrancar.
     async fn connect(&self) -> Result<RunningService<RoleClient, ()>, String> {
-        let header = |(name, value): &(String, String)| {
-            let parsed = (HeaderName::try_from(name.as_str()).ok(), HeaderValue::try_from(value.as_str()).ok());
-            let (Some(name), Some(value)) = parsed else { return Err(format!("La cabecera «{name}» no es válida")) };
-            Ok((name, value))
-        };
-        let headers: HashMap<_, _> = self.headers.iter().map(header).collect::<Result<_, _>>()?;
-        let config = StreamableHttpClientTransportConfig::with_uri(self.url.as_str()).custom_headers(headers);
-        let transport = StreamableHttpClientTransport::from_config(config);
-        ().serve(transport).await.map_err(|e| format!("No se pudo conectar con el servidor MCP de {}. {}", self.url, reason(&e.to_string().replace(&self.url, ""))))
+        match self {
+            Self::Http { url, headers } => http(url, headers).await,
+            Self::Command { line, env } => launch(line, env).await,
+        }
+    }
+}
+
+async fn http(url: &str, headers: &[(String, String)]) -> Result<RunningService<RoleClient, ()>, String> {
+    let header = |(name, value): &(String, String)| {
+        let parsed = (HeaderName::try_from(name.as_str()).ok(), HeaderValue::try_from(value.as_str()).ok());
+        let (Some(name), Some(value)) = parsed else { return Err(format!("La cabecera «{name}» no es válida")) };
+        Ok((name, value))
+    };
+    let headers: HashMap<_, _> = headers.iter().map(header).collect::<Result<_, _>>()?;
+    let config = StreamableHttpClientTransportConfig::with_uri(url).custom_headers(headers);
+    let transport = StreamableHttpClientTransport::from_config(config);
+    ().serve(transport).await.map_err(|e| format!("No se pudo conectar con el servidor MCP de {url}. {}", reason(&e.to_string().replace(url, ""))))
+}
+
+/// Lo único del entorno de Flux que recibe un servidor, además de sus variables: las mismas que pasa el
+/// SDK oficial (`getDefaultEnvironment`), para que no vea claves que no son suyas.
+/// https://github.com/modelcontextprotocol/typescript-sdk/blob/main/src/client/stdio.ts
+#[cfg(windows)]
+const INHERITED: &[&str] = &[
+    "APPDATA", "HOMEDRIVE", "HOMEPATH", "LOCALAPPDATA", "PROCESSOR_ARCHITECTURE", "SYSTEMDRIVE", "SYSTEMROOT", "TEMP", "USERNAME", "USERPROFILE", "PROGRAMFILES",
+];
+#[cfg(not(windows))]
+const INHERITED: &[&str] = &["HOME", "LOGNAME", "SHELL", "TERM", "USER"];
+
+/// Lanza el programa en su propio Job Object (Windows) o grupo (Unix): al cerrar, rmcp lo corta con
+/// todo lo que lanzó, como el servidor que arranca `npx`.
+async fn launch(line: &[String], env: &[(String, String)]) -> Result<RunningService<RoleClient, ()>, String> {
+    let shown = line.iter().map(|part| if part.contains(char::is_whitespace) { format!("\"{part}\"") } else { part.clone() }).collect::<Vec<_>>().join(" ");
+    let mut command = tokio::process::Command::new(scripts::resolve(&line[0]));
+    command
+        .args(&line[1..])
+        .env_clear()
+        .envs(INHERITED.iter().filter_map(|key| Some((*key, std::env::var_os(key)?))))
+        .env("PATH", crate::services::ai::claude_code::search_path())
+        .envs(env.iter().cloned());
+    #[allow(unused_mut)]
+    let mut wrapped = process_wrap::tokio::CommandWrap::from(command);
+    // Con su envoltorio y no directo en la orden: el del Job Object pisaría la bandera.
+    #[cfg(windows)]
+    wrapped.wrap(process_wrap::tokio::CreationFlags(0x0800_0000)); // CREATE_NO_WINDOW
+    let (transport, stderr) = TokioChildProcess::builder(wrapped).stderr(Stdio::piped()).spawn().map_err(|e| match e.kind() {
+        std::io::ErrorKind::NotFound => format!("No encuentro «{}» en este equipo: instálalo o escribe su ruta completa", line[0]),
+        _ => format!("No pude ejecutar «{shown}»: {e}"),
+    })?;
+    // Lo que escribe en su salida de errores explica por qué no arrancó.
+    let said = tokio::spawn(async move {
+        let mut text = String::new();
+        if let Some(mut stderr) = stderr {
+            let _ = stderr.read_to_string(&mut text).await;
+        }
+        text
+    });
+    match ().serve(transport).await {
+        Ok(client) => Ok(client),
+        Err(_) => {
+            let said = tokio::time::timeout(Duration::from_secs(3), said).await.ok().and_then(Result::ok).unwrap_or_default();
+            let said = scripts::tail(&said);
+            Err(if said.is_empty() {
+                format!("«{shown}» no respondió como un servidor MCP: comprueba que es la orden que indica el servidor")
+            } else {
+                format!("«{shown}» no arrancó como un servidor MCP:\n{said}")
+            })
+        }
     }
 }
 
@@ -104,7 +168,7 @@ mod tests {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}/mcp", listener.local_addr().unwrap());
-        let server = Server { url, headers: vec![] };
+        let server = Server::Http { url, headers: vec![] };
         for (status, expected) in [("401 Unauthorized", "revisa la clave"), ("404 Not Found", "404")] {
             let reply = async {
                 let (mut socket, _) = listener.accept().await.unwrap();

@@ -4,7 +4,7 @@ import type { ConnectedAccount, Connector } from '@/modules/connections/connecto
 import { useUserStore } from '@/shared/stores/user-store';
 import { McpServers } from './mcp-servers';
 
-const shown = ({ name, url, expired }: McpServer): ConnectedAccount =>
+const shown = ({ name, url, command, expired }: McpServer): ConnectedAccount =>
     expired
         ? {
               id: name,
@@ -12,7 +12,7 @@ const shown = ({ name, url, expired }: McpServer): ConnectedAccount =>
               tone: 'danger',
               detail: 'Ya no acepta la clave o el permiso: conéctalo de nuevo',
           }
-        : { id: name, status: 'Conectado', tone: 'success', detail: url };
+        : { id: name, status: 'Conectado', tone: 'success', detail: url || command };
 
 export const mcp: Connector = {
     id: 'mcp',

@@ -174,7 +174,7 @@ impl Google {
     pub async fn mcp(&self, email: &str, service: Service) -> Result<Server, String> {
         self.session(email, service)?;
         let token = self.token(email, None).await?;
-        Ok(Server { url: at(service.mcp()), headers: vec![("Authorization".into(), format!("Bearer {token}"))] })
+        Ok(Server::Http { url: at(service.mcp()), headers: vec![("Authorization".into(), format!("Bearer {token}"))] })
     }
 
     /// El token de acceso de una cuenta. `stale`: el que Google acaba de rechazar.

@@ -8,15 +8,16 @@ use reqwest::Url;
 use rmcp::model::Tool;
 use rmcp::transport::auth::{AuthError, AuthorizationManager};
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
-use tauri::AppHandle;
+use serde_json::{json, Map, Value};
+use tauri::{AppHandle, Manager};
 
 use super::login::{self, Store};
 use super::{Server, REJECTED};
 use crate::errors::AppError;
 use crate::services::browser::Attempt;
 use crate::services::notifications::notify_session_disconnect;
-use crate::state::{McpAccess, McpPermission, McpServer};
+use crate::services::scripts::{self, split_command, MCP};
+use crate::state::{AppState, McpAccess, McpPermission, McpServer};
 use crate::storage::config::ConfigService;
 use crate::storage::secrets::Secrets;
 
@@ -34,10 +35,24 @@ pub struct Connections {
 #[derive(Deserialize)]
 pub struct NewServer {
     name: String,
+    #[serde(default)]
     url: String,
     /// Dónde va la clave. Vacío, en `Authorization`.
+    #[serde(default)]
     header: String,
+    #[serde(default)]
     key: String,
+    /// Si no está vacía, se lanza en este equipo con esta orden, y `url`, `header` y `key` no cuentan.
+    #[serde(default)]
+    command: String,
+    #[serde(default)]
+    env: Vec<EnvVar>,
+}
+
+#[derive(Deserialize)]
+pub struct EnvVar {
+    key: String,
+    value: String,
 }
 
 /// Una herramienta y lo que la persona decidió sobre ella.
@@ -96,6 +111,9 @@ impl Connections {
         if name.is_empty() || name.chars().count() > 60 || name.contains(char::is_control) {
             return Err(AppError::InvalidConfig("Escribe un nombre corto para el servidor".into()));
         }
+        if !new.command.trim().is_empty() {
+            return self.launched(name, new.command.trim(), new.env).await;
+        }
         if !Url::parse(url).is_ok_and(|url| ["http", "https"].contains(&url.scheme())) {
             return Err(AppError::InvalidConfig("La dirección debe empezar por https://, o por http:// si está en este equipo".into()));
         }
@@ -105,7 +123,7 @@ impl Connections {
         }
 
         let header = if new.header.trim().is_empty() { AUTHORIZATION } else { new.header.trim() };
-        let server = |headers| Server { url: url.into(), headers };
+        let server = |headers| Server::Http { url: url.into(), headers };
         let access = if !key.is_empty() {
             server(vec![(header.into(), sent(header, key))]).tools().await.map_err(AppError::Connection)?;
             self.secrets(name).update(|secrets| {
@@ -132,15 +150,55 @@ impl Connections {
         let header = if access == McpAccess::Key { header.to_string() } else { String::new() };
         self.change(|servers| {
             servers.retain(|s| s.name != name);
-            servers.push(McpServer { name: name.into(), url: url.into(), access, header, tools, expired: false });
+            servers.push(McpServer { name: name.into(), url: url.into(), access, header, tools, expired: false, command: String::new(), env: vec![] });
             servers.sort_by_key(|s| s.name.to_lowercase());
         })
+    }
+
+    /// Uno que se lanza en este equipo. Conectarlo es dar permiso a esa orden: si cambia fuera de
+    /// Flux (en el archivo de ajustes), no se lanza hasta volver a conectarlo.
+    async fn launched(&self, name: &str, command: &str, env: Vec<EnvVar>) -> Result<(), AppError> {
+        let line = split_command(command).map_err(AppError::InvalidConfig)?;
+        let before = self.find(name);
+        if before.as_ref().is_some_and(|before| before.command != command) {
+            return Err(AppError::InvalidConfig(format!("Ya hay un servidor «{name}». Ponle otro nombre")));
+        }
+        let mut vars = Vec::new();
+        for EnvVar { key, value } in env {
+            let key = key.trim().to_string();
+            if key.is_empty() {
+                continue;
+            }
+            if key.contains(['=', '\0']) || key.contains(char::is_whitespace) {
+                return Err(AppError::InvalidConfig(format!("«{key}» no vale como nombre de variable")));
+            }
+            vars.push((key, value));
+        }
+        Server::Command { line, env: vars.clone() }.tools().await.map_err(AppError::Connection)?;
+        self.secrets(name).update(|secrets| {
+            secrets.clear();
+            secrets.extend(vars.iter().map(|(key, value)| (env_key(key), value.clone())));
+            Ok(())
+        })?;
+        self.db().allow_script(&fingerprint(command))?;
+        let tools = before.map(|before| before.tools).unwrap_or_default();
+        let names = vars.into_iter().map(|(key, _)| key).collect();
+        self.change(|servers| {
+            servers.retain(|s| s.name != name);
+            let access = McpAccess::Command;
+            servers.push(McpServer { name: name.into(), url: String::new(), access, header: String::new(), tools, expired: false, command: command.into(), env: names });
+            servers.sort_by_key(|s| s.name.to_lowercase());
+        })
+    }
+
+    fn db(&self) -> Arc<crate::storage::db::Db> {
+        Arc::clone(&self.app.state::<Arc<AppState>>().db)
     }
 
     async fn enter(&self, name: &str, url: &str) -> Result<(), String> {
         let manager = login::ask(&self.app, url, Store::new(self.secrets(name))).await?;
         let token = manager.get_access_token().await.map_err(|e| login::explain(&e))?;
-        Server { url: url.into(), headers: vec![bearer(&token)] }.tools().await?;
+        Server::Http { url: url.into(), headers: vec![bearer(&token)] }.tools().await?;
         self.logins.lock().await.insert(name.into(), manager);
         Ok(())
     }
@@ -191,6 +249,7 @@ impl Connections {
             return Err(closed(name));
         }
         let headers = match server.access {
+            McpAccess::Command => return Ok((server.clone(), self.command(&server)?)),
             McpAccess::Open => vec![],
             McpAccess::Key => {
                 let key = self.secrets(name).get(KEY).map_err(|e| e.to_string())?.ok_or_else(|| closed(name))?;
@@ -198,8 +257,22 @@ impl Connections {
             }
             McpAccess::Login => vec![bearer(&self.token(&server).await?)],
         };
-        let reachable = Server { url: server.url.clone(), headers };
+        let reachable = Server::Http { url: server.url.clone(), headers };
         Ok((server, reachable))
+    }
+
+    fn command(&self, server: &McpServer) -> Result<Server, String> {
+        let name = &server.name;
+        if !self.db().script_allowed(&fingerprint(&server.command)).map_err(|e| e.to_string())? {
+            return Err(format!("La orden de «{name}» cambió fuera de Flux. Para permitirla, conéctalo de nuevo en Ajustes › Conexiones"));
+        }
+        let secrets = self.secrets(name);
+        let env = server
+            .env
+            .iter()
+            .map(|key| Ok((key.clone(), secrets.get(&env_key(key)).map_err(|e| e.to_string())?.unwrap_or_default())))
+            .collect::<Result<_, String>>()?;
+        Ok(Server::Command { line: split_command(&server.command)?, env })
     }
 
     async fn token(&self, server: &McpServer) -> Result<String, String> {
@@ -247,6 +320,14 @@ impl Connections {
     fn change(&self, change: impl FnOnce(&mut Vec<McpServer>)) -> Result<(), AppError> {
         self.config.update(&self.app, |c| change(&mut c.mcp))
     }
+}
+
+fn env_key(key: &str) -> String {
+    format!("env:{key}")
+}
+
+fn fingerprint(command: &str) -> String {
+    scripts::fingerprint(MCP, &json!({ "command": command })).expect("MCP es un tipo que se ejecuta")
 }
 
 fn closed(name: &str) -> String {
