@@ -16,6 +16,12 @@
 @layer base {
     * {
         @apply border-border outline-ring/50;
+        scrollbar-width: thin;
+    }
+
+    /* Lo que no va en un ScrollArea (editores, bloques de código, diálogos) usa una barra fina del mismo color. */
+    :root {
+        scrollbar-color: var(--border) transparent;
     }
 
     /* Un solo fondo para la barra superior y los laterales. Con material del sistema es translúcido. */

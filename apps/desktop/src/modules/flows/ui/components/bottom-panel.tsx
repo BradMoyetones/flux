@@ -21,6 +21,7 @@ import { api, type NodeRunData, type NodeStatus, type RunDetail, type RunRecord 
 import { Button } from '@flux/ui/button';
 import { Empty, EmptyDescription } from '@flux/ui/empty';
 import type { usePanelRef } from '@flux/ui/resizable';
+import { ScrollArea } from '@flux/ui/scroll-area';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@flux/ui/tabs';
 import { confirmAction } from '@/components/confirm-dialog';
 import { ScrollRow } from '@/components/scroll-row';
@@ -235,58 +236,62 @@ function Runs() {
 
     return (
         <div className="grid h-full grid-cols-[190px_210px_minmax(0,1fr)] divide-x">
-            <div className="overflow-y-auto p-1" role="group" aria-label="Ejecuciones guardadas">
-                {live && (
-                    <button
-                        type="button"
-                        aria-current={!runId}
-                        className={row(!runId)}
-                        onClick={() => arrange({ run: null })}
-                    >
-                        <StatusIcon
-                            status={isExecuting ? 'running' : 'success'}
-                            className={isExecuting ? '' : 'text-muted-foreground'}
-                        />
-                        {isExecuting ? 'En marcha' : 'Pruebas'}
-                    </button>
-                )}
-                {runs
-                    // La que está en marcha ya tiene su fila.
-                    .filter((r) => !(isExecuting && r.status === 'running'))
-                    .map((r) => (
+            <ScrollArea className="min-h-0">
+                <div className="p-1" role="group" aria-label="Ejecuciones guardadas">
+                    {live && (
                         <button
-                            key={r.id}
                             type="button"
-                            aria-current={runId === r.id}
-                            className={row(runId === r.id)}
-                            onClick={() => arrange({ run: r.id })}
+                            aria-current={!runId}
+                            className={row(!runId)}
+                            onClick={() => arrange({ run: null })}
                         >
-                            <StatusIcon status={r.status} />
-                            <span className="flex-1 truncate tabular-nums">
-                                {clock(r.startedAt)}{' '}
-                                <span className="text-xs text-muted-foreground">{ago(r.startedAt)}</span>
+                            <StatusIcon
+                                status={isExecuting ? 'running' : 'success'}
+                                className={isExecuting ? '' : 'text-muted-foreground'}
+                            />
+                            {isExecuting ? 'En marcha' : 'Pruebas'}
+                        </button>
+                    )}
+                    {runs
+                        // La que está en marcha ya tiene su fila.
+                        .filter((r) => !(isExecuting && r.status === 'running'))
+                        .map((r) => (
+                            <button
+                                key={r.id}
+                                type="button"
+                                aria-current={runId === r.id}
+                                className={row(runId === r.id)}
+                                onClick={() => arrange({ run: r.id })}
+                            >
+                                <StatusIcon status={r.status} />
+                                <span className="flex-1 truncate tabular-nums">
+                                    {clock(r.startedAt)}{' '}
+                                    <span className="text-xs text-muted-foreground">{ago(r.startedAt)}</span>
+                                </span>
+                                <TriggerIcon trigger={r.trigger} />
+                            </button>
+                        ))}
+                </div>
+            </ScrollArea>
+            <ScrollArea className="min-h-0">
+                <div className="p-1" role="group" aria-label="Nodos de la ejecución">
+                    {entries.map((e) => (
+                        <button
+                            key={e.id}
+                            type="button"
+                            aria-current={entry.id === e.id}
+                            className={row(entry.id === e.id)}
+                            onClick={() => arrange({ node: e.id })}
+                        >
+                            <StatusIcon status={e.status} />
+                            <span className="flex-1 truncate">{e.label}</span>
+                            <span className="text-[11px] text-muted-foreground tabular-nums">
+                                {e.status === 'skipped' ? 'Omitido' : e.ms !== undefined && duration(e.ms)}
                             </span>
-                            <TriggerIcon trigger={r.trigger} />
                         </button>
                     ))}
-            </div>
-            <div className="overflow-y-auto p-1" role="group" aria-label="Nodos de la ejecución">
-                {entries.map((e) => (
-                    <button
-                        key={e.id}
-                        type="button"
-                        aria-current={entry.id === e.id}
-                        className={row(entry.id === e.id)}
-                        onClick={() => arrange({ node: e.id })}
-                    >
-                        <StatusIcon status={e.status} />
-                        <span className="flex-1 truncate">{e.label}</span>
-                        <span className="text-[11px] text-muted-foreground tabular-nums">
-                            {e.status === 'skipped' ? 'Omitido' : e.ms !== undefined && duration(e.ms)}
-                        </span>
-                    </button>
-                ))}
-            </div>
+                </div>
+            </ScrollArea>
             <div className="flex min-h-0 flex-col">
                 {runId && run?.error && !entries.some((e) => e.error) && (
                     <p className="p-2 text-xs text-destructive">{run.error}</p>

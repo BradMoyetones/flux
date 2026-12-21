@@ -29,9 +29,5 @@ export function PanelHeader({ children }: { children: ReactNode }) {
 
 export function PanelScroll({ children }: { children: ReactNode }) {
     // Radix envuelve el contenido en una tabla, que crece con los textos largos.
-    return (
-        <ScrollArea className="h-full min-h-0 flex-1 [&_[data-slot=scroll-area-viewport]>div]:!block">
-            {children}
-        </ScrollArea>
-    );
+    return <ScrollArea className="h-full min-h-0 flex-1">{children}</ScrollArea>;
 }

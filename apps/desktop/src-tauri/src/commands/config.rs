@@ -35,7 +35,6 @@ pub async fn cmd_patch_config(
     state.config.update(&app, |c| {
         if let Some(v) = patch.is_first_time { c.is_first_time = v; }
         if let Some(v) = patch.user_name { c.user_name = v; }
-        if let Some(v) = patch.theme { c.theme = v; }
         if let Some(v) = patch.avatar_path { c.avatar_path = v; }
         if let Some(v) = patch.run_in_background { c.run_in_background = v; }
         if let Some(v) = patch.autostart { c.autostart = v; }

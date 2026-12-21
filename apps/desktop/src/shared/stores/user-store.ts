@@ -15,7 +15,6 @@ type ConfigFields = Pick<
     AppConfig,
     | 'isFirstTime'
     | 'userName'
-    | 'theme'
     | 'avatarPath'
     | 'runInBackground'
     | 'autostart'
@@ -29,7 +28,6 @@ type ConfigFields = Pick<
 const pickFields = (c: AppConfig): ConfigFields => ({
     isFirstTime: c.isFirstTime,
     userName: c.userName,
-    theme: c.theme,
     avatarPath: c.avatarPath,
     runInBackground: c.runInBackground,
     autostart: c.autostart,
@@ -67,7 +65,6 @@ interface UserState extends ConfigFields {
     // Actions
     setIsFirstTime: (val: boolean) => Promise<void>;
     setUserName: (val: string) => Promise<void>;
-    setTheme: (val: string) => Promise<void>;
     setAvatarPath: (val: string) => Promise<void>;
     setRunInBackground: (val: boolean) => Promise<void>;
     setAutostart: (val: boolean) => Promise<void>;
@@ -98,7 +95,6 @@ export const useUserStore = create<UserState>((set, get) => {
     return {
         isFirstTime: true,
         userName: '',
-        theme: 'system',
         avatarPath: '',
         runInBackground: true,
         autostart: true,
@@ -113,7 +109,6 @@ export const useUserStore = create<UserState>((set, get) => {
 
         setIsFirstTime: (val) => patch({ isFirstTime: val }),
         setUserName: (val) => patch({ userName: val }),
-        setTheme: (val) => patch({ theme: val }),
         setAvatarPath: (val) => patch({ avatarPath: val }),
         setRunInBackground: (val) => patch({ runInBackground: !!val }),
         setAutostart: (val) => patch({ autostart: !!val }),

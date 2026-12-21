@@ -13,6 +13,7 @@ import {
 import { Button } from '@flux/ui/button';
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@flux/ui/empty';
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@flux/ui/input-group';
+import { ScrollArea } from '@flux/ui/scroll-area';
 import { Spinner } from '@flux/ui/spinner';
 import { Tabs, TabsList, TabsTrigger } from '@flux/ui/tabs';
 import { ActionsMenu } from '@/components/actions';
@@ -106,11 +107,13 @@ export function HomeView() {
         content = <FlowList flows={shown} showWorkspace={!selected} />;
     } else {
         content = (
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] content-start gap-2 overflow-y-auto p-3">
-                {shown.map((flow) => (
-                    <FlowCard key={flow.path} flow={flow} />
-                ))}
-            </div>
+            <ScrollArea className="h-full">
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] content-start gap-2 p-3">
+                    {shown.map((flow) => (
+                        <FlowCard key={flow.path} flow={flow} />
+                    ))}
+                </div>
+            </ScrollArea>
         );
     }
 

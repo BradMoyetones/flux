@@ -4,6 +4,7 @@ import { ArrowUpRight } from 'lucide-react';
 import { Streamdown, type Components } from 'streamdown';
 import latestNotes from '@releases/latest.md?raw';
 import { Button } from '@flux/ui/button';
+import { ScrollArea } from '@flux/ui/scroll-area';
 import { APP_CONFIG } from '@/config/app';
 import { useReleaseNotesStore } from '@/shared/contexts/release-notes-store';
 import { longDate, parseNotes, slug } from '../../lib/notes';
@@ -79,10 +80,13 @@ export function ReleaseNotes() {
 
     return (
         // Con el foco dentro se lee con las flechas y la barra espaciadora nada más abrirse.
-        <div
-            ref={focusOnMount}
-            tabIndex={-1}
-            className="@container h-full overflow-y-auto bg-background outline-none motion-safe:scroll-smooth"
+        <ScrollArea
+            className="@container h-full bg-background"
+            viewportProps={{
+                ref: focusOnMount,
+                tabIndex: -1,
+                className: 'focus-visible:ring-0 motion-safe:scroll-smooth',
+            }}
         >
             <div className="mx-auto flex max-w-4xl justify-center gap-10 px-6 pt-10 pb-16">
                 <article className="max-w-2xl min-w-0 flex-1">
@@ -154,6 +158,6 @@ export function ReleaseNotes() {
                     </aside>
                 )}
             </div>
-        </div>
+        </ScrollArea>
     );
 }

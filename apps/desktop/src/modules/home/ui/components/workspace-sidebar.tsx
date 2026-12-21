@@ -2,6 +2,7 @@ import { AlertTriangle, Ellipsis, Folder, FolderOpen, FolderPlus, Layers, Plus, 
 import { toast } from 'sonner';
 import { api, type Workspace } from '@flux/api';
 import { Button } from '@flux/ui/button';
+import { ScrollArea } from '@flux/ui/scroll-area';
 import { ActionsContextMenu, ActionsMenu, type Action } from '@/components/actions';
 import { confirmAction } from '@/components/confirm-dialog';
 import { SidebarGroup, sidebarRow } from '@/components/layout/sidebar';
@@ -46,33 +47,35 @@ export function WorkspaceSidebar() {
 
     return (
         <div className="flex h-full flex-col">
-            <nav className="min-h-0 flex-1 overflow-y-auto p-2" aria-label="Workspaces">
-                <div className={sidebarRow(selected === null)}>
-                    <button
-                        type="button"
-                        className={MAIN}
-                        aria-current={selected === null}
-                        onClick={() => select(null)}
-                    >
-                        <Layers className="size-4 shrink-0" />
-                        <span className="flex-1 truncate">Todos los flujos</span>
-                    </button>
-                    <Count value={workflows.length} />
-                </div>
-                <div className="pt-2">
-                    <SidebarGroup title="Workspaces">
-                        {workspaces.map((workspace) => (
-                            <WorkspaceRow
-                                key={workspace.path}
-                                workspace={workspace}
-                                active={selected === workspace.path}
-                                count={workflows.filter((f) => f.workspace === workspace.path).length}
-                                onSelect={() => select(workspace.path)}
-                            />
-                        ))}
-                    </SidebarGroup>
-                </div>
-            </nav>
+            <ScrollArea className="min-h-0 flex-1">
+                <nav className="p-2" aria-label="Workspaces">
+                    <div className={sidebarRow(selected === null)}>
+                        <button
+                            type="button"
+                            className={MAIN}
+                            aria-current={selected === null}
+                            onClick={() => select(null)}
+                        >
+                            <Layers className="size-4 shrink-0" />
+                            <span className="flex-1 truncate">Todos los flujos</span>
+                        </button>
+                        <Count value={workflows.length} />
+                    </div>
+                    <div className="pt-2">
+                        <SidebarGroup title="Workspaces">
+                            {workspaces.map((workspace) => (
+                                <WorkspaceRow
+                                    key={workspace.path}
+                                    workspace={workspace}
+                                    active={selected === workspace.path}
+                                    count={workflows.filter((f) => f.workspace === workspace.path).length}
+                                    onSelect={() => select(workspace.path)}
+                                />
+                            ))}
+                        </SidebarGroup>
+                    </div>
+                </nav>
+            </ScrollArea>
             <div className="p-2">
                 <Button
                     variant="ghost"

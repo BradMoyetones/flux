@@ -414,7 +414,6 @@ export interface NewMcpServer {
 export interface AppConfig {
   isFirstTime: boolean;
   userName: string;
-  theme: string;
   avatarPath: string;
   runInBackground: boolean;
   /** Iniciar Flux con el sistema (necesario para que los crons corran con la app cerrada). */
@@ -440,7 +439,6 @@ export type ConfigPatch = Partial<
     AppConfig,
     | 'isFirstTime'
     | 'userName'
-    | 'theme'
     | 'avatarPath'
     | 'runInBackground'
     | 'autostart'
