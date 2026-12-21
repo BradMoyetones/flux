@@ -56,6 +56,12 @@ export function missingFields(fields: NodeField[], config: Config): NodeField[] 
     );
 }
 
+/** El campo del que se queja un error de validación: «Falta «URL»», ««Límite» debe ser un número…». */
+export function fieldOfError(fields: NodeField[], config: Config, error: string): NodeField | undefined {
+    const label = /^(?:Falta )?«([^»]+)»/.exec(error)?.[1];
+    return label ? activeFields(fields, config).find((field) => field.label === label) : undefined;
+}
+
 export function defaultConfig(spec: NodeSpec): Config {
     return Object.fromEntries(
         spec.fields.filter((f) => f.default !== null).map((f) => [f.key, structuredClone(f.default)]),

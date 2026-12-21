@@ -41,8 +41,8 @@ interface EditorLayout {
     searching?: boolean;
     /** Se están pidiendo los datos de entrada para ejecutar desde ese disparador. */
     asking?: { from?: string };
-    /** Se quiso probar este nodo con obligatorios vacíos: se marcan hasta rellenarlos. */
-    invalid?: string;
+    /** El nodo cuyos obligatorios vacíos se marcan, y el campo del que se quejó su última prueba. */
+    invalid?: { node: string; field?: string };
 }
 
 const layoutScope = tabScopedAtom<EditorLayout>({ left: true, right: null, chat: false, run: null });
@@ -146,7 +146,7 @@ export function useEditor() {
                 const spec = specs.find((s) => s.type === node?.type);
                 const missing = node && spec ? missingFields(spec.fields, node.data.config) : [];
                 if (missing.length) {
-                    arrange({ right: { kind: 'node', id, tab: 'config' }, invalid: id });
+                    arrange({ right: { kind: 'node', id, tab: 'config' }, invalid: { node: id } });
                     const names = missing.map((f) => `«${f.label}»`).join(', ');
                     toast.error(missing.length === 1 ? `Falta completar ${names}` : `Faltan ${names}`, {
                         id: `missing:${id}`,

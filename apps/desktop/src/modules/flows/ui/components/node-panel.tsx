@@ -14,9 +14,9 @@ import { isTyping, shortcut } from '@/shared/utils/platform';
 import { duration } from '@/shared/utils/time';
 import { isAutomatic, MANUAL } from '../../core/triggers';
 import { useFlowStore } from '../../core/use-flow-store';
-import { ConfigForm } from '../../plugins/config-form';
+import { ConfigForm, REQUIRED } from '../../plugins/config-form';
 import { EditingNodeProvider } from '../../plugins/expression/use-expression-scope';
-import { missingFields, nodeIcon, useNodeSpec } from '../../plugins/specs';
+import { fieldOfError, missingFields, nodeIcon, useNodeSpec } from '../../plugins/specs';
 import { useEditor, useEditorLayout, type NodeTab } from '../use-editor';
 import { FlowInputs, TriggerInputs } from './flow-inputs';
 import { ImportDialog } from './import-dialog';
@@ -31,12 +31,18 @@ export function NodePanel({ id, tab }: { id: string; tab: NodeTab }) {
     const spec = useNodeSpec(node?.type);
     const isExecuting = useFlowStore((s) => s.isExecuting);
     useCloseOnEscape(() => arrange({ right: null }));
-    const marking = useEditorLayout().invalid === id;
-    const missing = marking && node && spec ? missingFields(spec.fields, node.data.config).map((f) => f.key) : [];
-    const form = useFocusFirstMissing(marking);
+    const { invalid } = useEditorLayout();
+    const marked = invalid?.node === id ? invalid : undefined;
+    const form = useFocusFirstInvalid(marked);
     if (!node) return null;
 
     const { data } = node;
+    const problems: Record<string, string> = {};
+    if (marked && spec) {
+        for (const field of missingFields(spec.fields, data.config)) problems[field.key] = REQUIRED;
+        if (marked.field && data.error) problems[marked.field] ??= data.error;
+    }
+    const culprit = spec && data.error ? fieldOfError(spec.fields, data.config, data.error) : undefined;
     const Icon = nodeIcon(spec?.icon);
     const rename = (text: string) => {
         const error = renameNode(id, plain(text).replace(/[^a-z0-9_]/g, '_'));
@@ -137,8 +143,12 @@ export function NodePanel({ id, tab }: { id: string; tab: NodeTab }) {
                             <ConfigForm
                                 fields={spec.fields}
                                 config={data.config}
-                                missing={missing}
-                                onChange={(config) => configure(id, { config })}
+                                problems={problems}
+                                onChange={(config) => {
+                                    configure(id, { config });
+                                    // Lo que dijo la última prueba ya no vale para lo que se está escribiendo.
+                                    if (marked?.field) arrange({ invalid: undefined });
+                                }}
                             />
                             {spec.type === MANUAL && (
                                 <div className="border-t p-3">
@@ -183,6 +193,16 @@ export function NodePanel({ id, tab }: { id: string; tab: NodeTab }) {
                     error={data.error}
                     onExpand={() => arrange({ bottom: true, run: null, node: id })}
                     onExplain={() => askAi(id)}
+                    fix={
+                        culprit && {
+                            label: culprit.label,
+                            go: () =>
+                                arrange({
+                                    right: { kind: 'node', id, tab: 'config' },
+                                    invalid: { node: id, field: culprit.key },
+                                }),
+                        }
+                    }
                 />
             </TabsContent>
         </Tabs>
@@ -206,11 +226,11 @@ function useCloseOnEscape(close: () => void) {
     }, [close]);
 }
 
-/** Al pedir probar con obligatorios vacíos, el foco va al primero que falta. */
-function useFocusFirstMissing(marking: boolean) {
+/** Al marcar los campos que no valen, el foco va al primero. */
+function useFocusFirstInvalid(marked: object | undefined) {
     const form = useRef<HTMLDivElement>(null);
     useEffect(() => {
-        if (!marking) return;
+        if (!marked) return;
         const frame = requestAnimationFrame(() => {
             const field = form.current?.querySelector<HTMLElement>('[aria-invalid=true]');
             const target = field?.matches('input,textarea,[contenteditable]')
@@ -220,6 +240,6 @@ function useFocusFirstMissing(marking: boolean) {
             target?.scrollIntoView({ block: 'center' });
         });
         return () => cancelAnimationFrame(frame);
-    }, [marking]);
+    }, [marked]);
     return form;
 }

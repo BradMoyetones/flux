@@ -19,7 +19,7 @@ export function Failure({ item }: { item: FailureItem }) {
     const env = useChatEnv();
     const flow = useFlowStoreApi();
     const pending = useChat(isPending(item.id));
-    const other = pending ? alternative(tabId, item) : undefined;
+    const other = pending ? alternative(tabId, item.reason) : undefined;
     const { reason } = item;
     // Con estas, repetir lo mismo da el mismo fallo.
     const repeats = ['quota', 'paid', 'model', 'tools', 'long'].includes(reason);

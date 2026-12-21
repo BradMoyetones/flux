@@ -53,13 +53,13 @@ const CUSTOM_FIELDS: Record<string, React.ComponentType<CustomFieldProps>> = {
 export function ConfigForm({
     fields,
     config,
-    missing = [],
+    problems = {},
     onChange,
 }: {
     fields: NodeField[];
     config: Config;
-    /** Las claves de los obligatorios vacíos que hay que marcar. */
-    missing?: string[];
+    /** Qué le pasa a cada campo que hay que marcar, por su clave. */
+    problems?: Record<string, string>;
     onChange: (config: Config) => void;
 }) {
     const groups: { title: string | null; fields: NodeField[] }[] = [];
@@ -79,7 +79,7 @@ export function ConfigForm({
                 field={field}
                 value={fieldValue(fields, field.key, config)}
                 config={config}
-                invalid={missing.includes(field.key)}
+                problem={problems[field.key]}
                 onChange={(patch) => onChange({ ...config, ...patch })}
             />
         ));
@@ -121,12 +121,12 @@ interface FieldProps {
     field: NodeField;
     value: unknown;
     config: Config;
-    /** Obligatorio y vacío al querer probar el nodo. */
-    invalid?: boolean;
+    /** Por qué no vale lo que tiene. */
+    problem?: string;
     onChange: (patch: Config) => void;
 }
 
-const REQUIRED = 'Rellena este campo para probar el nodo.';
+export const REQUIRED = 'Rellena este campo para probar el nodo.';
 
 /** Un ejemplo se lee como tal, para que el campo no parezca ya relleno. */
 const hintOf = (field: NodeField) =>
@@ -136,11 +136,12 @@ const hintOf = (field: NodeField) =>
 const SHORT = ['toggle', 'select', 'number', 'dateTime'];
 
 function FieldRow(props: FieldProps) {
-    const { field, value, config, invalid, onChange } = props;
+    const { field, value, config, problem, onChange } = props;
+    const invalid = problem !== undefined;
     const id = useId();
     const help = (
         <>
-            {invalid && <p className="text-[11px] leading-snug text-destructive">{REQUIRED}</p>}
+            {invalid && <p className="text-[11px] leading-snug text-destructive">{problem}</p>}
             {field.help && <p className="text-[11px] leading-snug text-muted-foreground">{field.help}</p>}
         </>
     );
