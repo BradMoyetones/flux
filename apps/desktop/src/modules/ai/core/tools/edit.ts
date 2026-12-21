@@ -23,6 +23,7 @@ const configInput = z
 
 export const addNode = defineTool({
     name: 'add_node',
+    doing: 'Añadiendo un nodo',
     description:
         'Adds a node to the flow. With `after`, places it after that node and connects them. Returns its name, the one used in {{name.path}} expressions, and notes anything it is missing.',
     input: z.object({
@@ -68,6 +69,7 @@ export const addNode = defineTool({
 
 export const updateNode = defineTool({
     name: 'update_node',
+    doing: 'Preparando un cambio',
     description:
         'Changes a node: its title, its name (also in the expressions that use it), config fields or its common settings (retries, what to do on failure). Only the fields you pass change.',
     input: z.object({
@@ -121,6 +123,7 @@ export const updateNode = defineTool({
 
 export const removeNode = defineTool({
     name: 'remove_node',
+    doing: 'Quitando un nodo',
     description: 'Removes a node from the flow, with its connections. Reports the nodes that used its data.',
     input: z.object({ node: z.string().describe('Node name') }),
     approval: edit,
@@ -139,6 +142,7 @@ export const removeNode = defineTool({
 
 export const connectNodes = defineTool({
     name: 'connect',
+    doing: 'Conectando nodos',
     description: "Connects one node's output to another's input: the second runs after it and can use its data.",
     input: z.object({
         from: z.string().describe('Source node name'),
@@ -156,6 +160,7 @@ export const connectNodes = defineTool({
 
 export const disconnectNodes = defineTool({
     name: 'disconnect',
+    doing: 'Desconectando nodos',
     description: 'Removes the connection between two nodes.',
     input: z.object({ from: z.string(), to: z.string() }),
     approval: edit,
@@ -172,6 +177,7 @@ export const disconnectNodes = defineTool({
 
 export const updateFlow = defineTool({
     name: 'update_flow',
+    doing: 'Cambiando el flujo',
     description: "Changes the flow's name, its description or the inputs it asks for when it starts.",
     input: z.object({
         name: z.string().optional(),

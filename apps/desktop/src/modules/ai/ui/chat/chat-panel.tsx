@@ -58,6 +58,14 @@ export function ChatPanel() {
     useEffect(() => {
         if (following) toEnd();
     }, [items, running, following]);
+    // Mientras trabaja también crece sin mensajes nuevos: el aviso de que tarda trae sus botones.
+    useEffect(() => {
+        const content = scroller.current?.firstElementChild;
+        if (!running || !following || !content) return;
+        const observer = new ResizeObserver(toEnd);
+        observer.observe(content);
+        return () => observer.disconnect();
+    }, [running, following]);
 
     const onSend = () => {
         setFollowing(true);

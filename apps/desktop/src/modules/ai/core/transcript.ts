@@ -1,7 +1,7 @@
 import { errorMessage } from '@/shared/utils/error-message';
 import type { AgentEvent } from './agent';
 import { ModelError, type FailureKind } from './model/errors';
-import type { Approval, FieldDiff } from './tools';
+import { FLOW_TOOLS, type Approval, type FieldDiff } from './tools';
 
 /**
  * Lo que se ve en el chat, armado a partir de lo que cuenta el agente. Funciones puras: el store
@@ -161,7 +161,7 @@ const toolItem = (callId: string, name: string, state: ToolState): ToolItem => (
     id: uid(),
     callId,
     name,
-    title: name,
+    title: FLOW_TOOLS.find((t) => t.name === name)?.doing ?? 'Preparando una acción',
     state,
 });
 

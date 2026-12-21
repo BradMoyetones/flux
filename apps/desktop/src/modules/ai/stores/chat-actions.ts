@@ -6,6 +6,7 @@ import { useUserStore } from '@/shared/stores/user-store';
 import { errorMessage } from '@/shared/utils/error-message';
 import type { AgentEvent, PermissionRequest } from '../core/agent';
 import { createConversation, type Conversation } from '../core/conversation';
+import type { FailureKind } from '../core/model/errors';
 import { systemPrompt } from '../core/prompt';
 import { alternativeModel, chosenEffort, chosenModel, effortLevels, providerInfo } from '../core/providers';
 import { askTitle, fallbackTitle } from '../core/title';
@@ -21,7 +22,6 @@ import {
     patchTool,
     userItem,
     type ChatItem,
-    type FailureItem,
 } from '../core/transcript';
 import { chatOf, EMPTY_CHAT, type Chat, type Memory } from './chat-store';
 import { modelsOf } from './models-store';
@@ -92,8 +92,23 @@ export async function retry(tabId: string, env: ChatEnv, model?: string): Promis
     await converse(chat, env, conversation, chosen, recap ? `${recap}Finish the person's last message.` : again);
 }
 
+/** Deja de esperar al modelo y le pide lo mismo a otro. */
+export async function switchModel(tabId: string, env: ChatEnv, model: string): Promise<void> {
+    const { store } = chatOf(tabId);
+    const stopped = new Promise<void>((resolve) => {
+        const off = store.subscribe((s) => {
+            if (s.running) return;
+            off();
+            resolve();
+        });
+    });
+    stop(tabId);
+    await stopped;
+    await retry(tabId, env, model);
+}
+
 /** Con qué seguir si el modelo elegido no puede. */
-export function alternative(tabId: string, { reason }: FailureItem) {
+export function alternative(tabId: string, reason?: FailureKind) {
     if (reason === 'key' || reason === 'long') return undefined;
     const config = useUserStore.getState().ai;
     return alternativeModel(config, modelsOf(config), chatOf(tabId).runtime.failed ?? [], reason === 'paid');

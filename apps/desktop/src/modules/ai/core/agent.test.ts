@@ -32,6 +32,7 @@ const rename = defineTool({
     input: z.object({ to: z.string() }),
     approval: () => 'edit',
     title: ({ to }) => `Renombrar a ${to}`,
+    doing: 'Renombrando',
     run: ({ to }) => {
         if (to === 'x') throw new ToolError('Nombre no válido');
         return { content: { ok: true }, diff: [{ key: 'name', field: 'Nombre', before: 'a', after: to }] };

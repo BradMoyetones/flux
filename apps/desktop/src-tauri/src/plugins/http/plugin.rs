@@ -249,7 +249,7 @@ async fn build(config: &Config, cookies: Arc<Cookies>) -> Result<RequestBuilder,
         .build()
         .map_err(|e| format!("No se pudo preparar la conexión: {e}"))?;
 
-    let url = Url::parse(config.url.trim()).map_err(|_| format!("«{}» no es una URL válida. Debe empezar por http:// o https://", config.url))?;
+    let url = Url::parse(config.url.trim()).map_err(|_| format!("«URL» no es válida: «{}» debe empezar por http:// o https://", config.url))?;
     let method = Method::from_bytes(config.method.as_bytes()).map_err(|_| format!("«{}» no es un método válido", config.method))?;
     let mut request = client.request(method, url);
 

@@ -85,14 +85,14 @@ function UserMessage({ item }: { item: Extract<ChatItem, { kind: 'user' }> }) {
 function Thinking({ item }: { item: Extract<ChatItem, { kind: 'thinking' }> }) {
     const [open, setOpen] = useState(false);
     if (item.ms === undefined) {
-        // Mientras piensa se ve el final de lo que va pensando, no solo que está ocupado.
+        // Mientras piensa se ve lo último que va pensando: el texto crece hacia arriba y se corta por ahí.
         return (
             <div className="text-xs text-muted-foreground">
                 <p className="shimmer w-fit">Pensando…</p>
                 {item.text && (
-                    <p className="mt-1 line-clamp-3 border-l-2 pl-2.5 leading-relaxed text-pretty">
-                        {item.text.slice(-220)}
-                    </p>
+                    <div className="mt-1 flex max-h-28 flex-col justify-end overflow-hidden border-l-2 pl-2.5">
+                        <Markdown text={item.text} />
+                    </div>
                 )}
             </div>
         );
@@ -103,15 +103,14 @@ function Thinking({ item }: { item: Extract<ChatItem, { kind: 'thinking' }> }) {
             <button
                 type="button"
                 onClick={() => setOpen(!open)}
+                aria-expanded={open}
                 className="flex items-center gap-1 hover:text-foreground"
             >
                 <Sparkles className="size-3" />
                 Pensó {seconds} s
                 <ChevronDown className={cn('size-3 transition-transform', !open && '-rotate-90')} />
             </button>
-            {open && item.text && (
-                <p className="mt-1 border-l-2 pl-2.5 leading-relaxed whitespace-pre-wrap">{item.text}</p>
-            )}
+            {open && item.text && <Markdown text={item.text} className="mt-1 border-l-2 pl-2.5" />}
         </div>
     );
 }
@@ -157,7 +156,6 @@ function ToolCard({ item }: { item: ToolItem }) {
             >
                 {TOOL_ICON[item.state]}
                 <span className={cn('min-w-0 flex-1 truncate', busy && 'shimmer')}>{item.title}</span>
-                <code className="shrink-0 font-mono text-[11px] text-muted-foreground">{item.name}</code>
                 <ChevronRight
                     className={cn('size-3 shrink-0 text-muted-foreground transition-transform', open && 'rotate-90')}
                 />
@@ -203,6 +201,9 @@ function ToolCard({ item }: { item: ToolItem }) {
             )}
             {open && (item.input !== undefined || item.result) && (
                 <div className="space-y-1.5 border-t px-2.5 py-2">
+                    <p className="text-[11px] text-muted-foreground">
+                        Herramienta <code className="font-mono">{item.name}</code>
+                    </p>
                     {item.input !== undefined && (
                         <>
                             <p className="text-[11px] text-muted-foreground">Entrada</p>

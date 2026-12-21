@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { NodeField, NodeSpec } from '@flux/api';
-import { activeFields, defaultConfig, fieldChoices, newConfig } from './specs';
+import { activeFields, defaultConfig, fieldChoices, fieldOfError, newConfig } from './specs';
 
 vi.mock('@flux/api', () => ({ api: {} }));
 
@@ -31,6 +31,21 @@ describe('nodo nuevo', () => {
         const [a, b] = [newConfig(hook).token, newConfig(hook).token];
         expect(a).toMatch(/^[0-9a-f-]{36}$/);
         expect(a).not.toBe(b);
+    });
+});
+
+describe('errores de un campo', () => {
+    const fields = [{ ...base, key: 'url', label: 'URL', kind: 'text', multiline: false, default: '' }] satisfies NodeField[];
+    const of = (error: string) => fieldOfError(fields, {}, error)?.key;
+
+    it('reconoce el campo por el que no se pudo ni empezar', () => {
+        expect(of('Falta «URL»')).toBe('url');
+        expect(of('«URL» no es válida: «hola» debe empezar por http:// o https://')).toBe('url');
+    });
+
+    it('un fallo de la ejecución no es de ningún campo', () => {
+        expect(of('El servidor respondió 500')).toBeUndefined();
+        expect(of('«pedido.x» no tiene «y»')).toBeUndefined();
     });
 });
 

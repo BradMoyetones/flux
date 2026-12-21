@@ -40,6 +40,8 @@ export interface FlowTool<I = any> {
     approval?: (input: I, ctx: ToolContext) => Approval | undefined;
     /** Para la persona: «Añadir Petición HTTP». */
     title: (input: I) => string;
+    /** Lo que se ve mientras el modelo aún escribe la llamada: «Leyendo el flujo». */
+    doing: string;
     run: (input: I, ctx: ToolContext) => ToolResult | Promise<ToolResult>;
 }
 

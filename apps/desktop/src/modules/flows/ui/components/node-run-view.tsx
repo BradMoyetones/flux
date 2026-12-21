@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Braces, Copy, Maximize2, Sparkles, WrapText } from 'lucide-react';
+import { Braces, Copy, Maximize2, Pencil, Sparkles, WrapText } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from 'cn';
 import { api, type NodeRunData } from '@flux/api';
@@ -46,11 +46,14 @@ export function NodeRunView({
     error,
     onExpand,
     onExplain,
+    fix,
 }: Partial<NodeRunData> & {
     /** Si se da, un botón para verlo en grande. */
     onExpand?: () => void;
     /** Si se da, un botón para preguntar a la IA por el error. */
     onExplain?: () => void;
+    /** Si el error es de un campo, cuál y cómo llegar a él: no hace falta la IA para eso. */
+    fix?: { label: string; go: () => void };
 }) {
     const response = asResponse(output);
     const views = viewsOf(input, output, response);
@@ -87,7 +90,13 @@ export function NodeRunView({
                     className="m-2 max-h-56 shrink-0 overflow-auto rounded-md bg-destructive/10 p-2 text-xs wrap-break-word whitespace-pre-wrap text-destructive"
                 >
                     {error}
-                    {onExplain && (
+                    {fix && (
+                        <Button size="xs" variant="outline" className="mt-2 flex" onClick={fix.go}>
+                            <Pencil />
+                            Ir a «{fix.label}»
+                        </Button>
+                    )}
+                    {!fix && onExplain && (
                         <Button size="xs" variant="outline" className="mt-2 flex" onClick={onExplain}>
                             <Sparkles />
                             Explicar el error

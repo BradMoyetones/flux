@@ -12,6 +12,7 @@ async function others(ctx: ToolContext) {
 
 export const listWorkflows = defineTool({
     name: 'list_workflows',
+    doing: 'Mirando los otros flujos',
     description:
         'Returns the other flows of the person, as they are saved: id, name and the inputs each one asks for. Use it before adding a node that runs another flow.',
     input: z.object({}),

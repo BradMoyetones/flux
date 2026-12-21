@@ -28,6 +28,8 @@ interface Chunk {
             /** Lo que piensa, en OpenRouter y en algunos modelos locales. */
             reasoning?: string | null;
             reasoning_content?: string | null;
+            /** Gemini manda lo que piensa como `content`, con esta marca. */
+            extra_content?: { google?: { thought?: boolean } };
             tool_calls?: {
                 /** Gemini no lo manda: cada trozo con id es otra llamada. */
                 index?: number;
@@ -82,7 +84,7 @@ export function openAiSession(
                 tools: functions,
                 stream: true,
                 stream_options: { include_usage: true },
-                ...effortParam(endpoint.provider, effort?.()),
+                ...thinkingParam(endpoint.provider, model, effort?.()),
             });
 
             let text = '';
@@ -99,11 +101,14 @@ export function openAiSession(
                 if (!choice) continue;
                 finish = choice.finish_reason ?? finish;
                 const delta = choice.delta ?? {};
-                if (delta.content) {
-                    text += delta.content;
-                    handlers.text(delta.content);
+                const thought = delta.extra_content?.google?.thought;
+                // Gemini envuelve lo que piensa en <thought>…</thought>, y el cierre llega ya con la respuesta.
+                const content = delta.content?.replace(thought ? /^<thought>/ : /^<\/thought>/, '');
+                if (content && !thought) {
+                    text += content;
+                    handlers.text(content);
                 }
-                const thinking = delta.reasoning ?? delta.reasoning_content;
+                const thinking = thought ? content : (delta.reasoning ?? delta.reasoning_content);
                 if (thinking) handlers.thinking(thinking);
                 for (const part of delta.tool_calls ?? []) {
                     const index = part.index ?? (part.id ? calls.length : Math.max(calls.length - 1, 0));
@@ -172,8 +177,13 @@ export async function openAiCheck(endpoint: Endpoint, model: string): Promise<vo
     await response.body?.cancel();
 }
 
-/** Cada uno lo pide a su manera; Gemini lo traduce a su `thinking_level`. */
-function effortParam(provider: AiProvider, effort: AiEffort | undefined) {
+/** Cuánto piensa y si lo cuenta. Cada uno lo pide a su manera. */
+function thinkingParam(provider: AiProvider, model: string, effort: AiEffort | undefined) {
+    // Gemini rechaza `reasoning_effort` junto a `thinking_config`; los de antes del 3 no entienden el nivel.
+    if (provider === 'gemini' && /^gemini-([3-9]|\d\d)/.test(model)) {
+        const thinking_config = { include_thoughts: true, ...(effort && { thinking_level: effort }) };
+        return { extra_body: { google: { thinking_config } } };
+    }
     if (!effort) return {};
     if (provider === 'openrouter') return { reasoning: { effort } };
     if (provider === 'gemini') return { reasoning_effort: effort };
