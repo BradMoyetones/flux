@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { api, type GlobalVariable } from '@flux/api';
+import { isAutomatic } from '../../core/triggers';
 import { useFlowStore } from '../../core/use-flow-store';
 import { upstreamNodes, type ExpressionScope } from './scope';
 
@@ -10,7 +11,7 @@ export const EditingNodeProvider = EditingNode.Provider;
 let variables: GlobalVariable[] = [];
 let loading: Promise<GlobalVariable[]> | null = null;
 
-// shortcut: se vuelven a pedir como mucho cada 10 s; si un día se editan variables con el panel abierto y molesta, suscribirse a sus cambios.
+/** Los campos de un panel aparecen a la vez: comparten la misma lectura. */
 function loadVariables() {
     loading ??= api.config
         .listVariables()
@@ -19,7 +20,7 @@ function loadVariables() {
             console.error('No se pudieron leer las variables:', e);
             return variables;
         })
-        .finally(() => setTimeout(() => (loading = null), 10_000));
+        .finally(() => (loading = null));
     return loading;
 }
 
@@ -28,6 +29,7 @@ export function useExpressionScope(): ExpressionScope {
     const id = useContext(EditingNode);
     const nodes = useFlowStore((s) => s.nodes);
     const edges = useFlowStore((s) => s.edges);
+    const inputs = useFlowStore((s) => s.inputs);
     const [known, setKnown] = useState(variables);
     useEffect(() => {
         let current = true;
@@ -37,7 +39,12 @@ export function useExpressionScope(): ExpressionScope {
         };
     }, []);
     return useMemo(
-        () => ({ nodes: id ? upstreamNodes(nodes, edges, id) : [], variables: known }),
-        [id, nodes, edges, known]
+        () => ({
+            nodes: id ? upstreamNodes(nodes, edges, id) : [],
+            variables: known,
+            // Sus propios valores y los de un disparador se resuelven antes de que existan.
+            inputs: nodes.some((n) => n.id === id && !isAutomatic(n)) ? inputs : [],
+        }),
+        [id, nodes, edges, known, inputs]
     );
 }

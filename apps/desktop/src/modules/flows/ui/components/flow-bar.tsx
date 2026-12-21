@@ -1,11 +1,10 @@
-import { Redo2, RotateCcw, Save, Settings2, Sparkles, Undo2 } from 'lucide-react';
+import { Redo2, RotateCcw, Save, Sparkles, Undo2 } from 'lucide-react';
 import { Button } from '@flux/ui/button';
 import { ActionsMenu } from '@/components/actions';
 import { InlineEdit } from '@/components/inline-edit';
 import { SidebarToggle, VIEW_BAR } from '@/components/layout/sidebar';
 import { Tip } from '@/components/tip';
 import { useHomeStore, workspaceName } from '@/modules/home/stores/home-store';
-import { fileActions } from '@/modules/home/ui/flow-actions';
 import { useMinute } from '@/shared/hooks/use-minute';
 import { useTabId } from '@/shared/state/tab-context';
 import { shortcutText } from '@/shared/shortcuts';
@@ -14,6 +13,7 @@ import { isAutomatic, MANUAL, runsAlone, SCHEDULE } from '../../core/triggers';
 import { useFlowDirty, useFlowStore, type FlowState } from '../../core/use-flow-store';
 import { nodeIcon, useNodeSpec } from '../../plugins/specs';
 import { useEditor, useEditorLayout } from '../use-editor';
+import { useFlowMenu } from '../use-flow-menu';
 import { RunButton } from './run-button';
 
 const isScheduled = (s: FlowState) => s.nodes.some((n) => n.type === SCHEDULE);
@@ -28,6 +28,7 @@ function whenItRuns(state: FlowState): string {
 
 export function FlowBar({ left }: { left: boolean }) {
     useMinute();
+    const menu = useFlowMenu();
     const { save, arrange, toggleLeft, toggleChat } = useEditor();
     const chat = useEditorLayout().chat;
     const dirty = useFlowDirty(useTabId());
@@ -104,13 +105,7 @@ export function FlowBar({ left }: { left: boolean }) {
                     IA
                 </Button>
             </Tip>
-            <ActionsMenu
-                label="Más acciones del flujo"
-                actions={[
-                    { label: 'Ajustes del flujo', icon: Settings2, run: openSettings },
-                    ...fileActions({ name, path }),
-                ]}
-            />
+            <ActionsMenu label="Más acciones del flujo" actions={menu} />
         </div>
     );
 }

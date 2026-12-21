@@ -2,8 +2,8 @@ import type { ReactNode } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import type { CaseRow } from '@flux/api';
 import { Button } from '@flux/ui/button';
-import { Input } from '@flux/ui/input';
 import { freeCaseId } from '../../core/outputs';
+import { ExpressionInput } from '../../plugins/expression/expression-field';
 
 /** Los casos de un nodo que elige camino: cada fila es una de sus salidas, en el mismo orden. */
 export function CasesField({
@@ -33,13 +33,11 @@ export function CasesField({
             </div>
             {rows.map((row, i) => (
                 <div key={row.id} className="flex items-center gap-1">
-                    <Input
+                    <ExpressionInput
                         value={row.value}
-                        onChange={(e) =>
-                            onChange(rows.map((other, j) => (j === i ? { ...other, value: e.target.value } : other)))
-                        }
+                        onChange={(value) => onChange(rows.map((other, j) => (j === i ? { ...other, value } : other)))}
                         placeholder={`Caso ${i + 1}`}
-                        aria-label={`Caso ${i + 1}`}
+                        label={`Caso ${i + 1}`}
                     />
                     <Button
                         variant="destructive"

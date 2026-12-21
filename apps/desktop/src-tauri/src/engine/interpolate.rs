@@ -286,26 +286,31 @@ fn what_is_there(value: &Value, missing: &str) -> String {
     }
 }
 
-fn resolve_global(key: &str) -> Result<String, String> {
-    let now = chrono::Local::now();
+type Now = chrono::DateTime<chrono::Local>;
+type Global = (&'static str, fn(&Now) -> String);
 
-    Ok(match key {
-        "time_pm" => now.format("%I:%M %p").to_string(),
-        "time_24" => now.format("%H:%M").to_string(),
-        "date" => now.format("%Y-%m-%d").to_string(),
-        "datetime" => now.format("%Y-%m-%d %H:%M:%S").to_string(),
-        "timestamp" => now.timestamp().to_string(),
-        "day_name" => now.format("%A").to_string(),
-        "month_name" => now.format("%B").to_string(),
-        "year" => now.format("%Y").to_string(),
-        "timeEmoji" => get_clock_emoji(&now),
-        _ => return Err(format!("'global.{key}' no existe")),
-    })
+/// Las variables `{{global.*}}`. El editor tiene las mismas en `GLOBALS` (`expression/scope.ts`), y
+/// las pruebas de los dos lados leen `globals.json`: una nueva se añade en los tres sitios.
+const GLOBALS: [Global; 9] = [
+    ("time_pm", |now| now.format("%I:%M %p").to_string()),
+    ("time_24", |now| now.format("%H:%M").to_string()),
+    ("date", |now| now.format("%Y-%m-%d").to_string()),
+    ("datetime", |now| now.format("%Y-%m-%d %H:%M:%S").to_string()),
+    ("timestamp", |now| now.timestamp().to_string()),
+    ("day_name", |now| now.format("%A").to_string()),
+    ("month_name", |now| now.format("%B").to_string()),
+    ("year", |now| now.format("%Y").to_string()),
+    ("timeEmoji", get_clock_emoji),
+];
+
+fn resolve_global(key: &str) -> Result<String, String> {
+    let (_, value) = GLOBALS.iter().find(|(name, _)| *name == key).ok_or_else(|| format!("'global.{key}' no existe"))?;
+    Ok(value(&chrono::Local::now()))
 }
 
 /// Devuelve el emoji de reloj correcto para la hora actual,
 /// mapeando las 24 posiciones del reloj analógico (12 horas en punto + 12 medias horas).
-fn get_clock_emoji(now: &chrono::DateTime<chrono::Local>) -> String {
+fn get_clock_emoji(now: &Now) -> String {
     let hour_12 = now.format("%I").to_string().parse::<u32>().unwrap_or(12);
     let minute = now.format("%M").to_string().parse::<u32>().unwrap_or(0);
 
@@ -372,6 +377,24 @@ mod tests {
 
         ctx.set_result("web", json!({ "body": { "pedidos": [] }, "statusCode": 200 }));
         assert_eq!(text("{{web.data.pedidos}}").unwrap_err(), "«web» no tiene «pedidos». Está en «body.pedidos»");
+    }
+
+    #[test]
+    fn the_editor_knows_the_same_globals() {
+        let moments: Value =
+            serde_json::from_str(include_str!("../../../src/modules/flows/plugins/expression/globals.json")).unwrap();
+        for moment in moments.as_array().unwrap() {
+            let at: chrono::NaiveDateTime = moment["at"].as_str().unwrap().parse().unwrap();
+            let now = at.and_local_timezone(chrono::Local).unwrap();
+            let known = moment["values"].as_object().unwrap();
+            assert_eq!(known.len(), GLOBALS.len());
+            for (key, value) in GLOBALS {
+                // `null`: depende de la zona horaria del equipo.
+                let expected = known.get(key).unwrap_or_else(|| panic!("falta «{key}» en globals.json"));
+                assert!(expected.is_null() || *expected == value(&now), "{key}: {expected}");
+            }
+        }
+        assert!(resolve_global("nada").is_err());
     }
 
     #[test]

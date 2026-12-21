@@ -3,9 +3,9 @@ import { Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { ShapeRow } from '@flux/api';
 import { Button } from '@flux/ui/button';
-import { Input } from '@flux/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@flux/ui/select';
 import { freeInputKey } from '../../core/inputs';
+import { ExpressionInput } from '../../plugins/expression/expression-field';
 import { KeyInput } from './key-input';
 
 const TYPES: Record<ShapeRow['type'], string> = { text: 'Texto', number: 'Número', toggle: 'Sí o no', list: 'Lista' };
@@ -77,11 +77,12 @@ export function ShapeField({
                             <Trash2 />
                         </Button>
                     </div>
-                    <Input
+                    <ExpressionInput
                         value={row.help}
-                        onChange={(e) => change(i, { help: e.target.value })}
+                        onChange={(help) => change(i, { help })}
                         placeholder="Qué es, si el nombre no basta"
-                        aria-label={`Qué es ${row.key}`}
+                        label={`Qué es ${row.key}`}
+                        className="font-sans"
                     />
                 </div>
             ))}

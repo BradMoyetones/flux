@@ -121,6 +121,7 @@ export function WorkflowInputsField({
                         key={input.key}
                         input={input}
                         label={input.key}
+                        expressions
                         value={input.type === 'toggle' ? (value ?? input.default) : value}
                         placeholder={String(input.default ?? '') || undefined}
                         onChange={(next) => set(input.key, next)}

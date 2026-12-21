@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api, type WhatsAppChat } from '@flux/api';
-import { Input } from '@flux/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@flux/ui/select';
 import { useWhatsAppAccounts } from '@/modules/whatsapp/use-whatsapp-accounts';
 import { errorMessage } from '@/shared/utils/error-message';
 import type { CustomFieldProps } from './config-form';
+import { ExpressionInput } from './expression/expression-field';
 
 /** Contactos o grupos de la cuenta elegida en el nodo, si está conectada. */
 function useChats(config: Record<string, unknown>, kind: 'contacts' | 'groups') {
@@ -75,15 +75,14 @@ export function WhatsAppContactField({ id, value, config, onChange }: CustomFiel
     }, [contacts, value]);
 
     return (
-        <div className="relative">
-            <Input
+        <div className="relative" onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 200)}>
+            <ExpressionInput
                 id={id}
                 value={value}
-                onChange={(e) => onChange({ phoneNumber: e.target.value })}
-                onFocus={() => setOpen(true)}
-                onBlur={() => setTimeout(() => setOpen(false), 200)}
+                onChange={(phoneNumber) => onChange({ phoneNumber })}
                 placeholder={connected ? 'Buscar contacto o escribir número...' : '+573001234567'}
-                className="text-xs"
+                label="Teléfono o contacto"
+                className="font-sans"
             />
             {open && matches.length > 0 && (
                 <div className="absolute inset-x-0 top-full z-50 mt-1 max-h-[180px] overflow-y-auto rounded-md border bg-popover shadow-lg">

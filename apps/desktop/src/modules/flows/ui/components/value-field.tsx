@@ -4,18 +4,22 @@ import { Input } from '@flux/ui/input';
 import { Label } from '@flux/ui/label';
 import { Switch } from '@flux/ui/switch';
 import { inputProblem } from '../../core/inputs';
+import { ExpressionInput } from '../../plugins/expression/expression-field';
 
 /** Un valor para un dato de entrada, con el control de su tipo. */
 export function ValueField({
     input,
     label,
     value,
+    expressions = false,
     placeholder = input.type === 'number' ? 'Falta un número' : undefined,
     onChange,
 }: {
     input: FlowInput;
     label: string;
     value: unknown;
+    /** Se resuelve al ejecutar, así que acepta `{{ }}`. Lo que se responde a mano, no. */
+    expressions?: boolean;
     placeholder?: string;
     onChange: (value: string | boolean) => void;
 }) {
@@ -31,6 +35,16 @@ export function ValueField({
                 </Label>
                 {input.type === 'toggle' ? (
                     <Switch id={id} checked={text === 'true'} onCheckedChange={onChange} />
+                ) : expressions ? (
+                    <ExpressionInput
+                        id={id}
+                        value={text}
+                        placeholder={placeholder}
+                        label={label}
+                        invalid={!!problem}
+                        onChange={onChange}
+                        className="w-3/5 flex-none"
+                    />
                 ) : (
                     <Input
                         id={id}

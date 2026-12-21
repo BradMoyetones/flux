@@ -34,6 +34,7 @@ import { CONNECTORS } from '@/modules/connections/connectors';
 import { useFlowStore } from '@/modules/flows/core/use-flow-store';
 import { nodeIcon, useNodeSpecs } from '@/modules/flows/plugins/specs';
 import { useEditor } from '@/modules/flows/ui/use-editor';
+import { useFlowMenu } from '@/modules/flows/ui/use-flow-menu';
 import { useHomeStore, workspaceName } from '@/modules/home/stores/home-store';
 import { openFlow } from '@/modules/home/ui/flow-actions';
 import { GROUPS } from '@/modules/settings/lib/data';
@@ -190,7 +191,7 @@ function Commands({ choose }: { choose: Choose }) {
                 </CommandGroup>
                 {inFlow && (
                     <TabProvider tab={activeTab}>
-                        <Nodes choose={choose} />
+                        <OpenFlow choose={choose} />
                     </TabProvider>
                 )}
                 <CommandGroup heading="Ajustes">
@@ -230,29 +231,48 @@ function Commands({ choose }: { choose: Choose }) {
     );
 }
 
-/** Los nodos que se pueden añadir al flujo abierto. */
-function Nodes({ choose }: { choose: Choose }) {
+/** Lo que se puede hacer con el flujo abierto, y los nodos que se le pueden añadir. */
+function OpenFlow({ choose }: { choose: Choose }) {
     const loaded = useFlowStore((s) => s.loaded);
     const specs = useNodeSpecs();
     const { add } = useEditor();
+    const menu = useFlowMenu();
     if (!loaded) return null;
     return (
-        <CommandGroup heading="Añadir un nodo">
-            {specs.map((spec) => {
-                const Icon = nodeIcon(spec.icon);
-                return (
-                    <Row
-                        key={spec.type}
-                        id={`node:${spec.type}`}
-                        icon={<Icon style={{ color: spec.color }} />}
-                        label={spec.label}
-                        keywords={['añadir nodo', spec.description, spec.category.label]}
-                        detail={spec.category.label}
-                        onSelect={() => choose(() => add(spec))}
-                    />
-                );
-            })}
-        </CommandGroup>
+        <>
+            <CommandGroup heading="Este flujo">
+                {menu.map(
+                    (action) =>
+                        action !== '-' &&
+                        !action.disabled && (
+                            <Row
+                                key={action.label}
+                                id={`flow:${action.label}`}
+                                icon={action.icon && <action.icon />}
+                                label={action.label}
+                                keywords={['flujo abierto']}
+                                onSelect={() => choose(action.run)}
+                            />
+                        )
+                )}
+            </CommandGroup>
+            <CommandGroup heading="Añadir un nodo">
+                {specs.map((spec) => {
+                    const Icon = nodeIcon(spec.icon);
+                    return (
+                        <Row
+                            key={spec.type}
+                            id={`node:${spec.type}`}
+                            icon={<Icon style={{ color: spec.color }} />}
+                            label={spec.label}
+                            keywords={['añadir nodo', spec.description, spec.category.label]}
+                            detail={spec.category.label}
+                            onSelect={() => choose(() => add(spec))}
+                        />
+                    );
+                })}
+            </CommandGroup>
+        </>
     );
 }
 

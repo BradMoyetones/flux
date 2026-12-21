@@ -3,13 +3,13 @@ import { ChevronRight, Copy } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from 'cn';
 import { ActionsContextMenu } from '@/components/actions';
-import { childrenOf, describe, GLOBALS, type ExpressionScope } from './scope';
+import { childrenOf, describe, GLOBALS, type ExpressionScope, type ScopeNode } from './scope';
 
 /** Arrastrado a cualquier campo, CodeMirror inserta este texto donde se suelte. */
 const DRAG_HINT = 'Arrástralo a un campo o haz clic para insertarlo';
 
 /**
- * Los datos que puede leer el nodo: los resultados de los anteriores, las variables y la fecha.
+ * Los datos que puede leer el nodo: los resultados de los anteriores, los de entrada, las variables y la fecha.
  * Cada fila se inserta con un clic, se arrastra a un campo o se copia con el clic derecho.
  */
 export function DataTree({ scope, onPick }: { scope: ExpressionScope; onPick: (expression: string) => void }) {
@@ -25,11 +25,25 @@ export function DataTree({ scope, onPick }: { scope: ExpressionScope; onPick: (e
                     title={node.label || node.name}
                     detail={node.name}
                     value={node.output}
-                    empty={node.output === undefined ? 'Pruébalo para ver sus datos' : undefined}
+                    empty={node.output === undefined ? (node.pending ?? 'Pruébalo para ver sus datos') : undefined}
+                    fields={node.output === undefined ? node.fields : undefined}
                     onPick={onPick}
                     open={scope.nodes.length <= 3 && node.output !== undefined}
                 />
             ))}
+            {scope.inputs.length > 0 && (
+                <Group title="Datos de entrada">
+                    {scope.inputs.map((i) => (
+                        <Leaf
+                            key={i.key}
+                            path={`input.${i.key}`}
+                            label={i.key}
+                            detail={String(i.default ?? '')}
+                            onPick={onPick}
+                        />
+                    ))}
+                </Group>
+            )}
             {scope.variables.length > 0 && (
                 <Group title="Variables">
                     {scope.variables.map((v) => (
@@ -83,6 +97,7 @@ function Branch({
     detail,
     value,
     empty,
+    fields = [],
     open: initial = false,
     onPick,
 }: {
@@ -91,6 +106,8 @@ function Branch({
     detail: string;
     value: unknown;
     empty?: string;
+    /** Los que tendrá, si todavía no se sabe cuánto valen. */
+    fields?: ScopeNode['fields'];
     open?: boolean;
     onPick: (expression: string) => void;
 }) {
@@ -109,6 +126,9 @@ function Branch({
             {open && (
                 <div role="group" className="ml-3 border-l pl-1">
                     {empty && <p className="px-2 py-0.5 text-muted-foreground">{empty}</p>}
+                    {fields.map((f) => (
+                        <Leaf key={f.key} path={`${path}.${f.key}`} label={f.key} detail={f.label} onPick={onPick} />
+                    ))}
                     {children.map((child) => (
                         <Branch
                             key={child.key}
@@ -140,7 +160,7 @@ function Leaf({
         <div role="treeitem" aria-selected={false}>
             <Draggable path={path} onPick={onPick}>
                 <span className="w-3 shrink-0" />
-                <span className="truncate font-mono">{label}</span>
+                <span className="max-w-2/3 shrink-0 truncate font-mono">{label}</span>
                 <span className="ml-auto min-w-0 truncate text-[11px] text-muted-foreground">{detail}</span>
             </Draggable>
         </div>
