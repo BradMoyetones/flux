@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { toast } from 'sonner';
 import { api, type WorkflowSummary, type Workspace } from '@flux/api';
+import { removeDraft } from '@/modules/flows/core/flow-drafts';
 import { flowTabPath } from '@/shared/router/route-meta';
 import { tabActions } from '@/shared/state/tabs';
 import { errorMessage } from '@/shared/utils/error-message';
@@ -81,6 +82,8 @@ export const useHomeStore = create<HomeStore>()(
                     attempt('No se pudo eliminar el flujo', async () => {
                         const found = await api.workflows.deleteWorkflow(path);
                         tabActions.forget(flowTabPath(path));
+                        // Cerrar la pestaña no lo borra si no se había visitado, y volvería en otro con ese nombre.
+                        removeDraft(path);
                         await get().load();
                         if (found) toast.success('El archivo está en la papelera');
                         else toast.info('Se quitó de la lista', { description: 'El archivo ya no estaba en su carpeta.' });
