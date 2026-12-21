@@ -411,6 +411,9 @@ importers:
         specifier: ^1.4.0
         version: 1.4.0
     devDependencies:
+      '@flux/desktop':
+        specifier: workspace:*
+        version: link:../desktop
       '@tailwindcss/postcss':
         specifier: ^4.3.5
         version: 4.3.5
