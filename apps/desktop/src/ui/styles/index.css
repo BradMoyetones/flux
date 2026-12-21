@@ -41,20 +41,6 @@
         @apply font-sans;
     }
 
-    .react-flow__attribution {
-        background-color: var(--muted) !important;
-        color: var(--muted-foreground) !important;
-        border: 1px solid var(--border) !important;
-        /* Solo borde esquina superior derecha */
-        border-radius: 0.5rem 0 0 0 !important;
-    }
-    .react-flow__attribution a {
-        color: var(--muted-foreground) !important;
-    }
-    .react-flow__attribution a:hover {
-        color: var(--primary) !important;
-    }
-
     button:not(:disabled),
     [role='button']:not(:disabled) {
         cursor: pointer;

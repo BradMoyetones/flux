@@ -45,6 +45,8 @@ const DEFAULT_NOTIFICATIONS: NotificationConfig = {
     onSessionDisconnect: true,
     sound: true,
     quietHours: false,
+    quietFrom: '22:00',
+    quietTo: '07:00',
     onlyWhenUnfocused: true,
 };
 

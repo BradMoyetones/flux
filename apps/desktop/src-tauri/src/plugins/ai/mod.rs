@@ -40,7 +40,7 @@ fn answer_fields() -> [Field; 3] {
 fn model_fields() -> [Field; 3] {
     [
         Field::custom("model", "Modelo", "ai-model", "")
-            .help("Cada ejecución hace una petición, con la key que tienes en Ajustes › IA."),
+            .help("Cada ejecución hace una petición, con la clave que tienes en Ajustes › IA."),
         Field::hidden("provider"),
         Field::hidden("effort"),
     ]
@@ -51,7 +51,7 @@ fn chosen(ai: &AiConfig, config: &Value) -> Result<Model, String> {
     let own = serde_json::from_value::<Provider>(config["provider"].clone()).ok();
     let provider = own.unwrap_or(ai.provider);
     if provider == Provider::ClaudeCode {
-        return Err("Los nodos no pueden usar tu plan de Claude Code. Elige en el nodo un modelo con key o uno en tu equipo".into());
+        return Err("Los nodos no pueden usar tu plan de Claude Code. Elige en el nodo un modelo con clave o uno en tu equipo".into());
     }
     let written = |name: &str| Some(name.trim().to_string()).filter(|name| !name.is_empty());
     let named = config["model"].as_str().and_then(written);

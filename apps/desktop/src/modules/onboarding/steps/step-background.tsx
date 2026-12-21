@@ -1,13 +1,12 @@
 "use client"
 
 import { motion } from "motion/react"
-import { Check, Loader2, ArrowLeft } from "lucide-react"
+import { Check, ArrowLeft } from "lucide-react"
 import { Button } from '@flux/ui/button'
 import { Label } from '@flux/ui/label'
 import { Switch } from '@flux/ui/switch'
 import { containerVariants, itemVariants } from "../motion"
 import { useUserStore } from "@/shared/stores/user-store"
-import { useState } from "react"
 
 interface StepBackgroundProps {
     onBack: () => void
@@ -16,14 +15,6 @@ interface StepBackgroundProps {
 
 export function StepBackground({ onBack, onFinish }: StepBackgroundProps) {
     const { runInBackground, setRunInBackground } = useUserStore()
-
-    const [isFinishing, setIsFinishing] = useState<boolean>(false)
-
-    const handleSetRunInBackground = async (value: boolean) => {
-        setIsFinishing(true)
-        await setRunInBackground(value)
-        setIsFinishing(false)
-    }
 
     return (
         <motion.div
@@ -47,35 +38,25 @@ export function StepBackground({ onBack, onFinish }: StepBackgroundProps) {
                         Ejecutar en segundo plano
                     </Label>
                     <p className="text-sm leading-relaxed text-muted-foreground">
-                        Al cerrar la ventana, Flux permanecerá activo en la bandeja del sistema para seguir
-                        procesando tus flujos.
+                        Al cerrar la ventana, Flux sigue en la bandeja del sistema para que tus flujos programados
+                        se ejecuten a su hora.
                     </p>
                 </div>
                 <Switch
                     id="bg"
                     checked={runInBackground}
-                    onCheckedChange={(v) => void handleSetRunInBackground(v)}
-                    disabled={isFinishing}
+                    onCheckedChange={(v) => void setRunInBackground(v)}
                 />
             </motion.div>
 
             <motion.div variants={itemVariants} className="mt-10 grid grid-cols-2 gap-3">
-                <Button variant="outline" size="lg" onClick={onBack} disabled={isFinishing} className="h-11">
+                <Button variant="outline" size="lg" onClick={onBack} className="h-11">
                     <ArrowLeft className="size-4" data-icon="inline-start" />
                     Atrás
                 </Button>
-                <Button size="lg" onClick={onFinish} disabled={isFinishing} className="h-11">
-                    {isFinishing ? (
-                        <>
-                            <Loader2 className="size-4 animate-spin" data-icon="inline-start" />
-                            Preparando…
-                        </>
-                    ) : (
-                        <>
-                            <Check className="size-4" data-icon="inline-start" />
-                            Finalizar
-                        </>
-                    )}
+                <Button size="lg" onClick={onFinish} className="h-11">
+                    <Check className="size-4" data-icon="inline-start" />
+                    Empezar a usar Flux
                 </Button>
             </motion.div>
         </motion.div>

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { cn } from 'cn';
+import type { NodeSpec } from '@flux/api';
 import { ScrollArea } from '@flux/ui/scroll-area';
 import { SidebarGroup, sidebarRow, SidebarSearch } from '@/components/layout/sidebar';
 import { Tip } from '@/components/tip';
@@ -13,7 +14,6 @@ export const NODE_DRAG = 'application/flux-node-type';
 /** Los nodos que se pueden añadir: arrastrándolos o con un clic. */
 export function Palette() {
     const specs = useNodeSpecs();
-    const { add } = useEditor();
     const [query, setQuery] = useState('');
     const text = plain(query.trim());
     const found = specs.filter((s) => plain(`${s.label} ${s.description} ${s.category.label}`).includes(text));
@@ -33,30 +33,62 @@ export function Palette() {
                         <SidebarGroup key={category} title={category}>
                             {found
                                 .filter((s) => s.category.label === category)
-                                .map((spec) => {
-                                    const Icon = nodeIcon(spec.icon);
-                                    return (
-                                        <Tip key={spec.type} text={spec.description} side="right">
-                                            <button
-                                                type="button"
-                                                draggable
-                                                onDragStart={(e) => {
-                                                    e.dataTransfer.setData(NODE_DRAG, spec.type);
-                                                    e.dataTransfer.effectAllowed = 'move';
-                                                }}
-                                                onClick={() => add(spec)}
-                                                className={cn(sidebarRow(), 'cursor-grab active:cursor-grabbing')}
-                                            >
-                                                <Icon className="size-4 shrink-0" style={{ color: spec.color }} />
-                                                <span className="truncate">{spec.label}</span>
-                                            </button>
-                                        </Tip>
-                                    );
-                                })}
+                                .map((spec) => (
+                                    <NodeButton key={spec.type} spec={spec} />
+                                ))}
                         </SidebarGroup>
                     ))}
                 </div>
             </ScrollArea>
         </div>
+    );
+}
+
+/** Los mismos nodos en una tira de iconos, para cuando la ventana es estrecha. */
+export function PaletteRail() {
+    const specs = useNodeSpecs();
+    const categories = [...new Set(specs.map((s) => s.category.label))];
+
+    return (
+        <ScrollArea className="w-11 shrink-0 border-r">
+            <div className="flex flex-col divide-y">
+                {categories.map((category) => (
+                    <div key={category} role="group" aria-label={category} className="flex flex-col items-center py-1">
+                        {specs
+                            .filter((s) => s.category.label === category)
+                            .map((spec) => (
+                                <NodeButton key={spec.type} spec={spec} compact />
+                            ))}
+                    </div>
+                ))}
+            </div>
+        </ScrollArea>
+    );
+}
+
+function NodeButton({ spec, compact = false }: { spec: NodeSpec; compact?: boolean }) {
+    const { add } = useEditor();
+    const Icon = nodeIcon(spec.icon);
+    return (
+        <Tip text={compact ? `${spec.label}: ${spec.description}` : spec.description} side="right">
+            <button
+                type="button"
+                draggable
+                aria-label={compact ? spec.label : undefined}
+                onDragStart={(e) => {
+                    e.dataTransfer.setData(NODE_DRAG, spec.type);
+                    e.dataTransfer.effectAllowed = 'move';
+                }}
+                onClick={() => add(spec)}
+                className={cn(
+                    sidebarRow(),
+                    'cursor-grab active:cursor-grabbing',
+                    compact && 'size-8 justify-center px-0'
+                )}
+            >
+                <Icon className="size-4 shrink-0" style={{ color: spec.color }} />
+                {!compact && <span className="truncate">{spec.label}</span>}
+            </button>
+        </Tip>
     );
 }

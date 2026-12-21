@@ -5,7 +5,7 @@ import { PanelLeft, Search, X } from 'lucide-react';
 import { cn } from 'cn';
 import { Button } from '@flux/ui/button';
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@flux/ui/input-group';
-import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@flux/ui/resizable';
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup, usePanelRef } from '@flux/ui/resizable';
 import { Tip } from '@/components/tip';
 import { isMac, shortcut } from '@/shared/utils/platform';
 
@@ -15,10 +15,19 @@ const useSidebar = create(persist(() => ({ width: 220, open: true }), { name: 'f
 /** El panel de la izquierda y su borde, que se arrastra. Va directamente en un `ResizablePanelGroup`. */
 export function SidePanel({ children }: { children: ReactNode }) {
     const [width] = useState(() => useSidebar.getState().width);
+    const panel = usePanelRef();
+
+    // Si aparece porque la ventana acaba de crecer, su ancho se calculó con el tamaño de antes.
+    useEffect(() => {
+        const frame = requestAnimationFrame(() => panel.current?.resize(width));
+        return () => cancelAnimationFrame(frame);
+    }, [panel, width]);
+
     return (
         <>
             <ResizablePanel
                 id="left"
+                panelRef={panel}
                 defaultSize={width}
                 minSize={180}
                 maxSize={360}

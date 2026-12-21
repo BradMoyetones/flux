@@ -289,6 +289,9 @@ export interface NotificationConfig {
   onSessionDisconnect: boolean;
   sound: boolean;
   quietHours: boolean;
+  /** «HH:MM». Si `quietFrom` es más tarde que `quietTo`, el silencio cruza la medianoche. */
+  quietFrom: string;
+  quietTo: string;
   onlyWhenUnfocused: boolean;
 }
 

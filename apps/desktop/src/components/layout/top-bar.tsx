@@ -1,13 +1,15 @@
-import { useEffect, useRef, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { Reorder } from 'motion/react';
 import { useStore } from 'zustand';
-import { FolderOpen, Plug, Plus, Settings, X } from 'lucide-react';
+import { ChevronDown, FolderOpen, Plug, Plus, Settings, X } from 'lucide-react';
 import { cn } from 'cn';
 import { api } from '@flux/api';
 import { Button } from '@flux/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@flux/ui/dropdown-menu';
 import { ActionsContextMenu, type Action } from '@/components/actions';
 import { confirmAction } from '@/components/confirm-dialog';
 import { Logo } from '@/components/logo';
+import { InlineEdit } from '@/components/inline-edit';
 import { StatusIcon } from '@/components/status';
 import { Tip } from '@/components/tip';
 import { useConnections } from '@/modules/connections/connectors';
@@ -32,6 +34,8 @@ export function TopBar() {
     const problem = connections.find((c) => c.accounts.some((a) => a.tone === 'danger'))?.connector;
     const connected = connections.some((c) => c.accounts.some((a) => a.tone === 'success'));
     const rest = tabs.filter((tab) => tab.id !== HOME_TAB.id);
+    const row = useRef<HTMLDivElement>(null);
+    const overflowing = useOverflow(row, rest.length);
 
     const onKeyDown = (e: KeyboardEvent) => {
         const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
@@ -62,6 +66,7 @@ export function TopBar() {
                 </button>
                 <Reorder.Group
                     as="div"
+                    ref={row}
                     axis="x"
                     values={rest.map((tab) => tab.id)}
                     onReorder={tabActions.reorder}
@@ -74,6 +79,7 @@ export function TopBar() {
                     ))}
                 </Reorder.Group>
             </div>
+            {overflowing && <TabsMenu tabs={rest} activeId={activeId} />}
             <Tip text="Nuevo flujo" keys={shortcut('N')}>
                 <Button variant="ghost" size="icon-sm" aria-label="Nuevo flujo" onClick={() => createFlow()}>
                     <Plus />
@@ -114,6 +120,73 @@ export function TopBar() {
     );
 }
 
+/** Si las pestañas no caben. La que está abierta se queda a la vista aunque cambie el sitio. */
+function useOverflow(row: RefObject<HTMLDivElement | null>, count: number) {
+    const [overflowing, setOverflowing] = useState(false);
+    useEffect(() => {
+        const element = row.current!;
+        const update = () => {
+            // Con `scrollWidth` contaría también lo que una pestaña se sale mientras se anima.
+            const last = element.lastElementChild as HTMLElement | null;
+            const end = last ? last.offsetLeft + last.offsetWidth - element.offsetLeft : 0;
+            setOverflowing(end > element.clientWidth + 1);
+            element.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        };
+        const resize = new ResizeObserver(update);
+        resize.observe(element);
+        update();
+        return () => resize.disconnect();
+    }, [row, count]);
+    return overflowing;
+}
+
+/** Todas las pestañas en un menú, para llegar a las que no se ven. */
+function TabsMenu({ tabs, activeId }: { tabs: Tab[]; activeId: string }) {
+    return (
+        <DropdownMenu>
+            <Tip text="Todas las pestañas">
+                <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" size="icon-sm" aria-label="Todas las pestañas">
+                        <ChevronDown />
+                    </Button>
+                </DropdownMenuTrigger>
+            </Tip>
+            <DropdownMenuContent align="end" className="max-h-96 w-64">
+                {tabs.map((tab) => (
+                    <TabsMenuItem key={tab.id} tab={tab} active={tab.id === activeId} />
+                ))}
+            </DropdownMenuContent>
+        </DropdownMenu>
+    );
+}
+
+function TabsMenuItem({ tab, active }: { tab: Tab; active: boolean }) {
+    const title = useTabTitle(tab);
+    const dirty = useFlowDirty(tab.id);
+    const Icon = getTabIcon(tab.path);
+    return (
+        <DropdownMenuItem
+            aria-current={active || undefined}
+            className={cn(active && 'bg-accent font-medium')}
+            onSelect={() => tabActions.activate(tab.id)}
+        >
+            <Icon className={cn(active && 'text-primary')} />
+            <span className="min-w-0 flex-1 truncate">{title}</span>
+            {dirty && <DirtyDot />}
+        </DropdownMenuItem>
+    );
+}
+
+function DirtyDot({ className }: { className?: string }) {
+    return (
+        <span
+            className={cn('size-2 shrink-0 rounded-full bg-warning', className)}
+            role="img"
+            aria-label="Cambios sin guardar"
+        />
+    );
+}
+
 /** El nombre de un flujo está en su archivo: el de una pestaña sin abrir todavía lo sabe el índice. */
 export function useTabTitle(tab: Tab): string {
     const route = resolveRoute(tab.path);
@@ -146,6 +219,8 @@ function TabItem({ tab, active, alone }: { tab: Tab; active: boolean; alone: boo
     const running = useStore(getFlowStore(tab.id), (s) => s.isExecuting);
     const Icon = getTabIcon(tab.path);
     const file = resolveRoute(tab.path)?.params.pathId;
+    const loaded = useStore(getFlowStore(tab.id), (s) => s.loaded);
+    const naming = useHomeStore((s) => !!file && s.naming === file) && loaded;
 
     useEffect(() => {
         if (active) ref.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -183,25 +258,36 @@ function TabItem({ tab, active, alone }: { tab: Tab; active: boolean; alone: boo
                         if (e.button === 1) closeTabs([tab.id]);
                     }}
                 >
-                    <button
-                        type="button"
-                        role="tab"
-                        aria-selected={active}
-                        tabIndex={active ? 0 : -1}
-                        title={title}
-                        onClick={() => tabActions.activate(tab.id)}
-                        onKeyDown={(e) => {
-                            if (e.key === 'Delete') closeTabs([tab.id]);
-                        }}
-                        className="flex min-w-0 flex-1 items-center gap-1.5 self-stretch outline-none"
-                    >
-                        {running ? (
-                            <StatusIcon status="running" />
-                        ) : (
-                            <Icon className={cn('size-3.5 shrink-0', active && 'text-primary')} />
-                        )}
-                        <span className="truncate">{title}</span>
-                    </button>
+                    {naming ? (
+                        <InlineEdit
+                            editing
+                            value={title}
+                            label="Nombre del flujo"
+                            onChange={(name) => getFlowStore(tab.id).getState().setWorkflowName(name)}
+                            onDone={() => useHomeStore.setState({ naming: null })}
+                            className="w-32"
+                        />
+                    ) : (
+                        <button
+                            type="button"
+                            role="tab"
+                            aria-selected={active}
+                            tabIndex={active ? 0 : -1}
+                            title={title}
+                            onClick={() => tabActions.activate(tab.id)}
+                            onKeyDown={(e) => {
+                                if (e.key === 'Delete') closeTabs([tab.id]);
+                            }}
+                            className="flex min-w-0 flex-1 items-center gap-1.5 self-stretch outline-none"
+                        >
+                            {running ? (
+                                <StatusIcon status="running" />
+                            ) : (
+                                <Icon className={cn('size-3.5 shrink-0', active && 'text-primary')} />
+                            )}
+                            <span className="truncate">{title}</span>
+                        </button>
+                    )}
                     <button
                         type="button"
                         tabIndex={-1}
@@ -209,13 +295,7 @@ function TabItem({ tab, active, alone }: { tab: Tab; active: boolean; alone: boo
                         onClick={() => closeTabs([tab.id])}
                         className="grid size-5 shrink-0 place-items-center rounded-sm hover:bg-foreground/10"
                     >
-                        {dirty && (
-                            <span
-                                className="size-2 rounded-full bg-warning group-hover:hidden"
-                                role="img"
-                                aria-label="Cambios sin guardar"
-                            />
-                        )}
+                        {dirty && <DirtyDot className="group-hover:hidden" />}
                         <X
                             className={cn(
                                 'size-3.5',

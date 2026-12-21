@@ -6,7 +6,7 @@ export interface ProviderInfo {
     label: string;
     description: string;
     recommended?: boolean;
-    /** Dónde se crea la key. Sin él, no necesita key. */
+    /** Dónde se crea la clave. Sin él, no necesita. */
     keyUrl?: string;
     keyPlaceholder?: string;
     /** Los que se ofrecen sin preguntar. Vacío: se piden al proveedor. */
@@ -45,7 +45,7 @@ export const PROVIDERS: ProviderInfo[] = [
     {
         id: 'claudeCode',
         label: 'Claude Code',
-        description: 'Tu suscripción de Claude, a través de Claude Code instalado en este equipo. Sin key.',
+        description: 'Tu suscripción de Claude, a través de Claude Code instalado en este equipo. Sin clave.',
         // Los alias de Claude Code: siempre apuntan al último de cada familia.
         models: [
             { id: 'default', label: 'El que use Claude Code' },
@@ -59,7 +59,7 @@ export const PROVIDERS: ProviderInfo[] = [
     {
         id: 'openrouter',
         label: 'OpenRouter',
-        description: 'Cientos de modelos con una sola key.',
+        description: 'Cientos de modelos con una sola clave.',
         keyUrl: 'https://openrouter.ai/settings/keys',
         keyPlaceholder: 'sk-or-…',
         models: [],
@@ -76,7 +76,7 @@ export const PROVIDERS: ProviderInfo[] = [
     {
         id: 'gemini',
         label: 'Google Gemini',
-        description: 'Los modelos de Google, con una key de AI Studio.',
+        description: 'Los modelos de Google, con una clave de AI Studio.',
         keyUrl: 'https://aistudio.google.com/apikey',
         keyPlaceholder: 'AIza…',
         models: [],

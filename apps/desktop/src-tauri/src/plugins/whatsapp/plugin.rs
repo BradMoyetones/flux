@@ -29,7 +29,7 @@ pub fn spec() -> NodeSpec {
         external: true,
         connector: Some(CONNECTOR),
         fields: vec![
-            Field::custom("sessionId", "Cuenta de WhatsApp", "whatsapp-account", DEFAULT_ACCOUNT),
+            Field::custom("sessionId", "Cuenta de WhatsApp", "whatsapp-account", DEFAULT_ACCOUNT).required(),
             Field::select(
                 "action",
                 "Acción",

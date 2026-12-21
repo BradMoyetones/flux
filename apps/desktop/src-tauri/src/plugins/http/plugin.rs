@@ -62,7 +62,7 @@ pub fn spec() -> NodeSpec {
             Field::select(
                 "authType",
                 "Tipo",
-                &[("none", "Ninguna"), ("basic", "Usuario y contraseña (Basic)"), ("bearer", "Token (Bearer)"), ("apiKey", "API key")],
+                &[("none", "Ninguna"), ("basic", "Usuario y contraseña (Basic)"), ("bearer", "Token (Bearer)"), ("apiKey", "Clave de API")],
             )
             .section("Autenticación"),
             auth(Field::text("username", "Usuario").required(), "basic"),

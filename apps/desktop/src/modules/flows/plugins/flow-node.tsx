@@ -7,6 +7,7 @@ import { BaseNode } from '@flux/ui/react-flow/base-node';
 import { ActionsContextMenu, type Action } from '@/components/actions';
 import { StatusIcon } from '@/components/status';
 import { useChat } from '@/modules/ai/stores/chat-store';
+import { LostAccount } from '@/modules/connections/lost-account';
 import { deleteKey, shortcut } from '@/shared/utils/platform';
 import { duration } from '@/shared/utils/time';
 import type { AppNode } from '../core/flow-document';
@@ -14,7 +15,7 @@ import { outputsOf } from '../core/outputs';
 import { useFlowStoreApi } from '../core/use-flow-store';
 import { useEditor } from '../ui/use-editor';
 import { NodeHandles, NodeOutputs } from './node-handles';
-import { activeFields, fieldChoices, fieldValue, nodeIcon, useNodeSpec } from './specs';
+import { accountOf, activeFields, fieldChoices, fieldValue, nodeIcon, useNodeSpec } from './specs';
 import { describeSchedule, parseCron } from './schedule';
 
 /** La tarjeta de cualquier nodo en el lienzo. Muestra los campos de `summary`. */
@@ -26,6 +27,7 @@ export const FlowNode = memo(({ id, type, data, selected }: NodeProps<AppNode>) 
     const glowing = useChat((s) => s.running) && !!data.ai;
     const Icon = nodeIcon(spec?.icon);
     const outputs = outputsOf(spec, data);
+    const used = accountOf(spec, data.config);
 
     // En el orden de los campos, para que se lea como una frase: «total» [es mayor que] «100».
     const summary: { text: string; choice: boolean }[] = [];
@@ -125,6 +127,9 @@ export const FlowNode = memo(({ id, type, data, selected }: NodeProps<AppNode>) 
                                 )
                             )}
                         </div>
+                    )}
+                    {used && !data.error && (
+                        <LostAccount connector={used.connector} value={used.account} onFix={() => openNode(id)} />
                     )}
                     {data.error && (
                         // El margen va por fuera: dentro asomaría la línea que se corta.

@@ -38,7 +38,7 @@ export function StepWelcome({ onNext }: StepWelcomeProps) {
                 variants={itemVariants}
                 className="mt-3 max-w-sm text-lg leading-relaxed text-muted-foreground text-pretty"
             >
-                Tu motor de flujos local-first, rápido y privado.
+                Automatiza lo que repites cada día. Tus flujos se guardan en tu equipo.
             </motion.p>
 
             <motion.div variants={itemVariants} className="mt-10 w-full">

@@ -4,7 +4,7 @@ import { nodeIcon, useNodeSpecs } from '@/modules/flows/plugins/specs';
 import { SectionCard } from '@/modules/settings/ui/components/controls';
 import { flowTabPath } from '@/shared/router/route-meta';
 import { tabActions } from '@/shared/state/tabs';
-import { useConnectorUsers, wordsFor, type Connector } from './connector';
+import { isLost, useConnectorUsers, wordsFor, type Connector } from './connector';
 import { ConnectorLogo } from './connector-logo';
 
 const EMPTY = 'py-1 text-xs text-muted-foreground';
@@ -13,6 +13,7 @@ const EMPTY = 'py-1 text-xs text-muted-foreground';
 export function ConnectorPage({ connector }: { connector: Connector }) {
     const nodes = useNodeSpecs().filter((spec) => spec.connector?.id === connector.id);
     const users = useConnectorUsers(connector.id);
+    const linked = connector.useAccounts();
     const words = wordsFor(connector.noun);
     const { Accounts } = connector;
 
@@ -72,6 +73,9 @@ export function ConnectorPage({ connector }: { connector: Connector }) {
                         <Workflow className="size-4 shrink-0 text-muted-foreground" />
                         <span className="min-w-0 flex-1 truncate">{name}</span>
                         <span className="max-w-1/2 truncate text-xs text-muted-foreground">{accounts.join(', ')}</span>
+                        {accounts.some((account) => isLost(connector, linked, account)) && (
+                            <Badge variant="destructive">{words.lost}</Badge>
+                        )}
                     </button>
                 ))}
             </SectionCard>

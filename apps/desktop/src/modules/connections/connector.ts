@@ -36,6 +36,8 @@ export function wordsFor({ one, many, masculine }: Noun = { one: 'cuenta', many:
         several: `Puedes tener vari${o}s y elegir un${masculine ? '' : 'a'} en cada nodo.`,
         connect: `Conectar ${masculine ? 'un' : 'una'} ${one}`,
         choose: `Elegir ${one}`,
+        unset: `Sin ${one}`,
+        lost: `${one[0].toUpperCase() + one.slice(1)} no encontrad${o}`,
         none: `Ningun${o} conectad${o}`,
         missing: `Est${masculine ? 'e' : 'a'} ${one} no está conectad${o} aquí: elige otr${o} o conéctal${o}`,
         pick: (name: string) => `Elige ${masculine ? 'el' : 'la'} ${one} de ${name}`,
@@ -57,9 +59,15 @@ export interface Connector {
     /** Sus cuentas: como hook, y una vez. */
     useAccounts: () => ConnectedAccount[];
     accounts: () => ConnectedAccount[];
+    /** Si ya se sabe qué cuentas hay. Sin él, se saben desde el principio. */
+    loaded?: () => boolean;
     /** Añadir, revisar y quitar cuentas. */
     Accounts: ComponentType;
 }
+
+/** Si esa cuenta no está conectada aquí: la quitaron, o el flujo viene de otro equipo. */
+export const isLost = (connector: Connector, accounts: ConnectedAccount[], account: string) =>
+    (connector.loaded?.() ?? true) && !accounts.some((a) => a.id === account);
 
 /** Los flujos guardados que usan el conector. `null` mientras se leen. */
 export function useConnectorUsers(connector: string): ConnectorUse[] | null {

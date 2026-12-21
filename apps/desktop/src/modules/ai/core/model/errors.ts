@@ -45,7 +45,7 @@ const EXPLAIN: Record<FailureKind, Explanation> = {
         advice: 'No entra en el nivel gratis de tu cuenta, o se acabó el saldo. Elige otro modelo o revisa tu cuenta con el proveedor.',
     },
     key: {
-        title: 'El proveedor no aceptó la key',
+        title: 'El proveedor no aceptó la clave',
         advice: 'Puede estar mal copiada, caducada o sin permiso para este modelo. Revísala en Ajustes › IA.',
     },
     model: {

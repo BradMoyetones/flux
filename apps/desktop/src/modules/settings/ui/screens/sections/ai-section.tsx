@@ -32,7 +32,7 @@ export function AiSection() {
         <>
             <SectionCard
                 title="Proveedor"
-                description="Con qué modelo trabaja el asistente. Cada key se guarda en el llavero del sistema y el uso lo pagas tú."
+                description="Con qué modelo trabaja el asistente. Cada clave se guarda en el llavero del sistema y el uso lo pagas tú."
             >
                 <ProviderChoice value={ai.provider} onChange={(provider) => update({ provider })} />
                 <div className="mt-3 grid gap-3 border-t pt-3">
@@ -89,16 +89,50 @@ function ProviderChoice({ value, onChange }: { value: AiProvider; onChange: (pro
                     <span className="flex items-center gap-2">
                         <ProviderLogo provider={p.id} className="size-5" />
                         <span className="font-medium">{p.label}</span>
-                        {p.recommended && <Badge className="ml-auto h-5 px-1.5 text-[11px]">Recomendado</Badge>}
-                        {!p.recommended && p.id !== 'local' && isReady(p.id, keys) && (
-                            <Check className="ml-auto size-4 text-success" aria-label="Listo" />
-                        )}
+                        <ProviderState
+                            chosen={value === p.id}
+                            ready={isReady(p.id, keys)}
+                            local={p.id === 'local'}
+                            recommended={p.recommended}
+                        />
                     </span>
                     <span className="text-xs text-muted-foreground">{p.description}</span>
                 </button>
             ))}
         </div>
     );
+}
+
+/** Uno solo por tarjeta: el que se usa, si ya tiene clave o, si no, si es el recomendado. */
+function ProviderState({
+    chosen,
+    ready,
+    local,
+    recommended,
+}: {
+    chosen: boolean;
+    ready: boolean;
+    local: boolean;
+    recommended?: boolean;
+}) {
+    if (chosen && ready) return <Badge className="ml-auto h-5 px-1.5 text-[11px]">En uso</Badge>;
+    // De un servidor en tu equipo no se sabe si está encendido hasta que se usa.
+    if (ready && !local) {
+        return (
+            <span className="ml-auto flex items-center gap-1 text-xs text-muted-foreground">
+                <Check className="size-3.5 text-success" />
+                Listo
+            </span>
+        );
+    }
+    if (recommended) {
+        return (
+            <Badge variant="outline" className="ml-auto h-5 px-1.5 text-[11px]">
+                Recomendado
+            </Badge>
+        );
+    }
+    return null;
 }
 
 const keychainName = () => (isMac() ? 'el Llavero de macOS' : 'el llavero del sistema');
@@ -125,9 +159,9 @@ function KeyField({ provider }: { provider: AiProvider }) {
             setValue('');
             setEditing(false);
             loadModels(useUserStore.getState().ai);
-            toast.success(`Key de ${info.label} guardada`);
+            toast.success(`Clave de ${info.label} guardada`);
         } catch (e) {
-            toast.error('No se pudo guardar la key', { description: errorMessage(e) });
+            toast.error('No se pudo guardar la clave', { description: errorMessage(e) });
         } finally {
             setBusy(false);
         }
@@ -135,7 +169,7 @@ function KeyField({ provider }: { provider: AiProvider }) {
 
     const forget = async () => {
         const ok = await confirmAction({
-            title: `Quitar la key de ${info.label}`,
+            title: `Quitar la clave de ${info.label}`,
             message: 'El asistente dejará de funcionar con este proveedor hasta que pongas otra.',
             action: 'Quitar',
         });
@@ -145,7 +179,7 @@ function KeyField({ provider }: { provider: AiProvider }) {
     return (
         <div className="grid gap-1.5">
             <div className="flex items-center justify-between text-xs">
-                <span className="font-medium">API key</span>
+                <span className="font-medium">Clave de API</span>
                 {info.keyUrl && (
                     <a
                         target="_blank"
@@ -153,7 +187,7 @@ function KeyField({ provider }: { provider: AiProvider }) {
                         href={info.keyUrl}
                         className="flex items-center gap-1 text-primary hover:underline"
                     >
-                        Crear una key
+                        Crear una clave
                         <ExternalLink className="size-3" />
                     </a>
                 )}
@@ -189,7 +223,7 @@ function KeyField({ provider }: { provider: AiProvider }) {
                             value={value}
                             onChange={(e) => setValue(e.target.value)}
                             placeholder={info.keyPlaceholder}
-                            aria-label={`API key de ${info.label}`}
+                            aria-label={`Clave de API de ${info.label}`}
                             autoComplete="off"
                             spellCheck={false}
                         />
@@ -220,7 +254,7 @@ function KeyField({ provider }: { provider: AiProvider }) {
 
 const CLAUDE_CODE_SETUP = 'https://code.claude.com/docs/en/setup';
 
-/** Claude Code no lleva key: se usa la sesión que tenga iniciada en este equipo. */
+/** Claude Code no lleva clave: se usa la sesión que tenga iniciada en este equipo. */
 function ClaudeCodeField() {
     const status = useKeysStore((s) => s.claudeCode);
     const check = useKeysStore((s) => s.checkClaudeCode);
@@ -261,7 +295,7 @@ function ClaudeCodeField() {
     ) : status.authMethod === 'claude.ai' ? (
         `${version} · sesión iniciada con tu plan${plan}.`
     ) : (
-        `${version} usa una key de la API, no tu suscripción: el uso se cobra a esa cuenta.`
+        `${version} usa una clave de la API, no tu suscripción: el uso se cobra a esa cuenta.`
     );
     const ok = status?.loggedIn && status.authMethod === 'claude.ai';
 
@@ -383,7 +417,7 @@ function ModelRow({ ai }: { ai: AiConfig }) {
                 <p className="text-[11px] text-muted-foreground">
                     {ai.provider === 'claudeCode'
                         ? 'Inicia la sesión de Claude Code para elegir el modelo.'
-                        : 'Guarda la key para elegir el modelo.'}
+                        : 'Guarda la clave para elegir el modelo.'}
                 </p>
             )}
             {ready && hint && <p className="text-[11px] text-pretty text-muted-foreground">{hint}</p>}

@@ -28,7 +28,7 @@ pub fn spec() -> NodeSpec {
         connector: Some(CONNECTOR),
         summary: &["from", "phoneNumber", "groupName", "contains"],
         fields: vec![
-            Field::custom("sessionId", "Cuenta de WhatsApp", "whatsapp-account", DEFAULT_ACCOUNT),
+            Field::custom("sessionId", "Cuenta de WhatsApp", "whatsapp-account", DEFAULT_ACCOUNT).required(),
             Field::select("from", "De quién", &[("contact", "Una persona"), ("group", "Un grupo"), ("anyone", "Cualquier persona")])
                 .help("Lo que envías tú no cuenta, ni lo que llega con Flux cerrado."),
             Field::custom("phoneNumber", "Persona", "whatsapp-contact", "").required().when("from", ["contact"]),

@@ -30,6 +30,9 @@ pub struct NotificationConfig {
     pub on_session_disconnect: bool,
     pub sound: bool,
     pub quiet_hours: bool,
+    /// «HH:MM». Si `quiet_from` es más tarde que `quiet_to`, el silencio cruza la medianoche.
+    pub quiet_from: String,
+    pub quiet_to: String,
     pub only_when_unfocused: bool,
 }
 
@@ -42,6 +45,8 @@ impl Default for NotificationConfig {
             on_session_disconnect: true,
             sound: true,
             quiet_hours: false,
+            quiet_from: "22:00".into(),
+            quiet_to: "07:00".into(),
             only_when_unfocused: true,
         }
     }

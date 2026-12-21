@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { create } from 'zustand';
 import { Bot, Braces, BrainCircuit, CalendarDays, Clock, Cloud, Code, Database, FileCode, FolderSearch, GitBranch, Globe, Hand, HardDrive, Mail, MessageCircle, MessageSquare, Plug, Puzzle, Repeat, Sheet, Signpost, Split, SquareTerminal, Tags, TextSearch, Timer, Webhook, Workflow, type LucideIcon } from 'lucide-react';
 import { api, type NodeField, type NodeSpec } from '@flux/api';
-import { accountsOf } from '@/modules/connections/connectors';
+import { accountsOf, CONNECTORS } from '@/modules/connections/connectors';
 import { newToken } from './webhook-field';
 
 /**
@@ -68,6 +68,12 @@ export function defaultConfig(spec: NodeSpec): Config {
     );
 }
 
+/** El servicio que usa el nodo y la cuenta con la que trabaja. */
+export function accountOf(spec: NodeSpec | undefined, config: Config) {
+    const connector = spec?.connector && CONNECTORS.find((c) => c.id === spec.connector!.id);
+    return connector && { connector, account: String(fieldValue(spec.fields, spec.connector!.account, config) ?? '') };
+}
+
 /** La configuración de un nodo recién añadido: con una cuenta puesta, si ya hay alguna conectada. */
 export function newConfig(spec: NodeSpec): Config {
     const accounts = accountsOf(spec.connector?.id);
@@ -76,7 +82,8 @@ export function newConfig(spec: NodeSpec): Config {
     const hook = spec.fields.find((f) => f.kind === 'custom' && f.component === 'webhook-url');
     return {
         ...defaultConfig(spec),
-        ...(account && { [spec.connector!.account]: account.id }),
+        // Sin ninguna conectada, que se vea que falta elegirla.
+        ...(spec.connector && { [spec.connector.account]: account?.id ?? '' }),
         ...(hook && { [hook.key]: newToken() }),
     };
 }

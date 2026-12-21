@@ -72,7 +72,7 @@ impl NoAnswer {
     }
 }
 
-const KEY: &str = "El proveedor no aceptó la key: puede estar mal copiada, caducada o sin permiso. Revísala en Ajustes › IA.";
+const KEY: &str = "El proveedor no aceptó la clave: puede estar mal copiada, caducada o sin permiso. Revísala en Ajustes › IA.";
 const PAID: &str = "Este modelo necesita saldo: no entra en el nivel gratis de tu cuenta o se acabó. Elige otro en el nodo.";
 
 /// «Please retry in 15h28m27.4s», como lo dice Gemini, en segundos.

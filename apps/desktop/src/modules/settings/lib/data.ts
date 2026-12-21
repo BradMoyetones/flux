@@ -39,7 +39,7 @@ export const GROUPS: { title: string; sections: Section[] }[] = [
                 label: 'IA',
                 icon: Sparkles,
                 keywords:
-                    'asistente inteligencia artificial modelo key api anthropic claude openrouter gemini ollama lm studio',
+                    'asistente inteligencia artificial modelo clave key api anthropic claude openrouter gemini ollama lm studio',
             },
             {
                 id: 'variables',

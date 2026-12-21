@@ -23,7 +23,7 @@ export function OnboardingView() {
 
     const handleFinish = async () => {
         setFinishOnboarding(true)
-        await new Promise((resolve) => setTimeout(resolve, 4000))
+        await new Promise((resolve) => setTimeout(resolve, 1500))
         await setIsFirstTime(false)
     }
 
@@ -73,7 +73,7 @@ export function OnboardingView() {
                                     {userName ? `¡Todo listo, ${userName}!` : "¡Todo listo!"}
                                 </h2>
                                 <p className="mt-2 text-muted-foreground text-pretty">
-                                    Flux está preparado. Redirigiendo a la interfaz principal...
+                                    Abriendo Flux…
                                 </p>
                             </motion.div>
                         )}
