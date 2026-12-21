@@ -5,7 +5,7 @@ import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from '@
 import { Popover, PopoverContent, PopoverTrigger } from '@flux/ui/popover';
 import { Tip } from '@/components/tip';
 import { plain } from '@/shared/utils/plain';
-import { shortcut } from '@/shared/utils/platform';
+import { shortcutText } from '@/shared/shortcuts';
 import { boxOf } from '../../core/connections';
 import type { AppNode } from '../../core/flow-document';
 import { useFlowStore } from '../../core/use-flow-store';
@@ -26,7 +26,7 @@ export function NodeSearch() {
 
     return (
         <Popover open={open} onOpenChange={(searching) => arrange({ searching })}>
-            <Tip text="Buscar en el flujo" keys={shortcut('F')} side="top">
+            <Tip text="Buscar en el flujo" keys={shortcutText('search')} side="top">
                 <PopoverTrigger asChild>
                     <Button variant="ghost" size="icon-xs" aria-label="Buscar en el flujo">
                         <Search />

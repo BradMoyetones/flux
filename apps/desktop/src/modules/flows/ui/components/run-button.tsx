@@ -2,7 +2,7 @@ import { ChevronDown, Play, Square } from 'lucide-react';
 import { Button } from '@flux/ui/button';
 import { ActionsMenu } from '@/components/actions';
 import { Tip } from '@/components/tip';
-import { shortcut } from '@/shared/utils/platform';
+import { shortcutText } from '@/shared/shortcuts';
 import { startOf, triggersOf } from '../../core/triggers';
 import { useFlowStore } from '../../core/use-flow-store';
 import { nodeIcon, useNodeSpecs } from '../../plugins/specs';
@@ -30,7 +30,7 @@ export function RunButton() {
         <div className="flex">
             <Tip
                 text={several ? `Ejecutar desde «${startOf(nodes, specs)?.data.label}»` : 'Ejecutar el flujo'}
-                keys={shortcut('↵')}
+                keys={shortcutText('execute')}
             >
                 <Button
                     size="sm"

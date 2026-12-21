@@ -8,7 +8,7 @@ import { ActionsContextMenu, type Action } from '@/components/actions';
 import { StatusIcon } from '@/components/status';
 import { useChat } from '@/modules/ai/stores/chat-store';
 import { LostAccount } from '@/modules/connections/lost-account';
-import { deleteKey, shortcut } from '@/shared/utils/platform';
+import { shortcutText } from '@/shared/shortcuts';
 import { duration } from '@/shared/utils/time';
 import type { AppNode } from '../core/flow-document';
 import { outputsOf } from '../core/outputs';
@@ -52,13 +52,13 @@ export const FlowNode = memo(({ id, type, data, selected }: NodeProps<AppNode>) 
             ? { label: 'Ejecutar desde aquí', icon: Play, run: () => execute(id) }
             : { label: 'Probar', icon: Play, disabled: !spec || data.status === 'running', run: () => test(id) },
         { label: 'Configurar', icon: Pencil, run: () => openNode(id) },
-        { label: 'Preguntar a la IA', icon: Sparkles, keys: shortcut('I'), run: () => askAi(id) },
-        { label: 'Duplicar', icon: Copy, keys: shortcut('D'), run: () => duplicate(id) },
+        { label: 'Preguntar a la IA', icon: Sparkles, keys: shortcutText('assistant'), run: () => askAi(id) },
+        { label: 'Duplicar', icon: Copy, keys: shortcutText('duplicate'), run: () => duplicate(id) },
         '-',
         {
             label: 'Eliminar',
             icon: Trash2,
-            keys: deleteKey(),
+            keys: shortcutText('remove'),
             destructive: true,
             run: () => flow.getState().removeNode(id),
         },

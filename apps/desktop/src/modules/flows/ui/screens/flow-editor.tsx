@@ -9,7 +9,7 @@ import { SidePanel } from '@/components/layout/sidebar';
 import { useTab } from '@/shared/state/tab-context';
 import { ChatPanel } from '@/modules/ai/ui/chat/chat-panel';
 import { tabActions } from '@/shared/state/tabs';
-import { isMac, isTyping } from '@/shared/utils/platform';
+import { useShortcuts } from '@/shared/shortcuts';
 import { useFlowStore, useFlowStoreApi } from '../../core/use-flow-store';
 import { BottomPanel, BottomStrip } from '../components/bottom-panel';
 import { Canvas } from '../components/canvas';
@@ -109,7 +109,7 @@ function Editor() {
         if (measured) crowd(crowded);
     }, [measured, crowded, crowd]);
 
-    useShortcuts(left, layout.chat);
+    useEditorShortcuts(left, layout.chat);
 
     return (
         <div ref={ref} className="flex h-full flex-col">
@@ -173,40 +173,20 @@ function Editor() {
     );
 }
 
-/** Los atajos del editor. Los de toda la app están en App. */
-function useShortcuts(left: boolean, chat: boolean) {
+/** Los atajos del editor. Los del lienzo están en él. */
+function useEditorShortcuts(left: boolean, chat: boolean) {
     const { save, execute, duplicate, toggleLeft, toggleBottom, toggleChat, arrange, askAi } = useEditor();
     const flow = useFlowStoreApi();
-    useEffect(() => {
-        const shortcuts: Record<string, () => void> = {
-            s: save,
-            enter: execute,
-            b: () => toggleLeft(left),
-            j: toggleBottom,
-            d: () => duplicate(),
-            f: () => arrange({ searching: true }),
-            // Abierto, lo cierra; si no, lo abre con el nodo elegido como contexto.
-            i: () => (chat ? toggleChat() : askAi(flow.getState().nodes.find((node) => node.selected)?.id)),
-        };
-        const onKeyDown = (e: KeyboardEvent) => {
-            if (!(isMac() ? e.metaKey : e.ctrlKey) || e.altKey) return;
-            if (document.querySelector('[role=dialog],[role=alertdialog]')) return;
-            const key = e.key.toLowerCase();
-            // El deshacer del flujo; escribiendo en un campo, el del propio campo (el del menú Edición).
-            if ((key === 'z' || (key === 'y' && !isMac())) && !isTyping(e.target)) {
-                e.preventDefault();
-                const { undo, redo } = flow.getState();
-                if (key === 'z' && !e.shiftKey) undo();
-                else redo();
-                return;
-            }
-            const run = !e.shiftKey && shortcuts[key];
-            // Dentro del visor de resultados, Ctrl+F es el suyo.
-            if (!run || (key === 'f' && e.defaultPrevented)) return;
-            e.preventDefault();
-            run();
-        };
-        window.addEventListener('keydown', onKeyDown);
-        return () => window.removeEventListener('keydown', onKeyDown);
-    }, [left, chat, save, execute, duplicate, toggleLeft, toggleBottom, toggleChat, arrange, askAi, flow]);
+    useShortcuts({
+        save,
+        execute: () => execute(),
+        undo: () => flow.getState().undo(),
+        redo: () => flow.getState().redo(),
+        sidebar: () => toggleLeft(left),
+        runs: toggleBottom,
+        duplicate: () => duplicate(),
+        search: () => arrange({ searching: true }),
+        // Abierto, lo cierra; si no, lo abre con el nodo elegido como contexto.
+        assistant: () => (chat ? toggleChat() : askAi(flow.getState().nodes.find((node) => node.selected)?.id)),
+    });
 }

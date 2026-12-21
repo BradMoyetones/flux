@@ -22,7 +22,7 @@ import { Tip } from '@/components/tip';
 import { snapshotOf } from '@/modules/flows/core/flow-document';
 import { useFlowStore, useFlowStoreApi } from '@/modules/flows/core/use-flow-store';
 import { useTabId } from '@/shared/state/tab-context';
-import { shortcut } from '@/shared/utils/platform';
+import { shortcutText } from '@/shared/shortcuts';
 import type { ChatItem, ToolItem, ToolState } from '../../core/transcript';
 import { answer, toggleCheckpoint } from '../../stores/chat-actions';
 import { Failure, Resume } from './chat-failure';
@@ -131,7 +131,7 @@ const APPROVAL = {
     },
     edit: {
         title: '¿Aplico este cambio?',
-        detail: `Cambiará el lienzo. Puedes deshacerlo con ${shortcut('Z')}.`,
+        detail: `Cambiará el lienzo. Puedes deshacerlo con ${shortcutText('undo')}.`,
     },
 };
 
@@ -263,7 +263,7 @@ function Checkpoint({ item }: { item: Extract<ChatItem, { kind: 'checkpoint' }> 
                 {summary || 'Cambios en el lienzo'}
             </span>
             {item.before && (
-                <Tip text={hint} keys={live ? shortcut('Z') : undefined}>
+                <Tip text={hint} keys={live ? shortcutText('undo') : undefined}>
                     <span>
                         <Button
                             size="xs"

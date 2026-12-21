@@ -1,7 +1,7 @@
-import { Bell, Info, Monitor, Palette, Plug, Sparkles, User, Variable, type LucideIcon } from 'lucide-react';
+import { Bell, Info, Keyboard, Monitor, Palette, Plug, Sparkles, User, Variable, type LucideIcon } from 'lucide-react';
 
 export type SectionId =
-    'profile' | 'appearance' | 'notifications' | 'connections' | 'ai' | 'variables' | 'system' | 'about';
+    'profile' | 'appearance' | 'notifications' | 'connections' | 'ai' | 'variables' | 'shortcuts' | 'system' | 'about';
 
 interface Section {
     id: SectionId;
@@ -52,6 +52,12 @@ export const GROUPS: { title: string; sections: Section[] }[] = [
     {
         title: 'Aplicación',
         sections: [
+            {
+                id: 'shortcuts',
+                label: 'Atajos',
+                icon: Keyboard,
+                keywords: 'teclado teclas combinaciones comandos accesos rápidos ctrl',
+            },
             {
                 id: 'system',
                 label: 'Sistema',

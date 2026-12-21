@@ -29,7 +29,7 @@ import { StatusIcon } from '@/components/status';
 import { Tip } from '@/components/tip';
 import { useMinute } from '@/shared/hooks/use-minute';
 import { errorMessage } from '@/shared/utils/error-message';
-import { shortcut } from '@/shared/utils/platform';
+import { shortcutText } from '@/shared/shortcuts';
 import { ago, between, clock, duration } from '@/shared/utils/time';
 import { useFlowStore } from '../../core/use-flow-store';
 import { useEditor, useEditorLayout } from '../use-editor';
@@ -86,7 +86,7 @@ export function BottomStrip({
                 )}
                 <div className="flex-1" />
                 {children}
-                <Tip text={label} keys={shortcut('J')} side="top">
+                <Tip text={label} keys={shortcutText('runs')} side="top">
                     <Button variant="ghost" size="icon-xs" aria-label={label} onClick={toggleBottom}>
                         {open ? <ChevronDown /> : <ChevronUp />}
                     </Button>

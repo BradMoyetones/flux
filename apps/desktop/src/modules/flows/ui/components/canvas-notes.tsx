@@ -6,7 +6,7 @@ import { Button } from '@flux/ui/button';
 import { Separator } from '@flux/ui/separator';
 import { Markdown } from '@/components/markdown';
 import { Tip } from '@/components/tip';
-import { deleteKey } from '@/shared/utils/platform';
+import { shortcutText } from '@/shared/shortcuts';
 import { NOTE_COLORS, noteColor, type AppNote } from '../../core/notes';
 import { useFlowStoreApi } from '../../core/use-flow-store';
 
@@ -176,7 +176,7 @@ function Tools({ id, data, type, onEdit }: NodeProps<AppNote> & { onEdit: () => 
                     <Pencil />
                 </Button>
             </Tip>
-            <Tip text={`Quitar ${what}`} keys={deleteKey()} side="top">
+            <Tip text={`Quitar ${what}`} keys={shortcutText('remove')} side="top">
                 <Button
                     variant="destructive"
                     size="icon-xs"
