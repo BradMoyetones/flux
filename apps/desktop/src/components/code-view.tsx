@@ -36,7 +36,7 @@ const CONSTANT = tone('#005cc5', '#79b8ff');
 const TAG = tone('#22863a', '#85e89d');
 const VARIABLE = tone('#e36209', '#ffab70');
 
-const highlight = HighlightStyle.define([
+export const highlight = HighlightStyle.define([
     {
         tag: [t.keyword, t.operatorKeyword, t.controlKeyword, t.definitionKeyword, t.moduleKeyword, t.modifier],
         color: KEYWORD,

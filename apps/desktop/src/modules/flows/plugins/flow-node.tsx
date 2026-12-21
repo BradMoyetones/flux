@@ -15,6 +15,7 @@ import { useFlowStoreApi } from '../core/use-flow-store';
 import { useEditor } from '../ui/use-editor';
 import { NodeHandles, NodeOutputs } from './node-handles';
 import { activeFields, fieldChoices, fieldValue, nodeIcon, useNodeSpec } from './specs';
+import { describeSchedule, parseCron } from './schedule';
 
 /** La tarjeta de cualquier nodo en el lienzo. Muestra los campos de `summary`. */
 export const FlowNode = memo(({ id, type, data, selected }: NodeProps<AppNode>) => {
@@ -32,9 +33,12 @@ export const FlowNode = memo(({ id, type, data, selected }: NodeProps<AppNode>) 
         if (!spec!.summary.includes(field.key)) continue;
         const value = String(fieldValue(spec!.fields, field.key, data.config) ?? '');
         const choice = field.kind === 'select';
+        const schedule = field.kind === 'custom' && field.component === 'cron' && parseCron(value);
         const text = choice
             ? fieldChoices(field, value).find((c) => c.value === value)?.label
-            : value.replace('https://', '') || (field.required && `Falta: ${field.label}`);
+            : schedule
+              ? describeSchedule(schedule)
+              : value.replace('https://', '') || (field.required && `Falta: ${field.label}`);
         const last = summary.at(-1);
         if (!text) continue;
         if (last && !last.choice && !choice) last.text += ` · ${text}`;

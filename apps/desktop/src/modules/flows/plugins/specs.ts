@@ -49,6 +49,13 @@ export function activeFields(fields: NodeField[], config: Config): NodeField[] {
         field.when.every((c) => c.values.includes(fieldValue(fields, c.key, config)) !== c.negate));
 }
 
+/** Los obligatorios vacíos: los mismos que `resolve_fields` rechaza al ejecutar con «Falta …». */
+export function missingFields(fields: NodeField[], config: Config): NodeField[] {
+    return activeFields(fields, config).filter(
+        (field) => field.required && !String(fieldValue(fields, field.key, config) ?? '').trim()
+    );
+}
+
 export function defaultConfig(spec: NodeSpec): Config {
     return Object.fromEntries(
         spec.fields.filter((f) => f.default !== null).map((f) => [f.key, structuredClone(f.default)]),

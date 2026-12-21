@@ -19,7 +19,7 @@ import { configureNode, nodeOutputs, outputsOf } from '../core/outputs';
 import { tidyEdges, tidyNodes, type Direction } from '../core/tidy';
 import { leadWith, startOf } from '../core/triggers';
 import { useFlowStoreApi } from '../core/use-flow-store';
-import { defaultConfig, newConfig, useNodeSpecs } from '../plugins/specs';
+import { defaultConfig, missingFields, newConfig, useNodeSpecs } from '../plugins/specs';
 import { toLink } from './use-connections';
 
 export type NodeTab = 'config' | 'result';
@@ -41,6 +41,8 @@ interface EditorLayout {
     searching?: boolean;
     /** Se están pidiendo los datos de entrada para ejecutar desde ese disparador. */
     asking?: { from?: string };
+    /** Se quiso probar este nodo con obligatorios vacíos: se marcan hasta rellenarlos. */
+    invalid?: string;
 }
 
 const layoutScope = tabScopedAtom<EditorLayout>({ left: true, right: null, chat: false, run: null });
@@ -139,7 +141,20 @@ export function useEditor() {
                 else run(start);
             },
             test: (id: string) => {
-                arrange({ run: null, right: { kind: 'node', id, tab: 'result' } });
+                // Antes de ejecutar, lo que fallaría seguro: el campo se marca y se rellena ahí mismo.
+                const node = flow.getState().nodes.find((n) => n.id === id);
+                const spec = specs.find((s) => s.type === node?.type);
+                const missing = node && spec ? missingFields(spec.fields, node.data.config) : [];
+                if (missing.length) {
+                    arrange({ right: { kind: 'node', id, tab: 'config' }, invalid: id });
+                    const names = missing.map((f) => `«${f.label}»`).join(', ');
+                    toast.error(missing.length === 1 ? `Falta completar ${names}` : `Faltan ${names}`, {
+                        id: `missing:${id}`,
+                        description: 'Rellénalo para probar el nodo.',
+                    });
+                    return;
+                }
+                arrange({ run: null, right: { kind: 'node', id, tab: 'result' }, invalid: undefined });
                 flow.getState().testNode(id);
             },
             add: (spec: NodeSpec, position?: { x: number; y: number }) => {

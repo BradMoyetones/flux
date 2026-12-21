@@ -115,6 +115,7 @@ function kindOf(field: NodeField): string {
         case 'workflowInputs':
             return `the inputs given to the flow in "${field.workflow}", as {key: value}. Leave out the ones that go with their default`;
         case 'custom':
+            if (field.component === 'cron') return 'cron expression with 5 fields: minute hour day-of-month month day-of-week';
             if (field.component === 'ai-model') return 'id of a model; leave it empty unless the person asks for one';
             if (field.component === 'workflow') return 'id of another flow, from list_workflows';
             return 'text that the person usually picks in the node panel';

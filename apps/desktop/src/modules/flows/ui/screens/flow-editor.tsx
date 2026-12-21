@@ -9,7 +9,7 @@ import { SidePanel } from '@/components/layout/sidebar';
 import { useTab } from '@/shared/state/tab-context';
 import { ChatPanel } from '@/modules/ai/ui/chat/chat-panel';
 import { tabActions } from '@/shared/state/tabs';
-import { isMac } from '@/shared/utils/platform';
+import { isMac, isTyping } from '@/shared/utils/platform';
 import { useFlowStore, useFlowStoreApi } from '../../core/use-flow-store';
 import { BottomPanel, BottomStrip } from '../components/bottom-panel';
 import { Canvas } from '../components/canvas';
@@ -199,7 +199,3 @@ function useShortcuts(left: boolean, chat: boolean) {
         return () => window.removeEventListener('keydown', onKeyDown);
     }, [left, chat, save, execute, duplicate, toggleLeft, toggleBottom, toggleChat, arrange, askAi, flow]);
 }
-
-/** Se está escribiendo: un campo, un texto editable o el visor de resultados (CodeMirror). */
-const isTyping = (target: EventTarget | null) =>
-    target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));

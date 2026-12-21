@@ -4,6 +4,7 @@ import { api, type KeyValueRow } from '@flux/api';
 import { Button } from '@flux/ui/button';
 import { Input } from '@flux/ui/input';
 import { Switch } from '@flux/ui/switch';
+import { ExpressionInput } from '../../plugins/expression/expression-field';
 
 /** Lista ordenada de nombre y valor. Una fila apagada se conserva, pero no se usa. */
 export function KeyValueBuilder({
@@ -61,13 +62,11 @@ export function KeyValueBuilder({
                             aria-label={`Nombre de la fila ${i + 1}`}
                             className="w-24 shrink-0 px-2 md:text-xs"
                         />
-                        <Input
+                        <ExpressionInput
                             value={String(row.value ?? '')}
-                            onChange={(e) => change(i, { value: e.target.value })}
+                            onChange={(value) => change(i, { value })}
                             placeholder={row.file ? 'Ruta del archivo' : 'Valor'}
-                            aria-label={`Valor de ${name}`}
-                            title={String(row.value ?? '')}
-                            className="px-2 font-mono md:text-xs"
+                            label={`Valor de ${name}`}
                         />
                         {files && (
                             <Button

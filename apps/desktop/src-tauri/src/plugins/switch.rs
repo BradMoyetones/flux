@@ -23,7 +23,7 @@ pub fn spec() -> NodeSpec {
         outputs: &[Port { id: OTHER, label: "Otro" }],
         outputs_from: Some("cases"),
         fields: vec![
-            Field::text("value", "Valor").placeholder("{{extract_1.data.value}}"),
+            Field::text("value", "Valor").example("{{extract_1.data.value}}"),
             Field::cases("cases", "Si es igual a")
                 .help("Cada uno es una salida del nodo. Si no coincide ninguno, sigue por «Otro»."),
         ],

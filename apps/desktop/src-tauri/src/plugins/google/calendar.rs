@@ -40,29 +40,29 @@ pub fn spec() -> NodeSpec {
                 .required()
                 .when("action", ["create"])
                 .unless("allDay", [true])
-                .placeholder("2026-01-31 15:00")
+                .example("2026-01-31 15:00")
                 .help("Año, mes, día y hora, en la zona horaria de Flux. Para hoy: {{global.date}} 15:00"),
             Field::number("minutes", "Duración (minutos)", 60).when("action", ["create"]).unless("allDay", [true]),
             Field::text("start", "Día")
                 .required()
                 .when("action", ["create"])
                 .when("allDay", [true])
-                .placeholder("2026-01-31")
+                .example("2026-01-31")
                 .help("Para hoy: {{global.date}}"),
             Field::multiline("description", "Descripción").when("action", ["create"]),
             Field::text("location", "Lugar").when("action", ["create"]),
             Field::text("guests", "Invitados")
                 .when("action", ["create"])
-                .placeholder("ana@empresa.com, luis@empresa.com")
+                .example("ana@empresa.com, luis@empresa.com")
                 .help("Google les manda la invitación por correo."),
             Field::toggle("meet", "Con enlace de Google Meet", false).when("action", ["create"]),
             Field::text("from", "Desde").when("action", ["list"]).placeholder("Ahora").help("Un día o una hora. Para todo el día de hoy: {{global.date}}"),
             Field::number("days", "Días", 1).when("action", ["list"]),
-            Field::text("query", "Que contengan").when("action", ["list"]).placeholder("reunión"),
+            Field::text("query", "Que contengan").when("action", ["list"]).example("reunión"),
             Field::text("eventId", "Evento")
                 .required()
                 .when("action", ["cancel"])
-                .placeholder("{{google_calendar_1.events.0.id}}")
+                .example("{{google_calendar_1.events.0.id}}")
                 .help("El id de un evento de otro nodo de Calendar. Google avisa a los invitados."),
         ],
         ..Default::default()

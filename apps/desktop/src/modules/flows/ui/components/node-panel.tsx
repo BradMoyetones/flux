@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { Play, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@flux/api';
@@ -9,13 +10,14 @@ import { ScrollRow } from '@/components/scroll-row';
 import { StatusIcon, statusText } from '@/components/status';
 import { Tip } from '@/components/tip';
 import { plain } from '@/shared/utils/plain';
-import { shortcut } from '@/shared/utils/platform';
+import { isTyping, shortcut } from '@/shared/utils/platform';
 import { duration } from '@/shared/utils/time';
 import { isAutomatic, MANUAL } from '../../core/triggers';
 import { useFlowStore } from '../../core/use-flow-store';
 import { ConfigForm } from '../../plugins/config-form';
-import { nodeIcon, useNodeSpec } from '../../plugins/specs';
-import { useEditor, type NodeTab } from '../use-editor';
+import { EditingNodeProvider } from '../../plugins/expression/use-expression-scope';
+import { missingFields, nodeIcon, useNodeSpec } from '../../plugins/specs';
+import { useEditor, useEditorLayout, type NodeTab } from '../use-editor';
 import { FlowInputs, TriggerInputs } from './flow-inputs';
 import { ImportDialog } from './import-dialog';
 import { NodeRunView } from './node-run-view';
@@ -28,6 +30,10 @@ export function NodePanel({ id, tab }: { id: string; tab: NodeTab }) {
     const { openNode, configure, test, execute, arrange, askAi } = useEditor();
     const spec = useNodeSpec(node?.type);
     const isExecuting = useFlowStore((s) => s.isExecuting);
+    useCloseOnEscape(() => arrange({ right: null }));
+    const marking = useEditorLayout().invalid === id;
+    const missing = marking && node && spec ? missingFields(spec.fields, node.data.config).map((f) => f.key) : [];
+    const form = useFocusFirstMissing(marking);
     if (!node) return null;
 
     const { data } = node;
@@ -98,20 +104,25 @@ export function NodePanel({ id, tab }: { id: string; tab: NodeTab }) {
                             Resultado
                         </TabsTrigger>
                     </TabsList>
-                    <Tip text={`Otros nodos leen este resultado con {{${data.name}.data}}`}>
-                        <span>
+                    <Tip
+                        text={`Nombre para las expresiones: otros nodos leen su resultado con {{${data.name}.campo}}. Clic para cambiarlo.`}
+                    >
+                        <span className="flex items-center font-mono text-xs text-muted-foreground">
+                            <span aria-hidden>{'{{'}</span>
                             <InlineEdit
                                 value={data.name}
-                                label="Cambiar el identificador"
+                                label="Cambiar el nombre para expresiones"
                                 onChange={rename}
-                                className="max-w-32 font-mono text-xs text-muted-foreground"
+                                className="max-w-32"
                             />
+                            <span aria-hidden>{'}}'}</span>
                         </span>
                     </Tip>
                 </ScrollRow>
             </div>
 
-            <TabsContent value="config" className="min-h-0">
+            <TabsContent value="config" className="min-h-0" ref={form}>
+                <EditingNodeProvider value={id}>
                 <PanelScroll>
                     {spec ? (
                         <>
@@ -126,6 +137,7 @@ export function NodePanel({ id, tab }: { id: string; tab: NodeTab }) {
                             <ConfigForm
                                 fields={spec.fields}
                                 config={data.config}
+                                missing={missing}
                                 onChange={(config) => configure(id, { config })}
                             />
                             {spec.type === MANUAL && (
@@ -147,6 +159,7 @@ export function NodePanel({ id, tab }: { id: string; tab: NodeTab }) {
                         </p>
                     )}
                 </PanelScroll>
+                </EditingNodeProvider>
             </TabsContent>
 
             <TabsContent value="result" className="flex min-h-0 flex-col">
@@ -174,4 +187,39 @@ export function NodePanel({ id, tab }: { id: string; tab: NodeTab }) {
             </TabsContent>
         </Tabs>
     );
+}
+
+/**
+ * Escape cierra el panel. Escribiendo, el primero solo sale del campo; con un menú, una lista o un
+ * diálogo abiertos, se cierran ellos.
+ */
+function useCloseOnEscape(close: () => void) {
+    useEffect(() => {
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key !== 'Escape' || e.defaultPrevented) return;
+            if (document.querySelector('[role=dialog],[role=alertdialog],[role=menu],[role=listbox],[data-radix-popper-content-wrapper]')) return;
+            if (isTyping(e.target)) return (e.target as HTMLElement).blur();
+            close();
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [close]);
+}
+
+/** Al pedir probar con obligatorios vacíos, el foco va al primero que falta. */
+function useFocusFirstMissing(marking: boolean) {
+    const form = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        if (!marking) return;
+        const frame = requestAnimationFrame(() => {
+            const field = form.current?.querySelector<HTMLElement>('[aria-invalid=true]');
+            const target = field?.matches('input,textarea,[contenteditable]')
+                ? field
+                : field?.querySelector<HTMLElement>('input,textarea,[contenteditable=true]');
+            target?.focus();
+            target?.scrollIntoView({ block: 'center' });
+        });
+        return () => cancelAnimationFrame(frame);
+    }, [marking]);
+    return form;
 }

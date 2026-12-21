@@ -30,10 +30,10 @@ pub fn spec() -> NodeSpec {
                 .help("Para que las elija un agente, conéctalo a su salida «Herramientas». Con «Probar» ves cuáles hay."),
             Field::text("only", "Solo estas")
                 .when("use", ["all"])
-                .placeholder("buscar, leer")
+                .example("buscar, leer")
                 .help("Separadas por comas. Vacío, todas."),
             Field::text("tool", "Nombre").required().when("use", ["one"]),
-            Field::json("arguments", "Datos que recibe").when("use", ["one"]).placeholder(r#"{"clave": "valor"}"#),
+            Field::json("arguments", "Datos que recibe").when("use", ["one"]).example(r#"{"clave": "valor"}"#),
         ],
         ..Default::default()
     }

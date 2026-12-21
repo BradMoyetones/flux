@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { NodeField } from '@flux/api';
 import { applyConfig } from './config';
 
-const base = { label: '', required: false, help: null, placeholder: null, section: null, when: [] };
+const base = { label: '', required: false, help: null, placeholder: null, example: false, browse: null, section: null, when: [] };
 const fields: NodeField[] = [
     { ...base, key: 'method', kind: 'select', default: 'GET', retired: [], options: [{ value: 'GET', label: 'GET' }, { value: 'POST', label: 'POST' }] },
     { ...base, key: 'url', label: 'URL', kind: 'text', multiline: false, default: '', required: true },

@@ -23,23 +23,23 @@ pub fn spec() -> NodeSpec {
         category: DATA,
         summary: &["method", "selector", "pattern", "path"],
         fields: vec![
-            Field::multiline("source", "Buscar en").required().placeholder("{{http_1.data.body}}"),
+            Field::multiline("source", "Buscar en").required().example("{{http_1.data.body}}"),
             Field::select(
                 "method",
                 "Buscar con",
                 &[("css", "Selector CSS"), ("regex", "Expresión regular"), ("json", "Ruta JSON"), ("all", "Todo el texto")],
             ),
-            Field::text("selector", "Selector").required().when("method", ["css"]).placeholder("#resumen .total"),
+            Field::text("selector", "Selector").required().when("method", ["css"]).example("#resumen .total"),
             Field::text("attribute", "Atributo")
                 .when("method", ["css"])
-                .placeholder("href")
+                .example("href")
                 .help("Vacío para usar el texto del elemento."),
             Field::text("pattern", "Expresión")
                 .required()
                 .when("method", ["regex"])
-                .placeholder(r"Total: ([\d.,]+)")
+                .example(r"Total: ([\d.,]+)")
                 .help("Si tiene un grupo entre paréntesis, se usa solo esa parte."),
-            Field::text("path", "Ruta").required().when("method", ["json"]).placeholder("items.0.total"),
+            Field::text("path", "Ruta").required().when("method", ["json"]).example("items.0.total"),
             Field::select("as", "Convertir a", &[("text", "Texto"), ("number", "Número")])
                 .help("Como número se puede comparar. Se usa el primero que haya en el texto."),
             Field::select("decimal", "Los decimales van con", &[("comma", "Coma: 1.234,56"), ("point", "Punto: 1,234.56")])

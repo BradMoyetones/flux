@@ -26,7 +26,7 @@ pub fn spec() -> NodeSpec {
         category: CODE,
         summary: &["command"],
         fields: vec![
-            Field::code("command", "Orden", false).required().placeholder("go run main.go").help(
+            Field::code("command", "Orden", false).required().example("go run main.go").help(
                 "Se ejecuta tal cual, sin terminal: para órdenes de la terminal usa cmd /c … o powershell -Command …. \
                  Si escribe JSON, queda en {{este_nodo.data.data}}.",
             ),

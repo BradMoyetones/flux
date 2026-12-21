@@ -33,7 +33,7 @@ pub fn spec() -> NodeSpec {
             Field::select("action", "Acción", &[("append", "Añadir una fila"), ("read", "Leer filas"), ("update", "Actualizar filas")]),
             Field::text("spreadsheet", "Hoja de cálculo").required().placeholder("https://docs.google.com/spreadsheets/d/…").help("Pega su enlace."),
             Field::text("sheet", "Pestaña").placeholder("La primera").help("Su primera fila debe tener los nombres de las columnas."),
-            Field::text("column", "Donde la columna").required().when("action", ["update"]).placeholder("Pedido"),
+            Field::text("column", "Donde la columna").required().when("action", ["update"]).example("Pedido"),
             Field::text("column", "Solo donde la columna").when("action", ["read"]).placeholder("Todas las filas"),
             Field::text("equals", "Sea igual a").when("action", ["update", "read"]),
             Field::key_value("values", "Columnas").when("action", WRITE).help("El nombre de cada columna y lo que va en ella."),

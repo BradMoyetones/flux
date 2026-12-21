@@ -12,7 +12,7 @@ use tokio::io::AsyncWriteExt;
 
 use super::{account, free_path, id_in, read, url};
 use crate::engine::registry::{Call, Failure, NodePlugin, Output};
-use crate::engine::spec::{Connector, Field, NodeSpec, GOOGLE};
+use crate::engine::spec::{Browse, Connector, Field, NodeSpec, GOOGLE};
 use crate::services::google::{self, Google, Service, Session};
 
 pub struct DrivePlugin(pub Arc<Google>);
@@ -36,9 +36,9 @@ pub fn spec() -> NodeSpec {
         fields: vec![
             account("google-drive-account"),
             Field::select("action", "Acción", &[("upload", "Subir un archivo"), ("search", "Buscar archivos"), ("download", "Descargar un archivo")]),
-            Field::text("path", "Archivo").required().when("action", ["upload"]).placeholder("C:\\informes\\ventas.pdf"),
+            Field::text("path", "Archivo").required().when("action", ["upload"]).example("C:\\informes\\ventas.pdf").browse(Browse::File),
             Field::text("name", "Nombre en Drive").when("action", ["upload"]).placeholder("El mismo"),
-            Field::text("name", "Que contenga en el nombre").when("action", ["search"]).placeholder("factura"),
+            Field::text("name", "Que contenga en el nombre").when("action", ["search"]).example("factura"),
             Field::text("folder", "Carpeta de Drive")
                 .when("action", ["upload", "search"])
                 .placeholder("https://drive.google.com/drive/folders/…")
@@ -47,11 +47,12 @@ pub fn spec() -> NodeSpec {
                 .when("action", ["upload"])
                 .help("Conserva el mismo enlace. Si no, Drive guarda los dos."),
             Field::number("limit", "Máximo", 20).when("action", ["search"]).help("Del que cambió hace menos al que hace más."),
-            Field::text("file", "Archivo").required().when("action", ["download"]).placeholder("{{google_drive_1.files.0.id}}").help("Su enlace o su id."),
+            Field::text("file", "Archivo").required().when("action", ["download"]).example("{{google_drive_1.files.0.id}}").help("Su enlace o su id."),
             Field::text("to", "Guardar en la carpeta")
                 .required()
                 .when("action", ["download"])
-                .placeholder("C:\\descargas")
+                .example("C:\\descargas")
+                .browse(Browse::Folder)
                 .help("Los documentos de Google se guardan como Word, Excel o PowerPoint."),
         ],
         ..Default::default()

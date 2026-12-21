@@ -5,7 +5,7 @@ import { systemPrompt } from './prompt';
 const platform = vi.hoisted(() => vi.fn(() => 'windows'));
 vi.mock('@flux/api', () => ({ api: { system: { platform } } }));
 
-const base = { label: 'Campo', required: false, help: null, placeholder: null, section: null, when: [] };
+const base = { label: 'Campo', required: false, help: null, placeholder: null, example: false, browse: null, section: null, when: [] };
 const fields: NodeField[] = [
     { ...base, key: 'operator', kind: 'select', default: 'equals', retired: [{ value: 'old', label: 'Viejo' }], options: [{ value: 'equals', label: 'Es igual' }] },
     { ...base, key: 'right', kind: 'text', multiline: false, default: '', required: true, when: [{ key: 'operator', values: ['empty'], negate: true }] },

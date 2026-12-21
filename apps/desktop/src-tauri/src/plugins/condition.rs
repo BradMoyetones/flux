@@ -23,7 +23,7 @@ pub fn spec() -> NodeSpec {
         summary: &["left", "operator", "right"],
         outputs: &[Port { id: YES, label: "Sí" }, Port { id: NO, label: "No" }],
         fields: vec![
-            Field::text("left", "Valor").placeholder("{{extract_1.data.value}}"),
+            Field::text("left", "Valor").example("{{extract_1.data.value}}"),
             Field::select(
                 "operator",
                 "Condición",

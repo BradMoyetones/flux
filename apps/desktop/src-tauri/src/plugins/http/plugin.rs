@@ -54,11 +54,11 @@ pub fn spec() -> NodeSpec {
             )
             .section("Cuerpo")
             .when("method", WITH_BODY),
-            body(Field::json("body", "Contenido").placeholder(r#"{"clave": "valor"}"#), "json"),
+            body(Field::json("body", "Contenido").example(r#"{"clave": "valor"}"#), "json"),
             body(Field::key_value("bodyParams", "Campos"), "form"),
             body(Field::key_value_or_file("parts", "Campos"), "multipart"),
             body(Field::multiline("body", "Contenido"), "text"),
-            body(Field::text("contentType", "Content-Type").placeholder("text/plain"), "text"),
+            body(Field::text("contentType", "Content-Type").example("text/plain"), "text"),
             Field::select(
                 "authType",
                 "Tipo",
@@ -69,14 +69,14 @@ pub fn spec() -> NodeSpec {
             // Algunas API usan solo el usuario, sin contraseña.
             auth(Field::secret("password", "Contraseña"), "basic"),
             auth(Field::secret("token", "Token").required(), "bearer"),
-            auth(Field::text("apiKeyName", "Nombre").placeholder("X-API-Key").required(), "apiKey"),
+            auth(Field::text("apiKeyName", "Nombre").example("X-API-Key").required(), "apiKey"),
             auth(Field::secret("apiKeyValue", "Valor").required(), "apiKey"),
             Field::select("apiKeyIn", "Enviar en", &[("header", "Una cabecera"), ("query", "La URL")]).when("authType", ["apiKey"]),
             Field::toggle("persistCookies", "Mantener la sesión", true)
                 .section("Cookies")
                 .help("Los nodos HTTP de una misma ejecución comparten las cookies, como un navegador."),
             Field::text("rawCookies", "Cookies a mano")
-                .placeholder("nombre=valor; otra=valor")
+                .example("nombre=valor; otra=valor")
                 .help("Si escribes alguna, se envían en lugar de las de la sesión."),
             Field::select(
                 "responseType",
