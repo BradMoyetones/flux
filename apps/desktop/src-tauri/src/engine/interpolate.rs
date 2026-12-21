@@ -287,10 +287,11 @@ fn what_is_there(value: &Value, missing: &str) -> String {
 }
 
 type Now = chrono::DateTime<chrono::Local>;
+type Global = (&'static str, fn(&Now) -> String);
 
 /// Las variables `{{global.*}}`. El editor tiene las mismas en `GLOBALS` (`expression/scope.ts`), y
 /// las pruebas de los dos lados leen `globals.json`: una nueva se añade en los tres sitios.
-const GLOBALS: [(&str, fn(&Now) -> String); 9] = [
+const GLOBALS: [Global; 9] = [
     ("time_pm", |now| now.format("%I:%M %p").to_string()),
     ("time_24", |now| now.format("%H:%M").to_string()),
     ("date", |now| now.format("%Y-%m-%d").to_string()),
