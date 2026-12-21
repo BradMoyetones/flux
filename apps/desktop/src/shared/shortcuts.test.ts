@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 const platform = vi.hoisted(() => vi.fn(() => 'windows'));
 vi.mock('@flux/api', () => ({ api: { system: { platform } } }));
 
-import { SHORTCUTS, shortcutText, useShortcuts } from './shortcuts';
+import { connectedShortcut, SHORTCUTS, shortcutText, useShortcuts } from './shortcuts';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -73,5 +73,16 @@ describe('atajos', () => {
         expect(save).not.toHaveBeenCalled();
         press('s', { metaKey: true });
         expect(save).toHaveBeenCalledOnce();
+    });
+
+    it('la paleta ofrece solo los de la pantalla que se ve', () => {
+        const save = vi.fn();
+        listen({ save });
+        connectedShortcut('save')?.();
+        expect(save).toHaveBeenCalledOnce();
+        expect(connectedShortcut('undo')).toBeUndefined();
+        act(() => root!.unmount());
+        root = undefined;
+        expect(connectedShortcut('save')).toBeUndefined();
     });
 });
