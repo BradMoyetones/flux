@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { getDefaultStore } from 'jotai';
 import { ChevronRight } from 'lucide-react';
 import { cn } from 'cn';
+import { ScrollArea } from '@flux/ui/scroll-area';
 import { SidebarGroup, SidebarLayout, sidebarRow, SidebarSearch } from '@/components/layout/sidebar';
 import { ConnectionsSection } from '@/modules/connections/connections-section';
 import { CONNECTORS } from '@/modules/connections/connectors';
@@ -82,31 +83,33 @@ export default function SettingsView() {
             sidebar={
                 <div className="flex h-full flex-col">
                     <SidebarSearch value={query} placeholder="Buscar ajustes" onChange={setQuery} />
-                    <nav aria-label="Ajustes" className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
-                        {groups.map((group) => (
-                            <SidebarGroup key={group.title} title={group.title}>
-                                {group.sections.map(({ id, label, icon: Icon }) => (
-                                    <button
-                                        key={id}
-                                        type="button"
-                                        aria-current={section === id}
-                                        onClick={() => open(id)}
-                                        className={sidebarRow(section === id)}
-                                    >
-                                        <Icon className="size-4 shrink-0" />
-                                        <span className="truncate">{label}</span>
-                                    </button>
-                                ))}
-                            </SidebarGroup>
-                        ))}
-                        {!groups.length && (
-                            <p className="py-4 text-center text-xs text-muted-foreground">Sin resultados</p>
-                        )}
-                    </nav>
+                    <ScrollArea className="min-h-0 flex-1">
+                        <nav aria-label="Ajustes" className="px-2 pb-2">
+                            {groups.map((group) => (
+                                <SidebarGroup key={group.title} title={group.title}>
+                                    {group.sections.map(({ id, label, icon: Icon }) => (
+                                        <button
+                                            key={id}
+                                            type="button"
+                                            aria-current={section === id}
+                                            onClick={() => open(id)}
+                                            className={sidebarRow(section === id)}
+                                        >
+                                            <Icon className="size-4 shrink-0" />
+                                            <span className="truncate">{label}</span>
+                                        </button>
+                                    ))}
+                                </SidebarGroup>
+                            ))}
+                            {!groups.length && (
+                                <p className="py-4 text-center text-xs text-muted-foreground">Sin resultados</p>
+                            )}
+                        </nav>
+                    </ScrollArea>
                 </div>
             }
         >
-            <div key={`${section}/${connector ?? ''}`} className="h-full overflow-y-auto">
+            <ScrollArea key={`${section}/${connector ?? ''}`} className="h-full">
                 <div
                     className={cn(
                         'mx-auto flex flex-col gap-5 p-5',
@@ -115,7 +118,7 @@ export default function SettingsView() {
                 >
                     {content[section]}
                 </div>
-            </div>
+            </ScrollArea>
         </SidebarLayout>
     );
 }

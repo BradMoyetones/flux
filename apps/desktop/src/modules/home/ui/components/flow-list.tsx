@@ -1,6 +1,7 @@
 import { Clock, Hand, Workflow, Zap } from 'lucide-react';
 import { cn } from 'cn';
 import type { WorkflowSummary } from '@flux/api';
+import { ScrollArea } from '@flux/ui/scroll-area';
 import { ActionsContextMenu, ActionsMenu } from '@/components/actions';
 import { StatusIcon } from '@/components/status';
 import { isFlowFileDirty } from '@/modules/flows/core/use-flow-store';
@@ -47,17 +48,19 @@ export function FlowList({ flows, showWorkspace }: { flows: WorkflowSummary[]; s
             : 'grid-cols-[minmax(0,1fr)_130px_120px_28px]'
     );
     return (
-        <div className="@container overflow-y-auto px-1 pb-2">
-            <div className={cn(columns, 'h-7 text-[11px] text-muted-foreground')}>
-                <span>Nombre</span>
-                {showWorkspace && <span className={WORKSPACE}>Workspace</span>}
-                <span>Próxima</span>
-                <span>Última ejecución</span>
+        <ScrollArea className="h-full">
+            <div className="@container px-1 pb-2">
+                <div className={cn(columns, 'h-7 text-[11px] text-muted-foreground')}>
+                    <span>Nombre</span>
+                    {showWorkspace && <span className={WORKSPACE}>Workspace</span>}
+                    <span>Próxima</span>
+                    <span>Última ejecución</span>
+                </div>
+                {flows.map((flow) => (
+                    <FlowRow key={flow.path} flow={flow} columns={columns} showWorkspace={showWorkspace} />
+                ))}
             </div>
-            {flows.map((flow) => (
-                <FlowRow key={flow.path} flow={flow} columns={columns} showWorkspace={showWorkspace} />
-            ))}
-        </div>
+        </ScrollArea>
     );
 }
 

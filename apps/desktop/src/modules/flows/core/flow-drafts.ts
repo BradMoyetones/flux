@@ -92,7 +92,8 @@ export function flowDrafts(store: FlowStoreApi, enabled: boolean) {
                 const restored = docToState(draft.doc);
                 if (snapshotOf(restored) !== base) {
                     store.setState(restored);
-                    toast.info('Se restauraron cambios sin guardar', { description: name });
+                    // Con id, el aviso de un archivo no se repite aunque se restaure dos veces.
+                    toast.info('Se restauraron cambios sin guardar', { id: `draft:${path}`, description: name });
                 }
             } else if (saved) {
                 removeDraft(path);

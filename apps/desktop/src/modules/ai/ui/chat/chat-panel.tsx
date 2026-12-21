@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowDown, KeyRound, Plus, Sparkles, X } from 'lucide-react';
 import { Button } from '@flux/ui/button';
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@flux/ui/empty';
+import { ScrollArea } from '@flux/ui/scroll-area';
 import { Tip } from '@/components/tip';
 import { useFlowStore, useFlowStoreApi } from '@/modules/flows/core/use-flow-store';
 import { useEditor } from '@/modules/flows/ui/use-editor';
@@ -111,12 +112,16 @@ export function ChatPanel() {
                 </Empty>
             ) : (
                 <>
-                    <div
-                        ref={scroller}
-                        className="min-h-0 flex-1 overflow-y-auto"
-                        onScroll={(e) => {
-                            const { scrollHeight, scrollTop, clientHeight } = e.currentTarget;
-                            setFollowing(scrollHeight - scrollTop - clientHeight < 40);
+                    <ScrollArea
+                        className="min-h-0 flex-1"
+                        viewportProps={{
+                            ref: scroller,
+                            // Sin mensajes, la portada ocupa todo el alto para centrarse.
+                            className: items.length ? undefined : '[&>div]:h-full',
+                            onScroll: (e) => {
+                                const { scrollHeight, scrollTop, clientHeight } = e.currentTarget;
+                                setFollowing(scrollHeight - scrollTop - clientHeight < 40);
+                            },
                         }}
                     >
                         {items.length === 0 ? (
@@ -155,7 +160,7 @@ export function ChatPanel() {
                                 {running && !showsProgress(items) && <Progress key={items.length} />}
                             </div>
                         )}
-                    </div>
+                    </ScrollArea>
                     <div className="relative shrink-0 p-2 pt-0">
                         {!following && items.length > 0 && (
                             <Button

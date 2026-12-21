@@ -119,7 +119,6 @@ pub fn load_config(app: &AppHandle) -> Result<AppConfig, AppError> {
     let config = AppConfig {
         is_first_time: read_field(&store, "isFirstTime", &mut corrupt).unwrap_or(defaults.is_first_time),
         user_name: read_field(&store, "userName", &mut corrupt).unwrap_or(defaults.user_name),
-        theme: read_field(&store, "theme", &mut corrupt).unwrap_or(defaults.theme),
         avatar_path: read_field(&store, "avatarPath", &mut corrupt).unwrap_or(defaults.avatar_path),
         run_in_background: read_field(&store, "runInBackground", &mut corrupt).unwrap_or(defaults.run_in_background),
         autostart: read_field(&store, "autostart", &mut corrupt).unwrap_or(defaults.autostart),
@@ -143,7 +142,8 @@ pub fn save_config(app: &AppHandle, config: &AppConfig) -> Result<(), AppError> 
     let store = app.store(STORE_PATH).map_err(|e| AppError::Storage(e.to_string()))?;
     store.set("isFirstTime", json!(config.is_first_time));
     store.set("userName", json!(config.user_name));
-    store.set("theme", json!(config.theme));
+    // El tema vive en next-themes (localStorage); se borra el que guardaban versiones anteriores.
+    store.delete("theme");
     store.set("avatarPath", json!(config.avatar_path));
     store.set("runInBackground", json!(config.run_in_background));
     store.set("autostart", json!(config.autostart));

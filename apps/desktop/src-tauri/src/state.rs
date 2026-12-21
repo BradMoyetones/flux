@@ -157,7 +157,6 @@ pub struct GlobalVariable {
 pub struct AppConfig {
     pub is_first_time: bool,
     pub user_name: String,
-    pub theme: String,
     pub avatar_path: String,
     /// Mantener la app viva en el System Tray al cerrar la ventana.
     pub run_in_background: bool,
@@ -180,7 +179,6 @@ impl Default for AppConfig {
         Self {
             is_first_time: true,
             user_name: String::new(),
-            theme: "system".to_string(),
             avatar_path: String::new(),
             run_in_background: true,
             autostart: true,
@@ -204,7 +202,6 @@ impl Default for AppConfig {
 pub struct ConfigPatch {
     pub is_first_time: Option<bool>,
     pub user_name: Option<String>,
-    pub theme: Option<String>,
     pub avatar_path: Option<String>,
     pub run_in_background: Option<bool>,
     pub autostart: Option<bool>,
