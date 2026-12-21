@@ -48,6 +48,7 @@ export const addNode = defineTool({
             type,
             label: label ?? spec.label,
             config: ready,
+            version: spec.version,
         });
         if (previous) connect(ctx, previous, findNode(ctx, id), handle);
         const connected = spec.trigger ? leadWith(ctx.flow, ctx.specs, id, true).map((n) => n.data.name) : [];

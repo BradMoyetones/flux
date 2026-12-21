@@ -108,6 +108,7 @@ impl PluginRegistry {
     pub fn register(&mut self, plugin: impl NodePlugin + 'static) {
         let mut spec = plugin.spec();
         spec.settings = settings_for(&spec);
+        spec.version = crate::models::node_versions::current(spec.node_type);
         self.nodes.push((spec, Box::new(plugin)));
     }
 

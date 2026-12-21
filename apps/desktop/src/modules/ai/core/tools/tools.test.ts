@@ -27,6 +27,7 @@ const base = { label: '', required: false, help: null, placeholder: null, sectio
 const spec = (type: string, fields: NodeField[], extra: Partial<NodeSpec> = {}): NodeSpec => ({
     type,
     label: type,
+    version: 1,
     description: '',
     icon: '',
     color: '',

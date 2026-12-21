@@ -17,6 +17,8 @@ export interface Node {
   /** Reintentos y qué hacer si falla. Se describen en `NodeSpec.settings`. */
   settings?: Record<string, unknown>;
   position?: XYPosition;
+  /** La de su tipo con la que se guardó (`NodeSpec.version`). Uno recién añadido puede no traerla. */
+  version?: number;
 }
 
 export interface Edge {
@@ -169,6 +171,8 @@ export interface NodeSpec {
   repeats: boolean;
   /** Ajustes comunes a todos los nodos. */
   settings: NodeField[];
+  /** La versión de este tipo de nodo: al cambiar lo que guarda, los nodos viejos se convierten al abrirlos. */
+  version: number;
 }
 
 export interface ConnectorUse {

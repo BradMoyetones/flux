@@ -1,6 +1,6 @@
 import type { CaseRow, NodeSpec } from '@flux/api';
 import type { AppEdge, AppNode, AppNodeData } from './flow-document';
-import type { FlowStoreApi } from './use-flow-store';
+import type { FlowStoreApi } from './flow-state';
 
 /** Una salida de un nodo. La de los nodos que no eligen camino no tiene nombre: `id` es `null`. */
 export interface Output {

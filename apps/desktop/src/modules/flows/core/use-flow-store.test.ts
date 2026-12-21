@@ -48,6 +48,7 @@ beforeEach(() => {
     localStorage.clear();
     apiMock.getWorkflow.mockReset().mockImplementation(async () => structuredClone(workflow));
     apiMock.saveWorkflow.mockReset().mockResolvedValue(undefined);
+    apiMock.upgradeWorkflow.mockReset().mockImplementation(async (doc) => structuredClone(doc));
     apiMock.renameWorkflow.mockReset();
     executionMock.getActiveWorkflows.mockReset().mockResolvedValue({ executing: [], scheduled: [] });
     schedulerMock.scheduleWorkflow.mockReset();

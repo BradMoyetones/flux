@@ -81,7 +81,15 @@ export function useEditor() {
         const arrange = (patch: Partial<EditorLayout>) => setLayout((layout) => ({ ...layout, ...patch }));
         const openNode = (id: string, tab: NodeTab = 'config') => arrange({ right: { kind: 'node', id, tab } });
         const create = (spec: NodeSpec, position?: { x: number; y: number }) =>
-            flow.getState().addNode({ type: spec.type, label: spec.label, config: newConfig(spec), position });
+            flow
+                .getState()
+                .addNode({
+                    type: spec.type,
+                    label: spec.label,
+                    config: newConfig(spec),
+                    version: spec.version,
+                    position,
+                });
 
         const run = (from?: string, values?: Given) => {
             arrange({ run: null, bottom: true, asking: undefined });
