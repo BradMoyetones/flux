@@ -45,7 +45,7 @@ export function openExpression(before: string): string | null {
     return match ? match[1] : null;
 }
 
-/** Lo que puede seguir a `parent` (`""` es la raíz: nodos, `vars` y `global`). */
+/** Lo que puede seguir a `parent` (`""` es la raíz: nodos, `input`, `vars` y `global`). */
 export function suggestions(
     parent: string[],
     scope: ExpressionScope
@@ -53,6 +53,7 @@ export function suggestions(
     if (!parent.length) {
         return [
             ...scope.nodes.map((n) => ({ key: n.name, detail: n.label || 'Nodo', inner: true })),
+            ...(scope.inputs.length ? [{ key: 'input', detail: 'Datos de entrada', inner: true }] : []),
             ...(scope.variables.length ? [{ key: 'vars', detail: 'Variables', inner: true }] : []),
             { key: 'global', detail: 'Fecha y hora', inner: true },
         ];
@@ -65,7 +66,14 @@ export function suggestions(
         return GLOBALS.map((g) => ({ key: g.key, detail: g.label, inner: false }));
     }
     const node = scope.nodes.find((n) => n.name === root);
-    if (!node || node.output === undefined) return [];
+    if (root === 'input' && !node && path.length === 0) {
+        return scope.inputs.map((i) => ({ key: i.key, detail: String(i.default ?? ''), inner: false }));
+    }
+    if (!node) return [];
+    if (node.output === undefined) {
+        const fields = path.length === 0 ? (node.fields ?? []) : [];
+        return fields.map((f) => ({ key: f.key, detail: f.label, inner: false }));
+    }
     const inner = path[0] === 'data' ? path.slice(1) : path;
     try {
         return childrenOf(navigate(root, node.output, inner.join('.'))).map(({ key, value }) => ({

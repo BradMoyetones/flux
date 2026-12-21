@@ -14,7 +14,7 @@ import { AiModelField } from './ai-model-field';
 import { CodeField } from './code-field';
 import { activeFields, fieldChoices, fieldValue } from './specs';
 import { DateTimeField } from './date-time-field';
-import { ExpressionField } from './expression/expression-field';
+import { ExpressionField, ExpressionInput } from './expression/expression-field';
 import { FolderField } from './folder-field';
 import { CronField, TimezoneField } from './schedule-fields';
 import { ScriptParamsField } from './script-params';
@@ -244,6 +244,18 @@ function FieldControl({ id, field, value, config, onChange }: FieldProps & { id:
     const placeholder = hintOf(field);
     const set = (next: unknown) => onChange({ [field.key]: next });
 
+    // El motor las acepta también aquí, y estos controles no saben mostrarlas: parecerían vacíos.
+    if ((field.kind === 'number' || field.kind === 'dateTime') && text.includes('{{')) {
+        return (
+            <ExpressionInput
+                id={id}
+                value={text}
+                onChange={(next) => set(next.includes('{{') ? next : field.default)}
+                label={field.label}
+                className="w-44 flex-none"
+            />
+        );
+    }
     switch (field.kind) {
         case 'toggle':
             return <Switch id={id} checked={value === true} onCheckedChange={set} />;

@@ -84,6 +84,7 @@ export function FlowInputs() {
                     <ValueField
                         input={input}
                         label="Por defecto"
+                        expressions
                         value={input.default}
                         placeholder={input.type === 'number' ? 'Sin valor' : 'Vacío'}
                         onChange={(value) => change(i, { default: value })}
@@ -122,6 +123,7 @@ export function TriggerInputs({ id }: { id: string }) {
                         key={input.key}
                         input={input}
                         label={input.key}
+                        expressions
                         value={input.type === 'toggle' ? inputValue(input, given) : given[input.key]}
                         placeholder={byDefault || undefined}
                         onChange={(value) => set(input.key, value)}

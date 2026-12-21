@@ -17,6 +17,8 @@ import { useExpressionScope } from './use-expression-scope';
 const BOX =
     'rounded-md border border-input bg-transparent text-sm transition-colors dark:bg-input/30 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50';
 
+const INVALID = 'border-destructive ring-3 ring-destructive/20';
+
 function insert(view: EditorView | null, expression: string) {
     if (!view) return;
     view.dispatch(view.state.replaceSelection(expression));
@@ -25,16 +27,20 @@ function insert(view: EditorView | null, expression: string) {
 
 /** Un valor de una línea que acepta `{{ }}`, para las filas de nombre y valor. */
 export function ExpressionInput({
+    id,
     value,
     onChange,
     placeholder,
     label,
+    invalid = false,
     className,
 }: {
+    id?: string;
     value: string;
     onChange: (value: string) => void;
     placeholder?: string;
     label: string;
+    invalid?: boolean;
     className?: string;
 }) {
     const scope = useExpressionScope();
@@ -42,12 +48,13 @@ export function ExpressionInput({
     current.current = scope;
     return (
         <ExpressionEditor
+            id={id}
             value={value}
             onChange={onChange}
             scope={() => current.current}
             placeholder={placeholder}
             label={label}
-            className={cn(BOX, 'min-w-0 flex-1 font-mono text-xs', className)}
+            className={cn(BOX, 'min-w-0 flex-1 font-mono text-xs', invalid && INVALID, className)}
         />
     );
 }
@@ -145,7 +152,7 @@ export function ExpressionField({
                     className={cn(
                         BOX,
                         tall && 'max-h-60 min-h-16 overflow-y-auto [&_.cm-editor]:min-h-16',
-                        invalid && 'border-destructive ring-3 ring-destructive/20'
+                        invalid && INVALID
                     )}
                 />
             )}

@@ -7,7 +7,7 @@ type Link = Pick<AppEdge, 'source' | 'target' | 'sourceHandle'>;
 const EACH = 'each';
 
 /** Lo que se repite dentro de un nodo. Como `bodies` en `engine/plan.rs`. */
-function bodyOf(edges: Link[], repeat: string): Set<string> {
+export function bodyOf(edges: Link[], repeat: string): Set<string> {
     const reached = new Set<string>();
     const pending = edges.filter((e) => e.source === repeat && e.sourceHandle === EACH).map((e) => e.target);
     while (pending.length) {
