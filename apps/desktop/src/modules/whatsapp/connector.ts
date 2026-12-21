@@ -2,7 +2,7 @@ import { SiWhatsapp } from 'react-icons/si';
 import type { WhatsAppAccount } from '@flux/api';
 import type { ConnectedAccount, Connector } from '@/modules/connections/connector';
 import { AccountsPanel } from './accounts-panel';
-import { ACCOUNT_STATES, useWhatsAppAccounts, whatsAppAccounts } from './use-whatsapp-accounts';
+import { ACCOUNT_STATES, useWhatsAppAccounts, whatsAppAccounts, whatsAppLoaded } from './use-whatsapp-accounts';
 
 const shown = ({ id, state, phone, reason }: WhatsAppAccount): ConnectedAccount => ({
     id,
@@ -20,5 +20,6 @@ export const whatsapp: Connector = {
     notice: 'Flux se conecta como un dispositivo vinculado. No es un cliente oficial: WhatsApp puede suspender cuentas que envían muchos mensajes o escriben a desconocidos.',
     useAccounts: () => useWhatsAppAccounts().map(shown),
     accounts: () => whatsAppAccounts().map(shown),
+    loaded: whatsAppLoaded,
     Accounts: AccountsPanel,
 };

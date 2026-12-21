@@ -7,18 +7,25 @@ export function InlineEdit({
     value,
     label,
     onChange,
+    editing = false,
+    onDone,
     className,
 }: {
     value: string;
     label: string;
     onChange: (value: string) => void;
+    /** Aparece ya escribiéndose. */
+    editing?: boolean;
+    /** Se aceptó o se canceló. */
+    onDone?: () => void;
     className?: string;
 }) {
-    const [text, setText] = useState<string | null>(null);
+    const [text, setText] = useState(editing ? value : null);
     const finish = (accept: boolean) => {
         const next = text?.trim();
         if (accept && next && next !== value) onChange(next);
         setText(null);
+        onDone?.();
     };
 
     if (text === null) {

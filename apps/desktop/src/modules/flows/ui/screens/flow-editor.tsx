@@ -17,11 +17,15 @@ import { FlowBar } from '../components/flow-bar';
 import { RunDialog } from '../components/flow-inputs';
 import { FlowPanel } from '../components/flow-panel';
 import { NodePanel } from '../components/node-panel';
-import { Palette } from '../components/palette';
+import { Palette, PaletteRail } from '../components/palette';
 import { useEditor, useEditorLayout } from '../use-editor';
 
-/** Por debajo de este ancho no caben los dos laterales. */
+/** Por debajo de este ancho la paleta se queda en sus iconos. */
+const ROOMY = 1100;
+/** Por debajo de este, con el panel del nodo y el chat abiertos no cabe ni eso. */
 const NARROW = 960;
+/** Por debajo de esta altura, el panel de abajo deja sin sitio a lo que se abre a la derecha. */
+const TALL = 720;
 
 export function FlowEditor() {
     // `pathId` ya viene decodificado: es la ruta del archivo .flux.
@@ -81,23 +85,29 @@ export function FlowEditor() {
 
 function Editor() {
     const layout = useEditorLayout();
-    const { arrange } = useEditor();
+    const { arrange, crowd } = useEditor();
     const hasNodes = useFlowStore((s) => s.nodes.length > 0);
     const right = useFlowStore((s) =>
         layout.right?.kind !== 'node' || s.nodes.some((n) => layout.right?.kind === 'node' && n.id === layout.right.id)
             ? layout.right
             : null
     );
-    const { ref, width } = useElementSize();
-    // En la ventana mínima no caben los dos laterales: mandan los de la derecha, que se abrieron por último.
-    const left = layout.left && !(width > 0 && width < NARROW && (right || layout.chat));
-    const bottom = layout.bottom ?? hasNodes;
+    const { ref, width, height } = useElementSize();
+    const measured = width > 0;
+    const left = layout.left && !(measured && width < NARROW && right && layout.chat);
+    const rail = measured && width < ROOMY;
+    const crowded = height < TALL && (!!right || layout.chat);
+    const bottom = (layout.bottom ?? hasNodes) && !layout.folded;
     const bottomPanel = usePanelRef();
 
     // Se decide al abrir: añadir el primer nodo no abre el panel.
     useEffect(() => {
         if (layout.bottom === undefined) arrange({ bottom: hasNodes });
     }, [layout.bottom, hasNodes, arrange]);
+
+    useEffect(() => {
+        if (measured) crowd(crowded);
+    }, [measured, crowded, crowd]);
 
     useShortcuts(left, layout.chat);
 
@@ -106,9 +116,10 @@ function Editor() {
             <FlowBar left={left} />
             <RunDialog />
             <ResizablePanelGroup orientation="vertical" className="min-h-0 flex-1">
-                <ResizablePanel id="top" minSize={120}>
-                    <ResizablePanelGroup orientation="horizontal">
-                        {left && (
+                <ResizablePanel id="top" minSize={120} className="flex">
+                    {left && rail && <PaletteRail />}
+                    <ResizablePanelGroup orientation="horizontal" className="min-w-0 flex-1">
+                        {left && !rail && (
                             <SidePanel>
                                 <Palette />
                             </SidePanel>

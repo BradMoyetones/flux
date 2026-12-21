@@ -7,7 +7,7 @@ import type { Tone } from '@/modules/connections/connector';
  * Copia de las cuentas de WhatsApp para la interfaz. La fuente de verdad es Rust
  * (`WhatsAppManager`): aquí se pide la lista una vez y después solo se aplican eventos.
  */
-const useStore = create<{ accounts: WhatsAppAccount[] }>(() => ({ accounts: [] }));
+const useStore = create<{ accounts: WhatsAppAccount[]; loaded: boolean }>(() => ({ accounts: [], loaded: false }));
 
 let subscription: Promise<void> | undefined;
 
@@ -15,11 +15,11 @@ async function subscribe() {
     let updated = false;
     await api.events.listen<WhatsAppAccount[]>(WHATSAPP_ACCOUNTS_EVENT, (event) => {
         updated = true;
-        useStore.setState({ accounts: event.payload });
+        useStore.setState({ accounts: event.payload, loaded: true });
     });
     const accounts = await api.whatsapp.listAccounts();
     // Un evento recibido mientras llegaba la lista es más reciente que ella.
-    if (!updated) useStore.setState({ accounts });
+    if (!updated) useStore.setState({ accounts, loaded: true });
 }
 
 export function useWhatsAppAccounts(): WhatsAppAccount[] {
@@ -33,6 +33,7 @@ export function useWhatsAppAccounts(): WhatsAppAccount[] {
 }
 
 export const whatsAppAccounts = () => useStore.getState().accounts;
+export const whatsAppLoaded = () => useStore.getState().loaded;
 
 /** Cómo se muestra cada estado y qué acción lo resuelve (`null`: ya está en marcha). */
 export const ACCOUNT_STATES: Record<WhatsAppAccountState, { label: string; tone: Tone; action: string | null }> = {

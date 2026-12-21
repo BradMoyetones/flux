@@ -37,7 +37,7 @@ export function StepProfile({ onNext, onBack }: StepProfileProps) {
         >
             <motion.header variants={itemVariants} className="mb-8 text-center">
                 <h2 className="text-2xl font-semibold tracking-tight">Tu perfil</h2>
-                <p className="mt-1 text-muted-foreground">Personaliza cómo te ves en Flux</p>
+                <p className="mt-1 text-muted-foreground">Tu foto y tu nombre se guardan solo en este equipo</p>
             </motion.header>
 
             <motion.div variants={itemVariants} className="flex justify-center">
@@ -51,13 +51,12 @@ export function StepProfile({ onNext, onBack }: StepProfileProps) {
                         {isUploadingAvatar ? (
                             <Loader2 className="size-7 animate-spin text-muted-foreground" />
                         ) : avatarPath ? (
-                            // eslint-disable-next-line @next/next/no-img-element
                             <img src={convertFileSrc(avatarPath)} alt="Tu avatar" className="size-full object-cover" />
                         ) : (
                             <Upload className="size-7 text-muted-foreground transition-colors group-hover:text-primary" />
                         )}
                     </div>
-                    <span className="mt-2 block text-xs text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100">
+                    <span className="mt-2 block text-center text-xs text-muted-foreground transition-colors group-hover:text-foreground">
                         {avatarPath ? "Cambiar foto" : "Subir foto"}
                     </span>
                 </button>
@@ -69,7 +68,7 @@ export function StepProfile({ onNext, onBack }: StepProfileProps) {
                     id="name"
                     value={userName}
                     onChange={(e) => void setUserName(e.target.value)}
-                    placeholder="Ej. Alex"
+                    placeholder="p. ej. Alex"
                     className="h-12 text-base"
                     autoFocus
                     onKeyDown={(e) => {

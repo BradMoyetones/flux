@@ -4,6 +4,7 @@ import type { Viewport } from '@xyflow/react';
 import { toast } from 'sonner';
 import type { Given, NodeSpec } from '@flux/api';
 import { focusChat, mention } from '@/modules/ai/stores/chat-actions';
+import { isLost, wordsFor } from '@/modules/connections/connector';
 import { useHomeStore } from '@/modules/home/stores/home-store';
 import { flowTabPath } from '@/shared/router/route-meta';
 import { useTabId } from '@/shared/state/tab-context';
@@ -19,7 +20,7 @@ import { configureNode, nodeOutputs, outputsOf } from '../core/outputs';
 import { tidyEdges, tidyNodes, type Direction } from '../core/tidy';
 import { leadWith, startOf } from '../core/triggers';
 import { useFlowStoreApi } from '../core/use-flow-store';
-import { defaultConfig, missingFields, newConfig, useNodeSpecs } from '../plugins/specs';
+import { accountOf, defaultConfig, missingFields, newConfig, useNodeSpecs } from '../plugins/specs';
 import { toLink } from './use-connections';
 
 export type NodeTab = 'config' | 'result';
@@ -29,6 +30,9 @@ interface EditorLayout {
     left: boolean;
     /** Sin decidir hasta saber si el flujo tiene nodos. */
     bottom?: boolean;
+    /** Hay algo abierto a la derecha y la ventana es baja: el panel de abajo se pliega hasta que se cierre. */
+    crowded?: boolean;
+    folded?: boolean;
     right: { kind: 'node'; id: string; tab: NodeTab } | { kind: 'flow' } | null;
     /** La columna del asistente de IA. */
     chat: boolean;
@@ -80,7 +84,9 @@ export function useEditor() {
     const specs = useNodeSpecs();
 
     return useMemo(() => {
-        const arrange = (patch: Partial<EditorLayout>) => setLayout((layout) => ({ ...layout, ...patch }));
+        // Pedir el panel de abajo lo abre aunque estuviera plegado.
+        const arrange = (patch: Partial<EditorLayout>) =>
+            setLayout((layout) => ({ ...layout, ...(patch.bottom && { folded: false }), ...patch }));
         const openNode = (id: string, tab: NodeTab = 'config') => arrange({ right: { kind: 'node', id, tab } });
         const create = (spec: NodeSpec, position?: { x: number; y: number }) =>
             flow
@@ -113,7 +119,13 @@ export function useEditor() {
                 if (node) mention(tabId, node);
                 else focusChat(tabId);
             },
-            toggleBottom: () => setLayout((layout) => ({ ...layout, bottom: !layout.bottom })),
+            toggleBottom: () =>
+                setLayout((layout) => ({ ...layout, bottom: !layout.bottom || layout.folded, folded: false })),
+            /** Pliega o despliega el panel de abajo solo cuando eso cambia: mientras tanto manda el usuario. */
+            crowd: (crowded: boolean) =>
+                setLayout((layout) =>
+                    !!layout.crowded === crowded ? layout : { ...layout, crowded, folded: crowded }
+                ),
             /** `visible`: si se ve ahora. En una ventana estrecha puede estar abierto y no caber. */
             toggleLeft: (visible: boolean) =>
                 setLayout((layout) => ({
@@ -152,6 +164,13 @@ export function useEditor() {
                         id: `missing:${id}`,
                         description: 'Rellénalo para probar el nodo.',
                     });
+                    return;
+                }
+                const used = node && accountOf(spec, node.data.config);
+                if (used && isLost(used.connector, used.connector.accounts(), used.account)) {
+                    const words = wordsFor(used.connector.noun);
+                    openNode(id);
+                    toast.error(words.lost, { id: `missing:${id}`, description: words.missing });
                     return;
                 }
                 arrange({ run: null, right: { kind: 'node', id, tab: 'result' }, invalid: undefined });

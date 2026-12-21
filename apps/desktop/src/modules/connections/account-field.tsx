@@ -4,7 +4,7 @@ import { cn } from 'cn';
 import { Button } from '@flux/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@flux/ui/select';
 import { AccountsDialog } from './accounts-dialog';
-import { TONE_DOT, wordsFor, type Connector } from './connector';
+import { isLost, TONE_DOT, wordsFor, type Connector } from './connector';
 
 /** Elige en un nodo con qué cuenta trabaja, y las gestiona sin salir del flujo. */
 export function AccountField({
@@ -28,7 +28,11 @@ export function AccountField({
         <>
             <div className="flex gap-1.5">
                 <Select value={value} onValueChange={onChange}>
-                    <SelectTrigger id={id} className="min-w-0 flex-1 text-xs">
+                    <SelectTrigger
+                        id={id}
+                        aria-invalid={isLost(connector, accounts, value) || undefined}
+                        className="min-w-0 flex-1 text-xs"
+                    >
                         <SelectValue placeholder={accounts.length ? words.choose : words.none} />
                     </SelectTrigger>
                     <SelectContent>

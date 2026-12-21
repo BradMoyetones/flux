@@ -83,7 +83,7 @@ impl Ai {
     pub fn save_key(&self, provider: Provider, key: &str) -> Result<Vec<Provider>, AppError> {
         let key = key.trim();
         if key.is_empty() {
-            return Err(AppError::InvalidConfig("La key está vacía".into()));
+            return Err(AppError::InvalidConfig("La clave está vacía".into()));
         }
         self.keys.update(|keys| {
             keys.insert(provider.id().into(), key.into());
@@ -146,6 +146,6 @@ impl Ai {
         // El llavero puede quedarse esperando a que el usuario dé permiso.
         let key = tauri::async_runtime::spawn_blocking(move || keys.get(provider.id())).await??;
         key.map(Some)
-            .ok_or_else(|| AppError::InvalidConfig(format!("Falta la key de {}. Añádela en Ajustes › IA", provider.name())))
+            .ok_or_else(|| AppError::InvalidConfig(format!("Falta la clave de {}. Añádela en Ajustes › IA", provider.name())))
     }
 }

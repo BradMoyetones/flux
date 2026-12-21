@@ -1,6 +1,6 @@
 import { Panel, useReactFlow, useViewport } from '@xyflow/react';
 import type { MouseEvent } from 'react';
-import { ArrowDown, ArrowRight, Group, Maximize, Minus, Plus, StickyNote, WandSparkles } from 'lucide-react';
+import { ArrowDown, ArrowRight, Group, MapIcon, Maximize, Minus, Plus, StickyNote, WandSparkles } from 'lucide-react';
 import type { CanvasNote } from '@flux/api';
 import { Button } from '@flux/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@flux/ui/dropdown-menu';
@@ -12,6 +12,7 @@ import type { Direction } from '../../core/tidy';
 import { useFlowStore, useFlowStoreApi } from '../../core/use-flow-store';
 import { useEditor } from '../use-editor';
 import { NodeSearch } from './node-search';
+import { useFitsMinimap, useMinimap } from './overview';
 
 export const FIT = { maxZoom: 1, padding: '6%' } as const;
 const SMOOTH = { duration: 200 };
@@ -28,6 +29,7 @@ export function CanvasTools() {
                 <>
                     <Tidy />
                     <NodeSearch />
+                    <MinimapToggle />
                 </>
             )}
         </Panel>
@@ -109,6 +111,25 @@ function Notes() {
                 </Button>
             </Tip>
         </>
+    );
+}
+
+function MinimapToggle() {
+    const shown = useMinimap((s) => s.shown);
+    if (!useFitsMinimap()) return null;
+    return (
+        <Tip text={shown ? 'Ocultar el minimapa' : 'Mostrar el minimapa cuando el flujo no quepa'} side="top">
+            <Button
+                variant="ghost"
+                size="icon-xs"
+                aria-label="Minimapa"
+                aria-pressed={shown}
+                className={shown ? 'bg-accent' : undefined}
+                onClick={() => useMinimap.setState({ shown: !shown })}
+            >
+                <MapIcon />
+            </Button>
+        </Tip>
     );
 }
 

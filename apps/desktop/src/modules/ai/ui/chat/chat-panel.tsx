@@ -108,7 +108,7 @@ export function ChatPanel() {
                         </EmptyMedia>
                         <EmptyTitle>Conecta un modelo</EmptyTitle>
                         <EmptyDescription>
-                            Añade la key de {providerInfo(config.provider).label} en Ajustes › IA. Se guarda en el
+                            Añade la clave de {providerInfo(config.provider).label} en Ajustes › IA. Se guarda en el
                             llavero del sistema y solo se envía al proveedor.
                         </EmptyDescription>
                     </EmptyHeader>

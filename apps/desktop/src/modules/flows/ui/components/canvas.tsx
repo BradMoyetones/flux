@@ -127,6 +127,7 @@ export function Canvas() {
                     minZoom={0.3}
                     defaultViewport={viewport}
                     deleteKeyCode={DELETE_KEYS}
+                    proOptions={PRO}
                     onNodesChange={onNodesChange}
                     onEdgesChange={onEdgesChange}
                     onMove={() => clearTimeout(settling.current)}
@@ -181,3 +182,4 @@ export function Canvas() {
 }
 
 const SNAP: [number, number] = [1, 1];
+const PRO = { hideAttribution: true };

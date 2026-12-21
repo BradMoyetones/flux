@@ -1,4 +1,4 @@
-use chrono::Local;
+use chrono::{Local, NaiveTime};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_notification::NotificationExt;
@@ -71,15 +71,19 @@ fn evaluate_and_send(
         return Ok(());
     }
 
-    if config.quiet_hours {
-        let current_hour = Local::now().format("%H").to_string().parse::<u32>().unwrap_or(12);
-        // Si está entre las 22:00 y las 07:00, bloqueamos la alerta
-        if !(7..22).contains(&current_hour) {
-            return Ok(());
-        }
+    if config.quiet_hours && is_quiet(Local::now().time(), &config.quiet_from, &config.quiet_to) {
+        return Ok(());
     }
 
     send(app, title, body, config.sound, target)
+}
+
+/// Si `now` cae entre esas dos horas («HH:MM»). Con una que no se entiende o las dos iguales no hay
+/// silencio: es peor perder un aviso que oírlo de más.
+fn is_quiet(now: NaiveTime, from: &str, to: &str) -> bool {
+    let parse = |time| NaiveTime::parse_from_str(time, "%H:%M");
+    let (Ok(from), Ok(to)) = (parse(from), parse(to)) else { return false };
+    if from <= to { (from..to).contains(&now) } else { now >= from || now < to }
 }
 
 /// El sonido normal de avisos, que cada sistema llama de una forma.
@@ -168,4 +172,22 @@ pub fn notify_test(app: &AppHandle) -> Result<(), String> {
     }
 
     send(app, "Flux", "Así se ven los avisos.", config.sound, None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quiet_hours_can_cross_midnight() {
+        let quiet = |now: &str, from, to| is_quiet(NaiveTime::parse_from_str(now, "%H:%M").unwrap(), from, to);
+        assert!(quiet("22:00", "22:00", "07:00"));
+        assert!(quiet("06:59", "22:00", "07:00"));
+        assert!(!quiet("07:00", "22:00", "07:00"));
+        assert!(!quiet("12:00", "22:00", "07:00"));
+        assert!(quiet("13:30", "13:00", "14:00"));
+        assert!(!quiet("14:00", "13:00", "14:00"));
+        assert!(!quiet("09:00", "09:00", "09:00"));
+        assert!(!quiet("09:00", "", "10:00"));
+    }
 }

@@ -35,15 +35,17 @@ export function SectionCard({
 export function SettingRow({
     title,
     description,
+    dimmed,
     children,
 }: {
     title: string;
     description?: string;
+    dimmed?: boolean;
     children?: ReactNode;
 }) {
     return (
         <div className="flex min-h-10 items-center justify-between gap-6 py-1.5">
-            <div className="min-w-0">
+            <div className={cn('min-w-0', dimmed && 'opacity-60')}>
                 <p>{title}</p>
                 {description && <p className="text-xs text-muted-foreground">{description}</p>}
             </div>
@@ -58,16 +60,22 @@ export function ToggleRow({
     checked,
     onChange,
     disabled,
+    children,
 }: {
     title: string;
     description?: string;
     checked: boolean;
     onChange: (checked: boolean) => void;
     disabled?: boolean;
+    /** Lo que se ajusta cuando está encendido, a la izquierda del interruptor. */
+    children?: ReactNode;
 }) {
     return (
-        <SettingRow title={title} description={description}>
-            <Switch checked={checked} onCheckedChange={onChange} disabled={disabled} aria-label={title} />
+        <SettingRow title={title} description={description} dimmed={disabled}>
+            <div className="flex items-center gap-3">
+                {children}
+                <Switch checked={checked} onCheckedChange={onChange} disabled={disabled} aria-label={title} />
+            </div>
         </SettingRow>
     );
 }

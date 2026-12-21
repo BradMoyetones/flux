@@ -31,8 +31,8 @@ export function AiModelField({ value, config, onChange }: CustomFieldProps) {
         return (
             <p role="alert" className="text-[11px] leading-snug text-destructive">
                 {provider
-                    ? 'Falta la key del proveedor de este modelo.'
-                    : 'Los nodos no pueden usar tu plan de Claude Code: hace falta una key o un modelo en tu equipo.'}{' '}
+                    ? 'Falta la clave del proveedor de este modelo.'
+                    : 'Los nodos no pueden usar tu plan de Claude Code: hace falta una clave o un modelo en tu equipo.'}{' '}
                 {settings}
             </p>
         );

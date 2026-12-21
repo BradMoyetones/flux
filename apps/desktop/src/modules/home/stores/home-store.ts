@@ -19,6 +19,8 @@ interface HomeStore {
     query: string;
     view: ViewMode;
     sort: SortMode;
+    /** El flujo recién creado, mientras se le pone nombre en su pestaña. */
+    naming: string | null;
 
     /** Lee el índice. Con `folders`, vuelve a leer antes las carpetas. */
     load: (options?: { folders?: boolean }) => Promise<void>;
@@ -50,6 +52,7 @@ export const useHomeStore = create<HomeStore>()(
                 query: '',
                 view: 'list',
                 sort: 'recent',
+                naming: null,
 
                 load: async (options) => {
                     try {
@@ -70,6 +73,7 @@ export const useHomeStore = create<HomeStore>()(
                         if (!folder) return;
                         const path = await api.workflows.createWorkflow(folder);
                         await get().load();
+                        set({ naming: path });
                         tabActions.open(flowTabPath(path));
                     }),
 
