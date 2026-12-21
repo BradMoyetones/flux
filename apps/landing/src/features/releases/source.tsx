@@ -1,4 +1,5 @@
 // The releases, read from apps/desktop/releases (the same files the app ships) and compiled once per build.
+// package.json lists @flux/desktop only for this: without it, Vercel skips the deploy of a release as "not affected".
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { cacheLife } from "next/cache";
