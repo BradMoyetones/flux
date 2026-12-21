@@ -7,39 +7,37 @@ import { setupFlowListeners } from '@/modules/flows/core/use-flow-store';
 import { openRun } from '@/modules/flows/ui/use-editor';
 import { startHome, useHomeStore } from '@/modules/home/stores/home-store';
 import { openSettings } from '@/modules/settings/ui/screens';
+import { useShortcuts } from '@/shared/shortcuts';
 import { HOME_TAB, tabActions } from '@/shared/state/tabs';
-import { isMac } from '@/shared/utils/platform';
 
-/** Atajos que valen en cualquier pantalla. Los del editor están en él. */
-function onKeyDown(e: KeyboardEvent) {
-    if (e.key === 'Tab' && e.ctrlKey) {
-        e.preventDefault();
-        return tabActions.step(e.shiftKey ? -1 : 1);
-    }
-    if (!(isMac() ? e.metaKey : e.ctrlKey) || e.altKey || document.querySelector('[role=dialog],[role=alertdialog]'))
-        return;
-    const active = tabActions.getActiveId();
-    const shortcuts: Record<string, () => void> = e.shiftKey
-        ? { t: tabActions.reopen }
-        : {
-              ',': () => tabActions.open('/settings'),
-              n: () => useHomeStore.getState().createFlow(),
-              w: () => active !== HOME_TAB.id && closeTabs([active]),
-          };
-    const run = shortcuts[e.key.toLowerCase()];
-    if (!run) return;
-    e.preventDefault();
-    run();
+/** Los atajos que valen en cualquier pantalla. Los del editor están en él. */
+function useAppShortcuts() {
+    useShortcuts({
+        newFlow: () => useHomeStore.getState().createFlow(),
+        settings: () => tabActions.open('/settings'),
+        shortcuts: () => openSettings('shortcuts'),
+        nextTab: () => tabActions.step(1),
+        previousTab: () => tabActions.step(-1),
+        goToTab: ({ key }) => {
+            const tabs = tabActions.getTabs();
+            const tab = key === '9' ? tabs.at(-1) : tabs[Number(key) - 1];
+            if (tab) tabActions.activate(tab.id);
+        },
+        closeTab: () => {
+            const active = tabActions.getActiveId();
+            if (active !== HOME_TAB.id) closeTabs([active]);
+        },
+        reopenTab: () => tabActions.reopen(),
+    });
 }
 
 export default function App() {
     const { theme } = useTheme();
+    useAppShortcuts();
 
     useEffect(() => {
         setupFlowListeners();
         startHome();
-        window.addEventListener('keydown', onKeyDown);
-        return () => window.removeEventListener('keydown', onKeyDown);
     }, []);
 
     useEffect(() => {

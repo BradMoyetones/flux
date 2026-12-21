@@ -15,6 +15,7 @@ import { AiSection } from './sections/ai-section';
 import { AppearanceSection } from './sections/appearance-section';
 import { NotificationsSection } from './sections/notifications-section';
 import { ProfileSection } from './sections/profile-section';
+import { ShortcutsSection } from './sections/shortcuts-section';
 import { SystemSection } from './sections/system-section';
 import { VariablesSection } from './sections/variables-section';
 
@@ -43,6 +44,7 @@ export default function SettingsView() {
         ),
         ai: <AiSection />,
         variables: <VariablesSection />,
+        shortcuts: <ShortcutsSection />,
         system: <SystemSection />,
         about: <AboutSection />,
     };

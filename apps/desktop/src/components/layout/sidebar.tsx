@@ -7,7 +7,7 @@ import { Button } from '@flux/ui/button';
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@flux/ui/input-group';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup, usePanelRef } from '@flux/ui/resizable';
 import { Tip } from '@/components/tip';
-import { isMac, shortcut } from '@/shared/utils/platform';
+import { shortcutText, useShortcuts } from '@/shared/shortcuts';
 
 /** El ancho lo comparten todas las pantallas. El editor decide aparte si se ve: lo guarda cada pestaña. */
 const useSidebar = create(persist(() => ({ width: 220, open: true }), { name: 'flux.sidebar.v1' }));
@@ -45,7 +45,7 @@ export function SidePanel({ children }: { children: ReactNode }) {
 export function SidebarToggle({ open, what, onToggle }: { open: boolean; what: string; onToggle: () => void }) {
     const text = `${open ? 'Ocultar' : 'Mostrar'} ${what}`;
     return (
-        <Tip text={text} keys={shortcut('B')}>
+        <Tip text={text} keys={shortcutText('sidebar')}>
             <Button variant="ghost" size="icon-sm" aria-label={text} onClick={onToggle}>
                 <PanelLeft />
             </Button>
@@ -71,16 +71,7 @@ export function SidebarLayout({
     const open = useSidebar((s) => s.open);
     const toggle = () => useSidebar.setState((s) => ({ open: !s.open }));
 
-    useEffect(() => {
-        const onKeyDown = (e: KeyboardEvent) => {
-            if (!(isMac() ? e.metaKey : e.ctrlKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'b') return;
-            if (document.querySelector('[role=dialog],[role=alertdialog]')) return;
-            e.preventDefault();
-            toggle();
-        };
-        window.addEventListener('keydown', onKeyDown);
-        return () => window.removeEventListener('keydown', onKeyDown);
-    }, []);
+    useShortcuts({ sidebar: toggle });
 
     return (
         <div className="flex h-full flex-col">

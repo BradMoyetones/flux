@@ -10,7 +10,8 @@ import { ScrollRow } from '@/components/scroll-row';
 import { StatusIcon, statusText } from '@/components/status';
 import { Tip } from '@/components/tip';
 import { plain } from '@/shared/utils/plain';
-import { isTyping, shortcut } from '@/shared/utils/platform';
+import { shortcutText, useShortcuts } from '@/shared/shortcuts';
+import { isTyping } from '@/shared/utils/platform';
 import { duration } from '@/shared/utils/time';
 import { isAutomatic, MANUAL } from '../../core/triggers';
 import { useFlowStore } from '../../core/use-flow-store';
@@ -64,7 +65,7 @@ export function NodePanel({ id, tab }: { id: string; tab: NodeTab }) {
                     className="font-medium"
                 />
                 <div className="flex-1" />
-                <Tip text="Preguntar a la IA sobre este nodo" keys={shortcut('I')}>
+                <Tip text="Preguntar a la IA sobre este nodo" keys={shortcutText('assistant')}>
                     <Button variant="ghost" size="icon-sm" aria-label="Preguntar a la IA" onClick={() => askAi(id)}>
                         <Sparkles className="text-primary" />
                     </Button>
@@ -214,16 +215,13 @@ export function NodePanel({ id, tab }: { id: string; tab: NodeTab }) {
  * diálogo abiertos, se cierran ellos.
  */
 function useCloseOnEscape(close: () => void) {
-    useEffect(() => {
-        const onKeyDown = (e: KeyboardEvent) => {
-            if (e.key !== 'Escape' || e.defaultPrevented) return;
-            if (document.querySelector('[role=dialog],[role=alertdialog],[role=menu],[role=listbox],[data-radix-popper-content-wrapper]')) return;
-            if (isTyping(e.target)) return (e.target as HTMLElement).blur();
-            close();
-        };
-        window.addEventListener('keydown', onKeyDown);
-        return () => window.removeEventListener('keydown', onKeyDown);
-    }, [close]);
+    useShortcuts({
+        closePanel: ({ target }) => {
+            if (document.querySelector('[data-radix-popper-content-wrapper]')) return;
+            if (isTyping(target)) (target as HTMLElement).blur();
+            else close();
+        },
+    });
 }
 
 /** Al marcar los campos que no valen, el foco va al primero. */

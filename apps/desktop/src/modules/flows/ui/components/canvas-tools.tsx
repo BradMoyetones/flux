@@ -6,6 +6,7 @@ import { Button } from '@flux/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@flux/ui/dropdown-menu';
 import { Separator } from '@flux/ui/separator';
 import { Tip } from '@/components/tip';
+import { shortcutText, useShortcuts } from '@/shared/shortcuts';
 import { boxOf } from '../../core/connections';
 import { frameOf, freeSpot, NOTE_SIZE } from '../../core/notes';
 import type { Direction } from '../../core/tidy';
@@ -39,31 +40,31 @@ export function CanvasTools() {
 function Zoom() {
     const { zoom } = useViewport();
     const { zoomIn, zoomOut, zoomTo, fitView } = useReactFlow();
+    const further = () => zoomOut(SMOOTH);
+    const closer = () => zoomIn(SMOOTH);
+    const actualSize = () => zoomTo(1, SMOOTH);
+    const fit = () => fitView({ ...FIT, ...SMOOTH });
+    useShortcuts({ zoomOut: further, zoomIn: closer, actualSize, fit });
+
     return (
         <>
-            <Button variant="ghost" size="icon-xs" aria-label="Alejar" onClick={() => zoomOut(SMOOTH)}>
-                <Minus />
-            </Button>
-            <Tip text="Volver al 100 %" side="top">
-                <Button
-                    variant="ghost"
-                    size="xs"
-                    className="w-11 px-0 font-normal tabular-nums"
-                    onClick={() => zoomTo(1, SMOOTH)}
-                >
+            <Tip text="Alejar" keys={shortcutText('zoomOut')} side="top">
+                <Button variant="ghost" size="icon-xs" aria-label="Alejar" onClick={further}>
+                    <Minus />
+                </Button>
+            </Tip>
+            <Tip text="Volver al 100 %" keys={shortcutText('actualSize')} side="top">
+                <Button variant="ghost" size="xs" className="w-11 px-0 font-normal tabular-nums" onClick={actualSize}>
                     {Math.round(zoom * 100)} %
                 </Button>
             </Tip>
-            <Button variant="ghost" size="icon-xs" aria-label="Acercar" onClick={() => zoomIn(SMOOTH)}>
-                <Plus />
-            </Button>
-            <Tip text="Ver todo el flujo" side="top">
-                <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    aria-label="Ver todo el flujo"
-                    onClick={() => fitView({ ...FIT, ...SMOOTH })}
-                >
+            <Tip text="Acercar" keys={shortcutText('zoomIn')} side="top">
+                <Button variant="ghost" size="icon-xs" aria-label="Acercar" onClick={closer}>
+                    <Plus />
+                </Button>
+            </Tip>
+            <Tip text="Ver todo el flujo" keys={shortcutText('fit')} side="top">
+                <Button variant="ghost" size="icon-xs" aria-label="Ver todo el flujo" onClick={fit}>
                     <Maximize />
                 </Button>
             </Tip>

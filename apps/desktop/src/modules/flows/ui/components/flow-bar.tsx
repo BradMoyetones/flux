@@ -8,7 +8,7 @@ import { useHomeStore, workspaceName } from '@/modules/home/stores/home-store';
 import { fileActions } from '@/modules/home/ui/flow-actions';
 import { useMinute } from '@/shared/hooks/use-minute';
 import { useTabId } from '@/shared/state/tab-context';
-import { shiftShortcut, shortcut } from '@/shared/utils/platform';
+import { shortcutText } from '@/shared/shortcuts';
 import { soon } from '@/shared/utils/time';
 import { isAutomatic, MANUAL, runsAlone, SCHEDULE } from '../../core/triggers';
 import { useFlowDirty, useFlowStore, type FlowState } from '../../core/use-flow-store';
@@ -67,12 +67,12 @@ export function FlowBar({ left }: { left: boolean }) {
                 </Button>
             </Tip>
             <div className="flex-1" />
-            <Tip text="Deshacer" keys={shortcut('Z')}>
+            <Tip text="Deshacer" keys={shortcutText('undo')}>
                 <Button variant="ghost" size="icon-sm" aria-label="Deshacer" disabled={!canUndo} onClick={undo}>
                     <Undo2 />
                 </Button>
             </Tip>
-            <Tip text="Rehacer" keys={shiftShortcut('Z')}>
+            <Tip text="Rehacer" keys={shortcutText('redo')}>
                 <Button variant="ghost" size="icon-sm" aria-label="Rehacer" disabled={!canRedo} onClick={redo}>
                     <Redo2 />
                 </Button>
@@ -85,14 +85,14 @@ export function FlowBar({ left }: { left: boolean }) {
                     </Button>
                 </Tip>
             )}
-            <Tip text="Guardar" keys={shortcut('S')}>
+            <Tip text="Guardar" keys={shortcutText('save')}>
                 <Button variant="outline" size="sm" disabled={!dirty} onClick={save}>
                     <Save />
                     {dirty ? 'Guardar' : 'Guardado'}
                 </Button>
             </Tip>
             <RunButton />
-            <Tip text={chat ? 'Ocultar el asistente' : 'Pedirle algo a la IA'} keys={shortcut('I')}>
+            <Tip text={chat ? 'Ocultar el asistente' : 'Pedirle algo a la IA'} keys={shortcutText('assistant')}>
                 <Button
                     variant="ghost"
                     size="sm"

@@ -10,6 +10,7 @@ import {
 } from '@xyflow/react';
 import { Workflow } from 'lucide-react';
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@flux/ui/empty';
+import { SHORTCUTS, useShortcuts } from '@/shared/shortcuts';
 import { isNote, stack, type CanvasNode } from '../../core/notes';
 import { useFlowStore, useFlowStoreApi } from '../../core/use-flow-store';
 import { FlowNode } from '../../plugins/flow-node';
@@ -24,7 +25,6 @@ import { NextNodePicker } from './next-node';
 import { Overview } from './overview';
 import { NODE_DRAG } from './palette';
 
-const DELETE_KEYS = ['Backspace', 'Delete'];
 const EDGE_TYPES = { flow: FlowEdge };
 const DIRECTIONS: Record<string, string> = { up: 'arriba', down: 'abajo', left: 'la izquierda', right: 'la derecha' };
 const ARIA_LABELS: Partial<AriaLabelConfig> = {
@@ -104,6 +104,14 @@ export function Canvas() {
             setNodes(nodes.map((node) => ({ ...node, selected: node.id === picked })));
     }, [ready, picked, flow]);
 
+    useShortcuts({
+        selectAll: () => {
+            const { setNodes, setNotes } = flow.getState();
+            setNodes(nodes.map((node) => ({ ...node, selected: true })));
+            setNotes(notes.map((note) => ({ ...note, selected: true })));
+        },
+    });
+
     const onDrop = (event: DragEvent) => {
         event.preventDefault();
         const spec = specs.find((s) => s.type === event.dataTransfer.getData(NODE_DRAG));
@@ -126,7 +134,7 @@ export function Canvas() {
                     {...connections}
                     minZoom={0.3}
                     defaultViewport={viewport}
-                    deleteKeyCode={DELETE_KEYS}
+                    deleteKeyCode={SHORTCUTS.remove.keys}
                     proOptions={PRO}
                     onNodesChange={onNodesChange}
                     onEdgesChange={onEdgesChange}

@@ -9,7 +9,7 @@ import { useEditor } from '@/modules/flows/ui/use-editor';
 import { openSettings } from '@/modules/settings/ui/screens';
 import { useUserStore } from '@/shared/stores/user-store';
 import { useTabId } from '@/shared/state/tab-context';
-import { shortcut } from '@/shared/utils/platform';
+import { shortcutText } from '@/shared/shortcuts';
 import { providerInfo } from '../../core/providers';
 import { showsProgress } from '../../core/transcript';
 import { clear, send, setDraft, focusChat, restoreLatest } from '../../stores/chat-actions';
@@ -91,7 +91,7 @@ export function ChatPanel() {
                         <Plus />
                     </Button>
                 </Tip>
-                <Tip text="Cerrar" keys={shortcut('I')}>
+                <Tip text="Cerrar" keys={shortcutText('assistant')}>
                     <Button variant="ghost" size="icon-sm" aria-label="Cerrar el asistente" onClick={toggleChat}>
                         <X />
                     </Button>
@@ -141,7 +141,7 @@ export function ChatPanel() {
                                     <p className="font-medium">¿Qué quieres automatizar?</p>
                                     <p className="text-xs text-pretty text-muted-foreground">
                                         Describe la tarea y la armo aquí, con los nodos de Flux. Lo que haga se deshace
-                                        con {shortcut('Z')}.
+                                        con {shortcutText('undo')}.
                                     </p>
                                 </div>
                                 {STARTERS.map((starter) => (

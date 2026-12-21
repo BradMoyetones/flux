@@ -18,7 +18,8 @@ import { useHomeStore } from '@/modules/home/stores/home-store';
 import { openSettings } from '@/modules/settings/ui/screens';
 import { getTabIcon, resolveRoute } from '@/shared/router/route-meta';
 import { HOME_TAB, tabActions, useTabs, type Tab } from '@/shared/state/tabs';
-import { isMac, revealLabel, shiftShortcut, shortcut } from '@/shared/utils/platform';
+import { shortcutText } from '@/shared/shortcuts';
+import { isMac, revealLabel } from '@/shared/utils/platform';
 import { WindowControls } from './window-controls';
 
 const TAB =
@@ -80,7 +81,7 @@ export function TopBar() {
                 </Reorder.Group>
             </div>
             {overflowing && <TabsMenu tabs={rest} activeId={activeId} />}
-            <Tip text="Nuevo flujo" keys={shortcut('N')}>
+            <Tip text="Nuevo flujo" keys={shortcutText('newFlow')}>
                 <Button variant="ghost" size="icon-sm" aria-label="Nuevo flujo" onClick={() => createFlow()}>
                     <Plus />
                 </Button>
@@ -105,7 +106,7 @@ export function TopBar() {
                     )}
                 </Button>
             </Tip>
-            <Tip text="Ajustes" keys={shortcut(',')}>
+            <Tip text="Ajustes" keys={shortcutText('settings')}>
                 <Button
                     variant="ghost"
                     size="icon-sm"
@@ -232,9 +233,9 @@ function TabItem({ tab, active, alone }: { tab: Tab; active: boolean; alone: boo
             .map((t) => t.id)
             .filter((id) => id !== tab.id && id !== HOME_TAB.id);
     const actions: Action[] = [
-        { label: 'Cerrar', icon: X, keys: shortcut('W'), run: () => closeTabs([tab.id]) },
+        { label: 'Cerrar', icon: X, keys: shortcutText('closeTab'), run: () => closeTabs([tab.id]) },
         { label: 'Cerrar las demás', disabled: alone, run: () => closeTabs(others()) },
-        { label: 'Reabrir la última cerrada', keys: shiftShortcut('T'), run: tabActions.reopen },
+        { label: 'Reabrir la última cerrada', keys: shortcutText('reopenTab'), run: tabActions.reopen },
     ];
     if (file)
         actions.push('-', {
