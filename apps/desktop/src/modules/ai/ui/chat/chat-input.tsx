@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowUp, AtSign, Square, X } from 'lucide-react';
+import { ArrowUp, AtSign, Maximize2, Square, X } from 'lucide-react';
 import type { AiConfig } from '@flux/api';
 import { Badge } from '@flux/ui/badge';
+import { Button } from '@flux/ui/button';
 import {
     Command,
     CommandEmpty,
@@ -11,13 +12,17 @@ import {
     CommandList,
     CommandShortcut,
 } from '@flux/ui/command';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@flux/ui/dialog';
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } from '@flux/ui/input-group';
 import { Popover, PopoverContent, PopoverTrigger } from '@flux/ui/popover';
+import { Textarea } from '@flux/ui/textarea';
 import { Tip } from '@/components/tip';
 import { useNodesContent } from '@/modules/flows/core/use-flow-store';
 import { openSettings } from '@/modules/settings/ui/screens';
 import { useUserStore } from '@/shared/stores/user-store';
 import { useTabId } from '@/shared/state/tab-context';
+import { shortcutText } from '@/shared/shortcuts';
+import { isMac } from '@/shared/utils/platform';
 import { chosenModel } from '../../core/providers';
 import { mention, setDraft, stop, unmention } from '../../stores/chat-actions';
 import { useChat } from '../../stores/chat-store';
@@ -32,7 +37,8 @@ export function ChatInput({ config, onSend }: { config: AiConfig; onSend: () => 
     const model = chosenModel(config);
 
     return (
-        <InputGroup className="bg-card">
+        // Sin nada escrito, el botón de enviar está apagado: eso no apaga la caja entera.
+        <InputGroup className="bg-card has-disabled:bg-card has-disabled:opacity-100 dark:has-disabled:bg-input/30">
             <Mentions />
             <Draft onSend={onSend} />
             <InputGroupAddon align="block-end" className="gap-0.5">
@@ -51,6 +57,7 @@ export function ChatInput({ config, onSend }: { config: AiConfig; onSend: () => 
                 />
                 <div className="flex-1" />
                 <ContextUsage config={config} model={model} />
+                <WideDraft onSend={onSend} />
                 <SendButton onSend={onSend} />
             </InputGroupAddon>
         </InputGroup>
@@ -73,21 +80,95 @@ function Draft({ onSend }: { onSend: () => void }) {
     }, [focus]);
 
     return (
-        <InputGroupTextarea
-            ref={field}
-            value={draft}
-            onChange={(e) => setDraft(tabId, e.target.value)}
-            onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+        // Crece con lo escrito, hasta su máximo: la altura la da una copia del texto que no se ve.
+        // WebKit aún no tiene `field-sizing`, y medir la caja en cada tecla movería la conversación.
+        <div className="grid w-full grid-cols-1">
+            <div
+                aria-hidden
+                className="invisible col-start-1 row-start-1 max-h-40 min-h-14 overflow-hidden px-2.5 py-2 text-[13px] wrap-break-word whitespace-pre-wrap md:text-sm"
+            >
+                {draft}{' '}
+            </div>
+            <InputGroupTextarea
+                ref={field}
+                value={draft}
+                onChange={(e) => setDraft(tabId, e.target.value)}
+                onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                        e.preventDefault();
+                        if (!running && draft.trim()) onSend();
+                    }
+                }}
+                placeholder="Pide un flujo, un cambio o una explicación"
+                aria-label="Mensaje para el asistente"
+                spellCheck={draft.length < SPELL_CHECKED}
+                className="col-start-1 row-start-1 h-full max-h-40 min-h-14 text-[13px]"
+            />
+        </div>
+    );
+}
+
+/** El mismo texto en una ventana grande, para un encargo largo. Aquí Intro baja de línea. */
+function WideDraft({ onSend }: { onSend: () => void }) {
+    const tabId = useTabId();
+    const [open, setOpen] = useState(false);
+    const draft = useChat((s) => (open ? s.draft : ''));
+    const running = useChat((s) => s.running);
+    const field = useRef<HTMLTextAreaElement>(null);
+    const ready = !running && !!draft.trim();
+    const submit = () => {
+        if (!ready) return;
+        setOpen(false);
+        onSend();
+    };
+
+    return (
+        <Dialog open={open} onOpenChange={setOpen}>
+            <Tip text="Ampliar">
+                <InputGroupButton size="icon-xs" aria-label="Ampliar" onClick={() => setOpen(true)}>
+                    <Maximize2 />
+                </InputGroupButton>
+            </Tip>
+            <DialogContent
+                className="grid h-[85vh] grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-3xl"
+                onOpenAutoFocus={(e) => {
                     e.preventDefault();
-                    if (!running && draft.trim()) onSend();
-                }
-            }}
-            placeholder="Pide un flujo, un cambio o una explicación"
-            aria-label="Mensaje para el asistente"
-            spellCheck={draft.length < SPELL_CHECKED}
-            className="max-h-40 min-h-14 text-[13px]"
-        />
+                    field.current?.focus();
+                    field.current?.setSelectionRange(draft.length, draft.length);
+                }}
+            >
+                <DialogHeader>
+                    <DialogTitle>Mensaje para el asistente</DialogTitle>
+                    <DialogDescription>
+                        Intro baja de línea y {shortcutText('sendWide')} lo envía. Si cierras, lo escrito se queda en el
+                        chat.
+                    </DialogDescription>
+                </DialogHeader>
+                <Textarea
+                    ref={field}
+                    value={draft}
+                    onChange={(e) => setDraft(tabId, e.target.value)}
+                    onKeyDown={(e) => {
+                        if (e.key !== 'Enter' || !(isMac() ? e.metaKey : e.ctrlKey)) return;
+                        e.preventDefault();
+                        submit();
+                    }}
+                    placeholder="Pide un flujo, un cambio o una explicación"
+                    aria-label="Mensaje para el asistente"
+                    spellCheck={draft.length < SPELL_CHECKED}
+                    className="h-full resize-none leading-relaxed"
+                />
+                <DialogFooter className="items-center">
+                    <span className="mr-auto text-xs text-muted-foreground tabular-nums">
+                        {draft.length.toLocaleString('es')} caracteres
+                    </span>
+                    <Button disabled={!ready} onClick={submit}>
+                        <ArrowUp />
+                        Enviar
+                    </Button>
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
     );
 }
 

@@ -121,17 +121,20 @@ function Messages({ following, onFollow }: { following: boolean; onFollow: (foll
     const items = useChat((s) => s.items);
     const running = useChat((s) => s.running);
     const scroller = useRef<HTMLDivElement>(null);
+    const lastTop = useRef(0);
 
     const toEnd = () => scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
     useEffect(() => {
         if (following) toEnd();
     }, [items, running, following]);
-    // Mientras trabaja también crece sin mensajes nuevos: el aviso de que tarda trae sus botones.
+    // También sin mensajes nuevos: el hueco mengua cuando crece la caja donde se escribe y, mientras
+    // trabaja, el aviso de que tarda trae sus botones.
     useEffect(() => {
-        const content = scroller.current?.firstElementChild;
-        if (!running || !following || !content) return;
+        const view = scroller.current;
+        if (!following || !view) return;
         const observer = new ResizeObserver(toEnd);
-        observer.observe(content);
+        observer.observe(view);
+        if (running && view.firstElementChild) observer.observe(view.firstElementChild);
         return () => observer.disconnect();
     }, [running, following]);
 
@@ -145,7 +148,10 @@ function Messages({ following, onFollow }: { following: boolean; onFollow: (foll
                     className: items.length ? undefined : '[&>div]:h-full',
                     onScroll: (e) => {
                         const { scrollHeight, scrollTop, clientHeight } = e.currentTarget;
-                        onFollow(scrollHeight - scrollTop - clientHeight < 40);
+                        // Lejos del final también se queda al crecer algo de golpe: solo cuenta si se subió.
+                        if (scrollHeight - scrollTop - clientHeight < 40) onFollow(true);
+                        else if (scrollTop < lastTop.current) onFollow(false);
+                        lastTop.current = scrollTop;
                     },
                 }}
             >
@@ -176,7 +182,7 @@ function Messages({ following, onFollow }: { following: boolean; onFollow: (foll
                         ))}
                     </div>
                 ) : (
-                    <div className="flex flex-col gap-2.5 p-3 text-[13px]" aria-live="polite">
+                    <div className="flex flex-col gap-2.5 p-3 text-[13px] select-text" aria-live="polite">
                         {items.map((item) => (
                             <div key={item.id} className="ai-in flex flex-col">
                                 <ChatEntry item={item} />

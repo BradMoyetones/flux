@@ -17,6 +17,7 @@ import { Badge } from '@flux/ui/badge';
 import { Button } from '@flux/ui/button';
 import { Spinner } from '@flux/ui/spinner';
 import { CodeView } from '@/components/code-view';
+import { CopyButton } from '@/components/copy-button';
 import { Markdown } from '@/components/markdown';
 import { Tip } from '@/components/tip';
 import { snapshotOf } from '@/modules/flows/core/flow-document';
@@ -33,7 +34,12 @@ export const ChatEntry = memo(function ChatEntry({ item }: { item: ChatItem }) {
         case 'user':
             return <UserMessage item={item} />;
         case 'text':
-            return <Markdown text={item.text} />;
+            return (
+                <div className="group/message relative">
+                    <Markdown text={item.text} />
+                    <CopyButton label="Copiar la respuesta" text={() => item.text} className={COPY} />
+                </div>
+            );
         case 'thinking':
             return <Thinking item={item} />;
         case 'tool':
@@ -64,9 +70,18 @@ export const ChatEntry = memo(function ChatEntry({ item }: { item: ChatItem }) {
     }
 });
 
+/** El botón de copiar un mensaje entero: solo se ve al pasar por él o al llegar con el teclado. */
+const COPY =
+    'absolute right-0 bottom-0 bg-background text-muted-foreground opacity-0 group-hover/message:opacity-100 focus-visible:opacity-100';
+
+/** A partir de aquí un mensaje se pliega. */
+const LONG = { chars: 600, lines: 10 };
+
 function UserMessage({ item }: { item: Extract<ChatItem, { kind: 'user' }> }) {
+    const [open, setOpen] = useState(false);
+    const long = item.text.length > LONG.chars || item.text.split('\n').length > LONG.lines;
     return (
-        <div className="ml-8 self-end rounded-xl rounded-br-sm bg-muted px-3 py-2 whitespace-pre-wrap">
+        <div className="group/message relative ml-8 self-end rounded-xl rounded-br-sm bg-muted px-3 py-2">
             {item.nodes.length > 0 && (
                 <div className="mb-1 flex flex-wrap gap-1">
                     {item.nodes.map((name) => (
@@ -77,7 +92,19 @@ function UserMessage({ item }: { item: Extract<ChatItem, { kind: 'user' }> }) {
                     ))}
                 </div>
             )}
-            {item.text}
+            <div className={cn('wrap-anywhere whitespace-pre-wrap', long && !open && 'line-clamp-10')}>{item.text}</div>
+            {long && (
+                <Button
+                    variant="link"
+                    size="xs"
+                    className="h-auto px-0 pt-1"
+                    aria-expanded={open}
+                    onClick={() => setOpen(!open)}
+                >
+                    {open ? 'Ver menos' : 'Ver más'}
+                </Button>
+            )}
+            <CopyButton label="Copiar el mensaje" text={() => item.text} className={cn(COPY, 'right-1 bottom-1')} />
         </div>
     );
 }
