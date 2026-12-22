@@ -121,11 +121,11 @@ function Editor() {
                     <ResizablePanelGroup orientation="horizontal" className="min-w-0 flex-1">
                         {left && !rail && (
                             <SidePanel>
-                                <Palette />
+                                {PALETTE}
                             </SidePanel>
                         )}
                         <ResizablePanel id="canvas" minSize={240}>
-                            <Canvas />
+                            {CANVAS}
                         </ResizablePanel>
                         {right && (
                             <>
@@ -172,6 +172,10 @@ function Editor() {
         </div>
     );
 }
+
+/** Siempre los mismos elementos: abrir o cerrar un panel no los vuelve a dibujar. */
+const PALETTE = <Palette />;
+const CANVAS = <Canvas />;
 
 /** Los atajos del editor. Los del lienzo están en él. */
 function useEditorShortcuts(left: boolean, chat: boolean) {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { startTransition, useDeferredValue, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { ArrowDown, KeyRound, Plus, Sparkles, X } from 'lucide-react';
 import { Button } from '@flux/ui/button';
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@flux/ui/empty';
@@ -11,7 +11,7 @@ import { useUserStore } from '@/shared/stores/user-store';
 import { useTabId } from '@/shared/state/tab-context';
 import { shortcutText } from '@/shared/shortcuts';
 import { providerInfo } from '../../core/providers';
-import { showsProgress } from '../../core/transcript';
+import { showsProgress, type ChatItem } from '../../core/transcript';
 import { clear, send, setDraft, focusChat, restoreLatest } from '../../stores/chat-actions';
 import { useChat } from '../../stores/chat-store';
 import { isReady, useKeysStore } from '../../stores/keys-store';
@@ -115,16 +115,59 @@ export function ChatPanel() {
     );
 }
 
+/** Los mensajes que se pintan al abrir y, después, en cada tramo. */
+const PAGE = 6;
+/** Lo que se espera entre un tramo y otro, para que quepa lo que haga la persona. */
+const PAUSE_MS = 50;
+
+/**
+ * Una conversación larga tarda en montarse más de medio segundo: se pinta el final y lo anterior se
+ * añade por tramos en segundo plano. No al subir a leerlo: WebKit deja la vista en blanco si crece por
+ * arriba mientras se desplaza.
+ */
+function useTail(items: ChatItem[], scroller: RefObject<HTMLDivElement | null>) {
+    const [first, setFirst] = useState<string>();
+    const height = useRef(0);
+    let start = items.findIndex((item) => item.id === first);
+    if (start < 0 && items.length) {
+        start = Math.max(0, items.length - PAGE);
+        setFirst(items[start].id);
+    }
+    const next = start > 0 ? items[Math.max(0, start - PAGE)].id : undefined;
+    useEffect(() => {
+        if (!next) return;
+        const timer = setTimeout(() => startTransition(() => setFirst(next)), PAUSE_MS);
+        return () => clearTimeout(timer);
+    }, [next]);
+
+    // Si ya se subió a leer, lo que se añade por arriba no mueve lo que se está viendo.
+    useLayoutEffect(() => {
+        const view = scroller.current;
+        if (view && height.current && view.scrollTop > 0) view.scrollTop += view.scrollHeight - height.current;
+    }, [start, scroller]);
+    useLayoutEffect(() => {
+        height.current = scroller.current?.scrollHeight ?? 0;
+    });
+    return items.slice(Math.max(0, start));
+}
+
+/** Todavía sin pintar, que no es lo mismo que vacía. */
+const OPENING: ChatItem[] = [];
+
 /** Lo hablado. Aparte del panel: cada trozo que llega solo redibuja esto, no la caja donde se escribe. */
 function Messages({ following, onFollow }: { following: boolean; onFollow: (following: boolean) => void }) {
     const tabId = useTabId();
-    const items = useChat((s) => s.items);
+    const live = useChat((s) => s.items);
+    // Al abrir se pinta primero el panel y enseguida lo hablado: así no espera a que esté todo.
+    const items = useDeferredValue(live, OPENING);
     const running = useChat((s) => s.running);
     const scroller = useRef<HTMLDivElement>(null);
     const lastTop = useRef(0);
+    const shown = useTail(items, scroller);
 
     const toEnd = () => scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
-    useEffect(() => {
+    // Antes de pintar: si no, al abrir se ve un instante por el principio.
+    useLayoutEffect(() => {
         if (following) toEnd();
     }, [items, running, following]);
     // También sin mensajes nuevos: el hueco mengua cuando crece la caja donde se escribe y, mientras
@@ -155,7 +198,7 @@ function Messages({ following, onFollow }: { following: boolean; onFollow: (foll
                     },
                 }}
             >
-                {items.length === 0 ? (
+                {items === OPENING && live.length > 0 ? null : items.length === 0 ? (
                     <div className="flex h-full flex-col gap-2 p-3">
                         <div className="flex flex-1 flex-col items-center justify-center gap-2 px-4 text-center">
                             <span className="grid size-10 place-items-center rounded-full bg-primary/10 text-primary">
@@ -183,7 +226,7 @@ function Messages({ following, onFollow }: { following: boolean; onFollow: (foll
                     </div>
                 ) : (
                     <div className="flex flex-col gap-2.5 p-3 text-[13px] select-text" aria-live="polite">
-                        {items.map((item) => (
+                        {shown.map((item) => (
                             <div key={item.id} className="ai-in flex flex-col">
                                 <ChatEntry item={item} />
                             </div>
