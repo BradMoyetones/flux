@@ -13,6 +13,14 @@ use crate::engine::registry::{Call, Failure, NodePlugin, Output};
 
 /// Sirve lo que devuelva `answer` (estado, cabeceras y cuerpo) para cada petición completa.
 async fn serve(answer: fn(&str) -> (&'static str, &'static str, String)) -> String {
+    serve_bytes(move |request| {
+        let (status, headers, body) = answer(request);
+        (status, headers.to_string(), body.into_bytes())
+    })
+    .await
+}
+
+async fn serve_bytes(answer: impl Fn(&str) -> (&'static str, String, Vec<u8>) + Send + Sync + 'static) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(async move {
@@ -31,8 +39,8 @@ async fn serve(answer: fn(&str) -> (&'static str, &'static str, String)) -> Stri
                 }
             }
             let (status, headers, body) = answer(&String::from_utf8_lossy(&request));
-            let reply = format!("HTTP/1.1 {status}\r\nConnection: close\r\nContent-Length: {}\r\n{headers}\r\n{body}", body.len());
-            socket.write_all(reply.as_bytes()).await.unwrap();
+            let head = format!("HTTP/1.1 {status}\r\nConnection: close\r\nContent-Length: {}\r\n{headers}\r\n", body.len());
+            socket.write_all(&[head.into_bytes(), body].concat()).await.unwrap();
         }
     });
     address
@@ -121,24 +129,131 @@ async fn what_is_written_is_what_is_sent() {
     }))
     .await;
     assert!(text.starts_with("GET /?b=2&a=1&a=%C3%B1 "), "{text}");
-    assert!(text.contains("x-uno: 1\r\nx-uno: 2") && text.contains("authorization: Basic YW5hOng="), "{text}");
-    assert!(text.ends_with("\r\n\r\n") && !text.contains("content-type"), "{text}");
+    assert!(text.contains("X-Uno: 1\r\nX-Uno: 2") && text.contains("Authorization: Basic YW5hOng="), "{text}");
+    assert!(text.ends_with("\r\n\r\n") && !text.contains("Content-Type"), "{text}");
 
     let text = sent(json!({
         "method": "POST", "bodyType": "json", "body": "{}", "headers": rows(&[("content-type", "application/vnd.api+json")]),
         "authType": "apiKey", "apiKeyName": "clave", "apiKeyValue": "s3", "apiKeyIn": "query", "rawCookies": "a=1",
     }))
     .await;
-    assert!(text.starts_with("POST /?clave=s3 ") && text.contains("cookie: a=1") && text.ends_with("{}"), "{text}");
-    assert_eq!(text.matches("content-type").count(), 1, "{text}");
+    assert!(text.starts_with("POST /?clave=s3 ") && text.contains("Cookie: a=1") && text.ends_with("{}"), "{text}");
+    assert_eq!(text.matches("Content-Type").count(), 1, "{text}");
 
     let text = sent(json!({ "method": "POST", "bodyType": "multipart", "parts": [
         { "key": "nota", "value": "hola" }, { "key": "doc", "value": file, "file": true },
     ] }))
     .await;
-    assert!(text.contains("content-type: multipart/form-data; boundary="), "{text}");
+    assert!(text.contains("Content-Type: multipart/form-data; boundary="), "{text}");
     assert!(text.contains("name=\"doc\"; filename=\"flux-") && text.contains("\r\n\r\ncontenido\r\n"), "{text}");
+
+    let text = sent(json!({ "method": "PUT", "bodyType": "binary", "bodyFile": file })).await;
+    assert!(text.contains("Content-Type: text/plain\r\n") && text.ends_with("\r\n\r\ncontenido"), "{text}");
     std::fs::remove_file(file).unwrap();
+
+    let text = sent(json!({ "queryParams": rows(&[("q", "a%20b")]), "encodeParams": false, "headers": rows(&[("user-agent", "yo")]) })).await;
+    assert!(text.starts_with("GET /?q=a%20b ") && text.contains("User-Agent: yo\r\n") && !text.contains("Flux/"), "{text}");
+}
+
+#[tokio::test]
+async fn a_redirect_is_followed_like_a_browser_does() {
+    let other = serve(echo).await;
+    let url = serve_bytes(move |request| {
+        let to = |status, place: &str| (status, format!("Location: {place}\r\n"), Vec::new());
+        match request.split(' ').nth(1).unwrap() {
+            "/visto" => to("302 Found", "/eco"),
+            "/repite" => to("307 Temporary Redirect", "/eco"),
+            "/fuera" => to("307 Temporary Redirect", &other),
+            _ => ("200 OK", String::new(), request.as_bytes().to_vec()),
+        }
+    })
+    .await;
+    let sent = |path: &str, extra: Value| {
+        let mut config = json!({
+            "method": "POST", "url": format!("{url}{path}"), "bodyType": "json", "body": "{}",
+            "authType": "bearer", "token": "s3creta", "rawCookies": "a=1",
+        });
+        config.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        async move { send(&ctx(), config).await.unwrap().value }
+    };
+
+    let result = sent("/visto", json!({})).await;
+    let text = result["body"].as_str().unwrap();
+    assert!(text.starts_with("GET /eco ") && !text.contains("Content-Type") && text.contains("Bearer s3creta"), "{text}");
+    assert!(text.contains(&format!("Referer: {url}/visto\r\n")) && text.contains("Cookie: a=1"), "{text}");
+    let step = &result["redirects"][0];
+    assert_eq!((&step["statusCode"], &step["method"], &step["headers"]["location"]), (&json!(302), &json!("POST"), &json!("/eco")));
+    assert_eq!((&result["request"]["method"], &result["request"]["headers"]["authorization"]), (&json!("GET"), &json!("••••")));
+
+    for (path, extra) in [("/repite", json!({})), ("/visto", json!({ "keepMethod": true }))] {
+        let text = sent(path, extra).await["body"].to_string();
+        assert!(text.contains("POST /eco ") && text.contains("Content-Type: application/json") && text.ends_with("{}\""), "{text}");
+    }
+
+    // A otro servidor no llegan ni la clave ni las cookies, salvo que se pida.
+    let text = sent("/fuera", json!({})).await["body"].to_string();
+    assert!(text.contains("POST / ") && !text.contains("s3creta") && !text.contains("Cookie"), "{text}");
+    assert!(sent("/fuera", json!({ "keepAuth": true })).await["body"].to_string().contains("Bearer s3creta"));
+
+    let stopped = send(&ctx(), json!({ "url": format!("{url}/visto"), "followRedirects": false })).await.unwrap().value;
+    assert_eq!((&stopped["statusCode"], &stopped["redirects"]), (&json!(302), &json!([])));
+}
+
+#[tokio::test]
+async fn digest_answers_the_challenge_with_the_password() {
+    // El ejemplo de la RFC 2617: sin `qop`, la respuesta no lleva nada al azar.
+    let url = serve_bytes(|request| {
+        let right = "response=\"670fd8c2df070c60b045671b8b24ff02\"";
+        match request.contains("Authorization: Digest username=\"Mufasa\"") && request.contains(right) {
+            true => ("200 OK", String::new(), b"dentro".to_vec()),
+            false => {
+                let nonce = "dcd98b7102dd2f0e8b11d0f600bfb0c093";
+                ("401 Unauthorized", format!("WWW-Authenticate: Digest realm=\"testrealm@host.com\", nonce=\"{nonce}\"\r\n"), Vec::new())
+            }
+        }
+    })
+    .await;
+    let enter = |password: &str| {
+        let config = json!({ "url": format!("{url}/dir/index.html"), "authType": "digest", "username": "Mufasa", "password": password });
+        async move { send(&ctx(), config).await }
+    };
+    assert_eq!(enter("Circle Of Life").await.unwrap().value["body"], "dentro");
+    assert!(enter("otra").await.unwrap_err().message.contains("401"));
+}
+
+#[tokio::test]
+async fn the_answer_is_read_as_what_it_is() {
+    let url = serve_bytes(|request| {
+        let zipped = |text: &[u8]| {
+            let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+            std::io::Write::write_all(&mut encoder, text).unwrap();
+            encoder.finish().unwrap()
+        };
+        assert!(request.contains("Accept-Encoding: gzip, deflate, br\r\n"), "{request}");
+        match request.split(' ').nth(1).unwrap() {
+            "/gzip" => ("200 OK", "Content-Encoding: gzip\r\nContent-Type: application/json\r\n".into(), zipped(b"{\"a\": 1}")),
+            "/foto" => ("200 OK", "Content-Type: image/png\r\n".into(), vec![0x89, b'P', 0xff]),
+            _ => ("200 OK", "Content-Type: text/html; charset=iso-8859-1\r\n".into(), vec![b'a', 0xf1, b'o']),
+        }
+    })
+    .await;
+    let read = |path: &str| {
+        let config = json!({ "url": format!("{url}{path}") });
+        async move { send(&ctx(), config).await.unwrap().value }
+    };
+    let zipped = read("/gzip").await;
+    assert_eq!((&zipped["body"], &zipped["sizeBytes"], &zipped["httpVersion"]), (&json!({ "a": 1 }), &json!(8), &json!("HTTP/1.1")));
+    assert!(zipped["timings"]["connectMs"].is_u64());
+    assert_eq!(read("/foto").await["body"], "iVD/");
+    assert_eq!(read("/").await["body"], "año");
+}
+
+#[tokio::test]
+async fn a_proxy_gets_the_request_with_its_own_password() {
+    let proxy = serve(echo).await;
+    let config = json!({ "url": "http://no-existe.test/x", "proxy": "manual", "proxyUrl": proxy, "proxyUsername": "ana", "proxyPassword": "x" });
+    let text = send(&ctx(), config).await.unwrap().value["body"].to_string();
+    assert!(text.contains("GET http://no-existe.test/x ") && text.contains("Proxy-Authorization: Basic YW5hOng="), "{text}");
 }
 
 #[tokio::test]
@@ -161,4 +276,28 @@ fn reading_does_not_act_unless_the_site_comes_from_another_node() {
     assert!(!acts("GET", "https://a.co/{{agent_1.id}}?q={{agent_1.q}}") && !acts("GET", "{{vars.API}}/x"));
     assert!(acts("GET", "{{agent_1.url}}") && acts("GET", "https://{{ agent_1.site }}.co/x") && acts("GET", "{{vars.A}}{{agent_1.b}}"));
     assert!(!HttpPlugin.acts(&json!({})));
+}
+
+/// Lo que un servidor local no puede enseñar. Necesita internet: `cargo test -- --ignored public_sites`.
+#[tokio::test]
+#[ignore]
+async fn public_sites() {
+    let get = |url: &str, extra: Value| {
+        let mut config = json!({ "url": url, "timeoutMs": 15_000 });
+        config.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        async move { send(&ctx(), config).await.map(|o| o.value) }
+    };
+    let trace = "https://www.cloudflare.com/cdn-cgi/trace";
+    for (version, name, wire) in [("auto", "HTTP/2", "http=http/2"), ("http1", "HTTP/1.1", "http=http/1.1"), ("http2", "HTTP/2", "http=http/2")] {
+        let result = get(trace, json!({ "httpVersion": version })).await.unwrap();
+        let body = result["body"].as_str().unwrap();
+        assert!(result["httpVersion"] == name && body.contains(wire) && body.contains("tls=TLSv1.3"), "{result}");
+        println!("{version}: {}", result["timings"]);
+    }
+    assert_eq!(get("https://httpbin.org/brotli", json!({})).await.unwrap()["body"]["brotli"], true);
+    // rustls no admite su cifrado: responde el TLS del sistema.
+    assert_eq!(get("https://cbc.badssl.com/", json!({})).await.unwrap()["statusCode"], 200);
+    let expired = get("https://expired.badssl.com/", json!({})).await.unwrap_err();
+    assert!(expired.message.contains("no es de confianza"), "{}", expired.message);
+    assert_eq!(get("https://expired.badssl.com/", json!({ "ignoreSslErrors": true })).await.unwrap()["statusCode"], 200);
 }

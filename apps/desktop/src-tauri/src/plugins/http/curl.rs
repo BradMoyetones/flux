@@ -8,8 +8,8 @@ use super::plugin::{FORM, JSON};
 /// Opciones que llevan un valor y no cambian la petición.
 const IGNORED_WITH_VALUE: [&str; 9] =
     ["-o", "--output", "-w", "--write-out", "-c", "--cookie-jar", "--connect-timeout", "--retry", "--retry-delay"];
-const IGNORED: [&str; 12] = [
-    "-L", "--location", "-s", "--silent", "-S", "--show-error", "-v", "--verbose", "-i", "--include", "--compressed", "--globoff",
+const IGNORED: [&str; 13] = [
+    "--http2", "-L", "--location", "-s", "--silent", "-S", "--show-error", "-v", "--verbose", "-i", "--include", "--compressed", "--globoff",
 ];
 
 fn row(key: &str, value: &str) -> Value {
@@ -31,16 +31,16 @@ pub fn import(command: &str) -> Result<Value, String> {
         return Err("El texto debe empezar por «curl»".into());
     }
 
-    let (mut method, mut url, mut query) = (None, None, false);
+    let (mut method, mut url, mut query, mut digest) = (None, None, false, false);
     let (mut headers, mut data, mut parts) = (Vec::new(), Vec::new(), Vec::new());
-    let mut content_type: Option<String> = None;
+    let (mut content_type, mut file): (Option<String>, Option<String>) = (None, None);
     let mut config = Map::new();
 
     while let Some(word) = words.next() {
         let (option, mut attached) = match word.split_once('=') {
             Some((option, value)) if word.starts_with("--") => (option.to_string(), Some(value.to_string())),
             // -XPOST, -H'A: b'
-            _ if word.starts_with('-') && !word.starts_with("--") && word.chars().count() > 2 && "XHdFubAem".contains(&word[1..2]) => {
+            _ if word.starts_with('-') && !word.starts_with("--") && word.chars().count() > 2 && "XHdFubAemxU".contains(&word[1..2]) => {
                 (word[..2].to_string(), Some(word[2..].to_string()))
             }
             _ => (word, None),
@@ -59,7 +59,7 @@ pub fn import(command: &str) -> Result<Value, String> {
                 match name.to_ascii_lowercase().as_str() {
                     "content-type" => content_type = Some(text.to_string()),
                     "cookie" => drop(config.insert("rawCookies".into(), json!(text))),
-                    // Flux calcula la longitud y no descomprime: pedirlo daría un texto ilegible.
+                    // Los pone Flux: la longitud que toca y lo que sabe descomprimir.
                     "content-length" | "accept-encoding" => {}
                     _ => headers.push(row(name, text)),
                 }
@@ -69,10 +69,12 @@ pub fn import(command: &str) -> Result<Value, String> {
             "-b" | "--cookie" => drop(config.insert("rawCookies".into(), json!(value()?))),
             "-d" | "--data" | "--data-ascii" | "--data-binary" => {
                 let text = value()?;
-                if text.starts_with('@') {
-                    return Err(format!("Flux no puede importar el cuerpo desde un archivo ({text})"));
+                match text.strip_prefix('@') {
+                    Some(path) if option == "--data-binary" => file = Some(path.to_string()),
+                    // Con las demás, cURL quita los saltos de línea del archivo.
+                    Some(_) => return Err(format!("Flux no puede importar el cuerpo desde un archivo ({text}). Usa --data-binary")),
+                    None => data.push(text),
                 }
-                data.push(text);
             }
             "--data-raw" => data.push(value()?),
             "--data-urlencode" => {
@@ -103,6 +105,25 @@ pub fn import(command: &str) -> Result<Value, String> {
                 config.insert("username".into(), json!(name));
                 config.insert("password".into(), json!(password));
             }
+            "--digest" => digest = true,
+            "--http1.1" => drop(config.insert("httpVersion".into(), json!("http1"))),
+            "--http2-prior-knowledge" => drop(config.insert("httpVersion".into(), json!("http2"))),
+            "--location-trusted" => drop(config.insert("keepAuth".into(), json!(true))),
+            "--max-redirs" => {
+                let max: u64 = value()?.parse().map_err(|_| "El máximo de redirecciones no es un número".to_string())?;
+                config.insert("maxRedirects".into(), json!(max));
+            }
+            "-x" | "--proxy" => {
+                let proxy = value()?;
+                config.insert("proxy".into(), json!("manual"));
+                config.insert("proxyUrl".into(), json!(if proxy.contains("://") { proxy } else { format!("http://{proxy}") }));
+            }
+            "-U" | "--proxy-user" => {
+                let user = value()?;
+                let (name, password) = user.split_once(':').unwrap_or((&user, ""));
+                config.insert("proxyUsername".into(), json!(name));
+                config.insert("proxyPassword".into(), json!(password));
+            }
             "-k" | "--insecure" => drop(config.insert("ignoreSslErrors".into(), json!(true))),
             "-m" | "--max-time" => {
                 let seconds: f64 = value()?.parse().map_err(|_| "El tiempo máximo no es un número".to_string())?;
@@ -119,9 +140,18 @@ pub fn import(command: &str) -> Result<Value, String> {
     let url = url.ok_or("El comando no tiene URL")?;
     config.insert("url".into(), json!(if url.contains("://") { url } else { format!("http://{url}") }));
 
+    if digest && config.contains_key("authType") {
+        config.insert("authType".into(), json!("digest"));
+    }
+
+    let sends = !query && (file.is_some() || !data.is_empty() || !parts.is_empty());
     let body = data.join("&");
     if query && !body.is_empty() {
         config.insert("queryParams".into(), json!(form_rows(&body).ok_or("Los datos de la URL no tienen la forma clave=valor")?));
+    } else if let Some(path) = file {
+        config.insert("bodyType".into(), json!("binary"));
+        config.insert("bodyFile".into(), json!(path));
+        config.insert("contentType".into(), json!(content_type.unwrap_or(FORM.into())));
     } else if !parts.is_empty() {
         config.insert("bodyType".into(), json!("multipart"));
         config.insert("parts".into(), json!(parts));
@@ -146,7 +176,6 @@ pub fn import(command: &str) -> Result<Value, String> {
         headers.push(row("Content-Type", &kind));
     }
 
-    let sends = !query && (!data.is_empty() || !parts.is_empty());
     config.insert("method".into(), json!(method.unwrap_or_else(|| if sends { "POST" } else { "GET" }.into())));
     config.insert("headers".into(), json!(headers));
     Ok(Value::Object(config))
@@ -241,6 +270,13 @@ mod tests {
 
         let upload = import("curl http://a.test -F nota=hola -F 'foto=@/tmp/a b.png;type=image/png'").unwrap();
         assert_eq!(upload["parts"][1], json!({ "key": "foto", "value": "/tmp/a b.png", "enabled": true, "file": true }));
+
+        let binary = import("curl http://a.test --data-binary @/tmp/a.png -H 'Content-Type: image/png' --digest -u ana:x -x proxy.test:80 -U b:c --http1.1").unwrap();
+        assert_eq!(binary, json!({
+            "method": "POST", "url": "http://a.test", "headers": [], "bodyType": "binary", "bodyFile": "/tmp/a.png", "contentType": "image/png",
+            "authType": "digest", "username": "ana", "password": "x", "httpVersion": "http1",
+            "proxy": "manual", "proxyUrl": "http://proxy.test:80", "proxyUsername": "b", "proxyPassword": "c",
+        }));
 
         let search = import("curl -G http://a.test --data-urlencode 'q=dos palabras' -d p=2").unwrap();
         assert_eq!((&search["method"], &search["queryParams"]), (&json!("GET"), &json!([row("q", "dos palabras"), row("p", "2")])));
