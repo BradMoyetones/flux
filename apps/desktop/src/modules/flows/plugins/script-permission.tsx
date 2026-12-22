@@ -6,7 +6,7 @@ import { Button } from '@flux/ui/button';
 import { confirmAction } from '@/components/confirm-dialog';
 import type { CustomFieldProps } from './config-form';
 
-/** Solo la persona da el permiso, aquí: el asistente puede escribir el código pero no aprobarlo. */
+/** El permiso para ejecutar ese código. También se da desde el chat, cuando el asistente quiere probarlo. */
 export function PermissionField({ nodeType, config }: CustomFieldProps & { nodeType: CodeNodeType }) {
     const [allowed, setAllowed] = useState<boolean | null>(null);
     useEffect(() => {

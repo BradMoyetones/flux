@@ -54,8 +54,7 @@ const DEFAULT_AI: AiConfig = {
     provider: 'anthropic',
     models: {},
     localUrl: 'http://localhost:11434/v1',
-    confirmRuns: true,
-    confirmEdits: false,
+    mode: 'manual',
     effort: {},
 };
 

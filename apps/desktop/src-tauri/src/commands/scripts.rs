@@ -1,5 +1,5 @@
-//! El permiso de los nodos que ejecutan código. Solo lo da la persona desde el editor: el asistente
-//! no tiene ninguna herramienta que llegue aquí.
+//! El permiso de los nodos que ejecutan código. Lo da la persona desde el editor o desde el chat, donde
+//! ve el código antes; en modo autónomo lo da el asistente, porque la persona lo eligió así.
 
 use std::sync::Arc;
 

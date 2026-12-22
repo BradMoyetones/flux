@@ -78,6 +78,7 @@ export const SHORTCUTS = {
     send: { group: 'writing', label: 'Enviar el mensaje al asistente', keys: ['Enter'] },
     newLine: { group: 'writing', label: 'Salto de línea en el mensaje', keys: ['shift+Enter'] },
     sendWide: { group: 'writing', label: 'Enviar el mensaje desde la ventana ampliada', keys: ['mod+Enter'] },
+    assistantMode: { group: 'writing', label: 'Cambiar los permisos del asistente', keys: ['shift+Tab'] },
     leaveField: { group: 'writing', label: 'Salir del campo', keys: ['Escape'] },
 } satisfies Record<string, Shortcut>;
 

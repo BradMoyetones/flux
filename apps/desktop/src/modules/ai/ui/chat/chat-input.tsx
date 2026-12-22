@@ -23,12 +23,14 @@ import { useUserStore } from '@/shared/stores/user-store';
 import { useTabId } from '@/shared/state/tab-context';
 import { shortcutText } from '@/shared/shortcuts';
 import { isMac } from '@/shared/utils/platform';
+import { nextMode } from '../../core/permissions';
 import { chosenModel } from '../../core/providers';
-import { mention, setDraft, stop, unmention } from '../../stores/chat-actions';
+import { mention, setDraft, setMode, stop, unmention } from '../../stores/chat-actions';
 import { useChat } from '../../stores/chat-store';
 import { readyProviders, useKeysStore } from '../../stores/keys-store';
 import { useModels } from '../../stores/models-store';
 import { ModelPicker } from '../components/model-picker';
+import { ModePicker } from './mode-picker';
 
 /** Lo que se escribe al asistente: texto, nodos como contexto y el modelo que contesta. */
 export function ChatInput({ config, onSend }: { config: AiConfig; onSend: () => void }) {
@@ -41,7 +43,7 @@ export function ChatInput({ config, onSend }: { config: AiConfig; onSend: () => 
         <InputGroup className="bg-card has-disabled:bg-card has-disabled:opacity-100 dark:has-disabled:bg-input/30">
             <Mentions />
             <Draft onSend={onSend} />
-            <InputGroupAddon align="block-end" className="gap-0.5">
+            <InputGroupAddon align="block-end" className="@container min-w-0 gap-0.5">
                 <MentionPicker />
                 <ModelPicker
                     config={config}
@@ -53,10 +55,11 @@ export function ChatInput({ config, onSend }: { config: AiConfig; onSend: () => 
                     onSettings={() => openSettings('ai')}
                     onEffort={(effort) => updateAi({ effort: { ...config.effort, [config.provider]: effort } })}
                     variant="ghost"
-                    className="h-6 max-w-60 px-1.5 text-xs font-normal text-muted-foreground"
+                    className="h-6 max-w-60 shrink px-1.5 text-xs font-normal text-muted-foreground"
                 />
                 <div className="flex-1" />
                 <ContextUsage config={config} model={model} />
+                <ModePicker />
                 <WideDraft onSend={onSend} />
                 <SendButton onSend={onSend} />
             </InputGroupAddon>
@@ -94,6 +97,10 @@ function Draft({ onSend }: { onSend: () => void }) {
                 value={draft}
                 onChange={(e) => setDraft(tabId, e.target.value)}
                 onKeyDown={(e) => {
+                    if (e.key === 'Tab' && e.shiftKey) {
+                        e.preventDefault();
+                        setMode(tabId, nextMode(useUserStore.getState().ai.mode));
+                    }
                     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                         e.preventDefault();
                         if (!running && draft.trim()) onSend();

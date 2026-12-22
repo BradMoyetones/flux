@@ -79,6 +79,7 @@ export function runActions(set: SetFlow, get: GetFlow): RunActions {
             } catch (err) {
                 mark({ status: undefined });
                 toast.error('No se pudo probar el nodo', { description: errorMessage(err) });
+                return errorMessage(err);
             } finally {
                 mark({ testing: false });
             }
@@ -101,6 +102,7 @@ export function runActions(set: SetFlow, get: GetFlow): RunActions {
                     nodes: get().nodes.map((n) => ({ ...n, data: { ...n.data, status: undefined } })),
                 });
                 toast.error('No se pudo ejecutar el flujo', { description: errorMessage(err) });
+                return errorMessage(err);
             }
         },
 

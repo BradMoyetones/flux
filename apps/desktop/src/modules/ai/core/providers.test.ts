@@ -67,8 +67,7 @@ describe('esfuerzo', () => {
             provider: 'gemini' as const,
             models: {},
             localUrl: '',
-            confirmRuns: true,
-            confirmEdits: false,
+            mode: 'manual' as const,
             effort: { gemini: 'max' as const, anthropic: 'low' as const },
         };
         expect(chosenEffort(config)).toBeUndefined();

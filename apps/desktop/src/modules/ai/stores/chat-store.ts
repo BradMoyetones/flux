@@ -3,7 +3,7 @@ import { useTabId } from '@/shared/state/tab-context';
 import { onTabClosed } from '@/shared/state/tabs';
 import type { Conversation } from '../core/conversation';
 import type { Usage } from '../core/model';
-import type { Approval } from '../core/tools';
+import type { Approval, ApprovalKind } from '../core/tools';
 import type { ChatItem } from '../core/transcript';
 
 /** La conversación con el asistente de una pestaña. Se guarda al terminar cada respuesta. */
@@ -21,7 +21,7 @@ export interface ChatState {
     /** Lo que ocupó la última respuesta: cuánto contexto se ha usado. */
     usage?: Usage;
     /** Permisos dados con «Siempre en este flujo». */
-    allowed: Approval[];
+    allowed: ApprovalKind[];
     running: boolean;
     /** El modelo falló y se le vuelve a pedir en `at`. */
     waiting?: { reason: string; attempt: number; of: number; at: number };

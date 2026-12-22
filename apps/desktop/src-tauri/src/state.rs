@@ -52,6 +52,18 @@ impl Default for NotificationConfig {
     }
 }
 
+/// Cuánto permiso pide el asistente de IA.
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum AiMode {
+    /// Lo pide para todo lo que cambia o ejecuta algo.
+    Manual,
+    /// Cambia el lienzo sin pedirlo; para lo demás, lo pide.
+    Edits,
+    /// No lo pide para nada.
+    Auto,
+}
+
 /// El asistente de IA. Las keys no están aquí: van en el llavero (ver `services::ai`).
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase", default)]
@@ -61,10 +73,8 @@ pub struct AiConfig {
     pub models: BTreeMap<Provider, String>,
     /// Dónde escucha Ollama o LM Studio.
     pub local_url: String,
-    /// Pedir permiso antes de probar un nodo con efectos fuera de Flux (HTTP, WhatsApp).
-    pub confirm_runs: bool,
-    /// Pedir permiso antes de cada cambio en el lienzo. Sin él, se deshacen con ⌘Z.
-    pub confirm_edits: bool,
+    /// Qué puede hacer el asistente sin pedir permiso.
+    pub mode: AiMode,
     /// El esfuerzo elegido en cada proveedor que lo admite. Sin él, el de siempre del modelo.
     pub effort: BTreeMap<Provider, Effort>,
 }
@@ -75,8 +85,7 @@ impl Default for AiConfig {
             provider: Provider::Anthropic,
             models: BTreeMap::new(),
             local_url: "http://localhost:11434/v1".to_string(),
-            confirm_runs: true,
-            confirm_edits: false,
+            mode: AiMode::Manual,
             effort: BTreeMap::new(),
         }
     }

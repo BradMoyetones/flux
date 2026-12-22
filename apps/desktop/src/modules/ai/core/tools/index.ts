@@ -1,26 +1,69 @@
 import { z } from 'zod';
 import type { ToolSpec } from '../model/types';
-import { addNode, connectNodes, disconnectNodes, removeNode, updateFlow, updateNode } from './edit';
-import { getFlow, getNodeResult, listVariables } from './read';
-import { runNode } from './run';
+import {
+    deleteVariable,
+    findChats,
+    getSettings,
+    listConnections,
+    listMcpTools,
+    setVariable,
+    show,
+    updateSettings,
+} from './app';
+import {
+    addNode,
+    arrange,
+    connectNodes,
+    disconnectNodes,
+    removeNode,
+    removeNote,
+    setNote,
+    undoChanges,
+    updateFlow,
+    updateNode,
+} from './edit';
+import { getFlow, listVariables } from './read';
+import { getNodeResult, getRun, listRuns, readConsole } from './results';
+import { runFlow, runNode, stopRun } from './run';
 import type { FlowTool } from './types';
-import { listWorkflows } from './workflows';
+import { createFlow, deleteFlow, listWorkflows, openFlow, saveFlowTool } from './workflows';
 
 export * from './types';
 
 /** Lo único que puede hacer el asistente. Todo pasa por las mismas acciones que el editor. */
 export const FLOW_TOOLS: FlowTool[] = [
     getFlow,
-    listVariables,
-    listWorkflows,
-    getNodeResult,
     addNode,
     updateNode,
     removeNode,
     connectNodes,
     disconnectNodes,
     updateFlow,
+    arrange,
+    setNote,
+    removeNote,
+    undoChanges,
+    saveFlowTool,
     runNode,
+    runFlow,
+    stopRun,
+    getNodeResult,
+    listRuns,
+    getRun,
+    readConsole,
+    listWorkflows,
+    openFlow,
+    createFlow,
+    deleteFlow,
+    listVariables,
+    setVariable,
+    deleteVariable,
+    listConnections,
+    findChats,
+    listMcpTools,
+    getSettings,
+    updateSettings,
+    show,
 ];
 
 export function toolSpecs(tools: FlowTool[]): ToolSpec[] {

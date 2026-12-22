@@ -143,11 +143,14 @@ export async function runCall(call: ToolCall, { tools, ctx, approve, emit }: Tur
         );
     }
 
-    emit({ type: 'tool-call', id: call.id, name: call.name, title: tool.title(parsed.data), input: parsed.data });
+    const input = tool.masked?.(parsed.data) ?? parsed.data;
+    emit({ type: 'tool-call', id: call.id, name: call.name, title: tool.title(parsed.data), input });
     try {
-        const approval = tool.approval?.(parsed.data, ctx);
-        if (approval && !(await approve({ id: call.id, tool: tool.name, approval }))) {
-            return fail('The person did not allow it. Do not try again without asking them.', true);
+        const approval = await tool.approval?.(parsed.data, ctx);
+        if (approval) {
+            if (!(await approve({ id: call.id, tool: tool.name, approval })))
+                return fail('The person did not allow it. Do not try again without asking them.', true);
+            await approval.grant?.();
         }
         const result = await tool.run(parsed.data, ctx);
         const content = typeof result.content === 'string' ? result.content : JSON.stringify(result.content);

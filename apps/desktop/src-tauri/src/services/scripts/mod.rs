@@ -35,7 +35,7 @@ pub fn fingerprint(node_type: &str, config: &Value) -> Result<String, String> {
 }
 
 pub fn not_allowed() -> String {
-    "No tiene permiso para ejecutarse en este equipo. Ábrelo y pulsa «Permitir en este equipo»: el asistente no puede hacerlo por ti".into()
+    "No tiene permiso para ejecutarse en este equipo. Ábrelo y pulsa «Permitir en este equipo», o permítelo cuando el asistente lo pida en el chat".into()
 }
 
 pub struct Ran {

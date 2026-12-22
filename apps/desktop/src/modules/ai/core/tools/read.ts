@@ -1,27 +1,56 @@
 import { z } from 'zod';
-import { brief, connectionView, findNode, nodeView } from './shared';
-import { defineTool, type ToolContext } from './types';
+import { api, type NodeSpec } from '@flux/api';
+import { docToState, workflowToDoc, type DocState } from '@/modules/flows/core/flow-document';
+import { isDirty } from '@/modules/flows/core/flow-store';
+import { groupsOf, toCanvasNote } from '@/modules/flows/core/notes';
+import { connectionView, nodeView } from './shared';
+import { defineTool } from './types';
+import { findWorkflow } from './workflows';
 
 export const getFlow = defineTool({
     name: 'get_flow',
     doing: 'Leyendo el flujo',
     description:
-        'Returns the open flow as it is now, unsaved changes included: name, the inputs it asks for, its nodes (name, type, config and the status of their last test) and its connections. Call it before changing the flow and whenever you need to know its state.',
-    input: z.object({}),
-    title: () => 'Leer el flujo',
-    run: (_, ctx) => {
-        const { workflowName, description, inputs, nodes, edges } = ctx.flow.getState();
+        'Returns the flow you are working on as it is now, unsaved changes included: name, the inputs it asks for, its nodes (name, type, config, place and the status of their last test), its connections, its notes and groups, and whether it is saved, active or running. Call it before changing the flow and whenever you need to know its state. With `flow`, reads another one as it is saved.',
+    input: z.object({ flow: z.string().optional().describe('Id or name of another flow, from list_workflows') }),
+    title: ({ flow }) => (flow ? `Leer el flujo ${flow}` : 'Leer el flujo'),
+    run: async ({ flow }, ctx) => {
+        if (flow) {
+            const { path } = await findWorkflow(ctx, flow);
+            return { content: flowView(docToState(workflowToDoc(await api.workflows.getWorkflow(path))), ctx.specs) };
+        }
+        const state = ctx.flow.getState();
         return {
             content: {
-                name: workflowName,
-                description,
-                ...(inputs.length > 0 && { inputs }),
-                nodes: nodes.map((node) => nodeView(node, ctx.specs.find((s) => s.type === node.type))),
-                connections: edges.map((edge) => connectionView(edge, nodes)),
+                ...flowView(state, ctx.specs),
+                saved: !isDirty(state),
+                running: state.isExecuting,
+                ...(state.savedRunningAlone && { active: state.schedule !== null, nextRun: state.schedule?.nextRun }),
             },
         };
     },
 });
+
+function flowView({ workflowName, description, inputs, overlap, nodes, edges, notes = [] }: DocState, specs: NodeSpec[]) {
+    const groups = groupsOf(notes, nodes);
+    return {
+        name: workflowName,
+        description,
+        ...(inputs?.length && { inputs }),
+        ...(overlap !== 'skip' && { overlap }),
+        nodes: nodes.map((node) => ({
+            ...nodeView(node, specs.find((s) => s.type === node.type)),
+            position: { x: Math.round(node.position.x), y: Math.round(node.position.y) },
+        })),
+        connections: edges.map((edge) => connectionView(edge, nodes)),
+        ...(notes.length && {
+            notes: notes.map((note) => {
+                const inside = nodes.filter((n) => groups.get(n.id) === note.id).map((n) => n.data.name);
+                return { ...toCanvasNote(note), ...(inside.length && { nodes: inside }) };
+            }),
+        }),
+    };
+}
 
 export const listVariables = defineTool({
     name: 'list_variables',
@@ -34,25 +63,3 @@ export const listVariables = defineTool({
         content: (await ctx.variables()).map((v) => ({ name: v.key, secret: v.secret, ...(!v.secret && { value: v.value }) })),
     }),
 });
-
-export const getNodeResult = defineTool({
-    name: 'get_node_result',
-    doing: 'Mirando un resultado',
-    description:
-        'Returns what a node received and returned the last time it ran or was tested, and its error if it failed. Use it to learn the data a node leaves before using it in another with {{name.path}}.',
-    input: z.object({ node: z.string().describe('Node name') }),
-    title: ({ node }) => `Ver el resultado de ${node}`,
-    run: ({ node }, ctx) => ({ content: resultOf(ctx, node) }),
-});
-
-export function resultOf(ctx: ToolContext, ref: string) {
-    const { data } = findNode(ctx, ref);
-    if (!data.status) return { status: 'not run', hint: 'Test it with run_node to see what it returns' };
-    return {
-        status: data.status,
-        ...(data.ms !== undefined && { ms: data.ms }),
-        input: brief(data.input, 1500),
-        output: brief(data.output),
-        ...(data.error && { error: data.error }),
-    };
-}

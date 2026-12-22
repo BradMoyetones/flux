@@ -334,6 +334,12 @@ export interface AiChat {
   memory: unknown | null;
 }
 
+/**
+ * Cuánto permiso pide el asistente. `manual`: para todo lo que cambia o ejecuta algo; `edits`: cambia
+ * el lienzo sin pedirlo, lo demás no; `auto`: no lo pide para nada.
+ */
+export type AiMode = 'manual' | 'edits' | 'auto';
+
 /** El asistente de IA. Las keys no están aquí: van en el llavero (`api.ai`). */
 export interface AiConfig {
   provider: AiProvider;
@@ -341,10 +347,7 @@ export interface AiConfig {
   models: Partial<Record<AiProvider, string>>;
   /** Dónde escucha Ollama o LM Studio. */
   localUrl: string;
-  /** Pedir permiso antes de probar un nodo con efectos fuera de Flux (HTTP, WhatsApp). */
-  confirmRuns: boolean;
-  /** Pedir permiso antes de cada cambio en el lienzo. */
-  confirmEdits: boolean;
+  mode: AiMode;
   /** El esfuerzo elegido en cada proveedor que lo admite. Sin él, el de siempre del modelo. */
   effort: Partial<Record<AiProvider, AiEffort>>;
 }

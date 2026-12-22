@@ -5,19 +5,19 @@ import { toast } from 'sonner';
 import type { Given, NodeSpec } from '@flux/api';
 import { focusChat, mention } from '@/modules/ai/stores/chat-actions';
 import { isLost, wordsFor } from '@/modules/connections/connector';
-import { useHomeStore } from '@/modules/home/stores/home-store';
 import { flowTabPath } from '@/shared/router/route-meta';
 import { useTabId } from '@/shared/state/tab-context';
 import { tabScopedAtom } from '@/shared/state/tab-scoped';
 import { tabActions } from '@/shared/state/tabs';
 import { errorMessage } from '@/shared/utils/error-message';
 import { sidesOf, splitEdge } from '../core/connections';
-import type { AppNode, AppNodeData } from '../core/flow-document';
+import type { AppNodeData } from '../core/flow-document';
 import { makeRoom } from '../core/layout';
 import { mixedLoop } from '../core/loops';
-import { groupsOf, regroup } from '../core/notes';
-import { configureNode, nodeOutputs, outputsOf } from '../core/outputs';
-import { tidyEdges, tidyNodes, type Direction } from '../core/tidy';
+import { regroup } from '../core/notes';
+import { saveFlow, tidyFlow } from '../core/flow-actions';
+import { configureNode, outputsOf } from '../core/outputs';
+import type { Direction } from '../core/tidy';
 import { leadWith, startOf } from '../core/triggers';
 import { useFlowStoreApi } from '../core/use-flow-store';
 import { accountOf, defaultConfig, missingFields, newConfig, useNodeSpecs } from '../plugins/specs';
@@ -135,14 +135,9 @@ export function useEditor() {
                 })),
 
             save: async () => {
-                const { workflowPath, saveWorkflow } = flow.getState();
-                try {
-                    const path = await saveWorkflow();
-                    if (path && path !== workflowPath) tabActions.updatePath(tabId, flowTabPath(path));
-                } catch (error) {
-                    toast.error('No se pudo guardar el flujo', { description: errorMessage(error) });
-                }
-                useHomeStore.getState().load();
+                await saveFlow(flow).catch((error) =>
+                    toast.error('No se pudo guardar el flujo', { description: errorMessage(error) })
+                );
             },
             /** Desde ese disparador o, sin decir cuál, desde el que toque (`startOf`). Si el flujo pide datos, los pregunta. */
             execute: (from?: string) => {
@@ -192,17 +187,7 @@ export function useEditor() {
                 endStep();
                 openNode(id);
             },
-            /** Coloca todo el flujo. Los lados elegidos a mano eran para como estaba antes. */
-            tidy: (direction: Direction) => {
-                const { nodes, edges, notes, setNodes, setEdges, setNotes, beginStep } = flow.getState();
-                const endStep = beginStep();
-                const outputs = (node: AppNode) => nodeOutputs(specs, node);
-                const placed = tidyNodes(nodes, edges, direction, outputs, groupsOf(notes, nodes));
-                setNodes(placed);
-                setNotes(regroup(notes, nodes, placed));
-                setEdges(tidyEdges(edges, placed, direction));
-                endStep();
-            },
+            tidy: (direction: Direction) => tidyFlow(flow, specs, direction),
             /** Pone un nodo en medio de esa conexión. Si no cabe, aparta lo que sigue. */
             insert: (edgeId: string, spec: NodeSpec) => {
                 const { nodes, edges, notes, setNodes, setEdges, setNotes, beginStep } = flow.getState();

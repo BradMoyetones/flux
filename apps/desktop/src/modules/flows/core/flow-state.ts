@@ -91,10 +91,10 @@ export interface FlowState {
     /** Quita una nota o un grupo. Lo que había dentro del grupo se queda. */
     removeNote: (id: string) => void;
     updateNodeStatus: (event: Pick<NodeExecutionEvent, 'node_id' | 'status'> & Partial<NodeRunData>) => void;
-    /** Ejecuta solo este nodo, con los datos que dejaron los anteriores. */
-    testNode: (nodeId: string) => Promise<void>;
-    /** Ejecuta el flujo una vez, ahora. Con `from`, un disparador, solo lo que cuelga de él. `values`: los datos de entrada. */
-    executeWorkflow: (from?: string, values?: Given) => Promise<void>;
+    /** Ejecuta solo este nodo, con los datos que dejaron los anteriores. Devuelve por qué no se pudo, si falló. */
+    testNode: (nodeId: string) => Promise<string | undefined>;
+    /** Ejecuta el flujo una vez, ahora. Con `from`, un disparador, solo lo que cuelga de él. `values`: los datos de entrada. Devuelve por qué no se pudo, si falló. */
+    executeWorkflow: (from?: string, values?: Given) => Promise<string | undefined>;
     stopWorkflow: () => Promise<void>;
     /** Activa o pausa la programación. Devuelve si se pudo. */
     setActive: (active: boolean) => Promise<boolean>;
