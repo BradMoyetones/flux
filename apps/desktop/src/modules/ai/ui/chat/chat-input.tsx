@@ -304,7 +304,7 @@ function ContextUsage({ config, model }: { config: AiConfig; model: string | und
     const c = 2 * Math.PI * r;
     return (
         <Tip text={`Contexto usado: ${thousands(tokens)} de ${thousands(limit)} tokens`}>
-            <span className="flex items-center gap-1 px-1 text-[11px] text-muted-foreground tabular-nums">
+            <span className="flex shrink-0 items-center gap-1 px-1 text-[11px] whitespace-nowrap text-muted-foreground tabular-nums">
                 <svg viewBox="0 0 18 18" className="size-4 -rotate-90" aria-hidden>
                     <circle cx="9" cy="9" r={r} fill="none" stroke="currentColor" strokeOpacity=".2" strokeWidth="2" />
                     <circle

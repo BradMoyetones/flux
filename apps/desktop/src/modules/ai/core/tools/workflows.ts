@@ -1,21 +1,28 @@
 import { z } from 'zod';
 import { api, type KeyValueRow, type NodeSpec } from '@flux/api';
 import { openFlowBehind, saveFlow } from '@/modules/flows/core/flow-actions';
+import { openFlowStores } from '@/modules/flows/core/flow-store';
 import { runsAlone } from '@/modules/flows/core/triggers';
 import { useHomeStore } from '@/modules/home/stores/home-store';
 import { defineTool, ToolError, type ToolContext } from './types';
 
 type Config = Record<string, unknown>;
 
+/** Todos los flujos, con el nombre de su pestaña si están abiertos: puede no haberse guardado aún. */
+async function allFlows(ctx: ToolContext) {
+    const open = new Map(openFlowStores().map((s) => [s.getState().workflowPath, s.getState().workflowName]));
+    return (await ctx.workflows()).map((w) => ({ ...w, name: open.get(w.path) ?? w.name }));
+}
+
 /** Los flujos que se pueden ejecutar desde el que está abierto. */
 async function others(ctx: ToolContext) {
     const own = ctx.flow.getState().workflowId;
-    return (await ctx.workflows()).filter((w) => w.id !== own);
+    return (await allFlows(ctx)).filter((w) => w.id !== own);
 }
 
-/** Uno de los guardados, el que está abierto incluido, por su id o por su nombre. */
+/** Uno de los flujos, el que está abierto incluido, por su id o por su nombre. */
 export async function findWorkflow(ctx: ToolContext, ref: string) {
-    const all = await ctx.workflows();
+    const all = await allFlows(ctx);
     const found = all.find((w) => w.id === ref) ?? all.find((w) => w.name === ref);
     if (found) return found;
     throw new ToolError(`There is no flow "${ref}". The flows are: ${all.map((w) => w.name).join(', ') || 'none'}`);
@@ -25,22 +32,25 @@ export const listWorkflows = defineTool({
     name: 'list_workflows',
     doing: 'Mirando los otros flujos',
     description:
-        'Returns the other flows of the person, as they are saved: id, name, the inputs each one asks for, how its last run ended and whether it runs by itself. Use it before adding a node that runs another flow, or before opening, reading or deleting one.',
+        'Returns the name of the flow you are working on and the other flows of the person: id, name, the inputs each one asks for, how its last run ended and whether it runs by itself. Use it before adding a node that runs another flow, or before opening, reading or deleting one.',
     input: z.object({}),
     title: () => 'Ver los otros flujos',
     run: async (_, ctx) => {
         const [flows, index] = await Promise.all([others(ctx), api.workflows.scanWorkspaces()]);
         return {
-            content: flows.map(({ id, name, path, inputs }) => {
-                const known = index.find((w) => w.path === path);
-                return {
-                    id,
-                    name,
-                    inputs,
-                    ...(known?.lastStatus && { lastStatus: known.lastStatus, lastRun: known.lastRun }),
-                    ...(known?.active && { active: true, nextRun: known.nextRun }),
-                };
-            }),
+            content: {
+                workingOn: ctx.flow.getState().workflowName,
+                others: flows.map(({ id, name, path, inputs }) => {
+                    const known = index.find((w) => w.path === path);
+                    return {
+                        id,
+                        name,
+                        inputs,
+                        ...(known?.lastStatus && { lastStatus: known.lastStatus, lastRun: known.lastRun }),
+                        ...(known?.active && { active: true, nextRun: known.nextRun }),
+                    };
+                }),
+            },
         };
     },
 });
@@ -49,10 +59,14 @@ export const openFlow = defineTool({
     name: 'open_flow',
     doing: 'Abriendo otro flujo',
     description:
-        'Switches you to another flow: from then on, and until the end of this reply, every tool that reads, changes, runs or saves works on it. It opens in its own tab, without taking the person there. To come back, open the first one by its name.',
-    input: z.object({ flow: z.string().describe('Id or name, from list_workflows') }),
-    title: ({ flow }) => `Trabajar en el flujo ${flow}`,
+        'Switches you to another flow: from then on, and until the end of this reply, every tool that reads, changes, runs or saves works on it. It opens in its own tab, without taking the person there. Without `flow`, you go back to the flow of this chat.',
+    input: z.object({ flow: z.string().optional().describe('Id or name, from list_workflows') }),
+    title: ({ flow }) => (flow ? `Trabajar en el flujo ${flow}` : 'Volver a este flujo'),
     run: async ({ flow: ref }, ctx) => {
+        if (!ref) {
+            ctx.work(ctx.home);
+            return { content: `You are back on "${ctx.home.getState().workflowName}"` };
+        }
         const { path, name } = await findWorkflow(ctx, ref);
         ctx.work(await openFlowBehind(path));
         return { content: `You are now working on "${name}"` };

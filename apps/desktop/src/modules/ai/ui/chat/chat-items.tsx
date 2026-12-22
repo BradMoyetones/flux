@@ -237,7 +237,7 @@ function ToolCard({ item }: { item: ToolItem }) {
                 </div>
             ))}
             {ask && (
-                <div className="px-2.5 pb-2.5 pl-8">
+                <div className="px-2.5 pb-2.5">
                     <p className="font-medium text-foreground">{ask.title}</p>
                     <p className="mb-2 text-pretty text-muted-foreground">{approval.detail ?? ask.detail}</p>
                     <div className="flex flex-wrap gap-1.5">

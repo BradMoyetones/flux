@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { api, type NodeSpec } from '@flux/api';
+import { api, type KeyValueRow, type NodeFieldChoice, type NodeSpec } from '@flux/api';
 import { boxOf, reaches } from '@/modules/flows/core/connections';
 import { tidyFlow } from '@/modules/flows/core/flow-actions';
 import type { AppNode } from '@/modules/flows/core/flow-document';
@@ -441,8 +441,24 @@ interface Change {
     secret?: boolean;
 }
 
+interface Labelled {
+    key: string;
+    label: string;
+    kind?: string;
+    options?: NodeFieldChoice[];
+}
+
+/** Un valor con el nombre que tiene en el formulario: la opción, sí o no, y una línea por fila. */
+function named(field: Labelled | undefined, value: unknown): unknown {
+    if (typeof value === 'boolean') return value ? 'Sí' : 'No';
+    const option = field?.options?.find((o) => o.value === value);
+    if (option) return option.label;
+    if (field?.kind !== 'keyValue' || !Array.isArray(value)) return value;
+    return (value as KeyValueRow[]).map((r) => `${r.key}: ${r.value}${r.enabled === false ? ' (apagada)' : ''}`).join('\n');
+}
+
 function diffOf(
-    fields: { key: string; label: string; kind?: string }[],
+    fields: Labelled[],
     before: Record<string, unknown>,
     after: Record<string, unknown>
 ): Change[] {
@@ -452,7 +468,7 @@ function diffOf(
         .map((key) => {
             const field = fields.find((f) => f.key === key);
             const lang = field?.kind === 'code' ? String(after.language ?? 'shell') : field?.kind === 'json' ? 'json' : undefined;
-            const change = { key, field: field?.label || key, before: before[key], after: after[key] };
+            const change = { key, field: field?.label || key, before: named(field, before[key]), after: named(field, after[key]) };
             return { ...change, ...(lang && { lang }), ...(field?.kind === 'secret' && { secret: true }) };
         });
 }

@@ -70,7 +70,13 @@ export async function send(tabId: string, env: ChatEnv, say?: string): Promise<v
     // Solo con Claude a la vez: los locales atienden de una en una y los gratis cuentan cada petición.
     const titleNow = first && (config.provider === 'anthropic' || config.provider === 'claudeCode');
     if (titleNow) nameChat(chat, config, model, text, workflowId);
-    const answered = await converse(chat, env, conversation, model, recap + withMentions(text, nodes, specs));
+    const answered = await converse(
+        chat,
+        env,
+        conversation,
+        model,
+        recap + withContext(text, flow.getState().workflowName, nodes, specs)
+    );
     if (first && !titleNow && answered) nameChat(chat, config, model, text, workflowId);
 }
 
@@ -143,6 +149,7 @@ async function converse(
     };
     const ctx: ToolContext = {
         flow,
+        home: flow,
         work,
         isBusy: (path) => works.some((w) => w.flow.getState().workflowPath === path),
         specs,
@@ -455,16 +462,17 @@ function changeLog(flow: FlowStoreApi, before: string) {
     };
 }
 
-/** El estado de los nodos mencionados va con el mensaje, para que no tenga que buscarlos. */
-function withMentions(text: string, nodes: AppNode[], specs: NodeSpec[]): string {
-    if (!nodes.length) return text;
+/** Con el mensaje van el flujo en el que está, que en la vuelta anterior pudo ser otro, y el estado de los nodos mencionados. */
+function withContext(text: string, flowName: string, nodes: AppNode[], specs: NodeSpec[]): string {
+    const where = `${text}\n\n<open_flow>${flowName}</open_flow>`;
+    if (!nodes.length) return where;
     const views = nodes.map((node) =>
         nodeView(
             node,
             specs.find((s) => s.type === node.type)
         )
     );
-    return `${text}\n\n<mentioned_nodes>\n${JSON.stringify(views, null, 2)}\n</mentioned_nodes>`;
+    return `${where}\n<mentioned_nodes>\n${JSON.stringify(views, null, 2)}\n</mentioned_nodes>`;
 }
 
 /** Las marcas «Nuevo» y «Cambiado» enseñan lo de la última vuelta. */

@@ -75,6 +75,8 @@ const specs = [
         [
             { ...base, key: 'url', label: 'URL', kind: 'text', multiline: false, default: '', required: true },
             { ...base, key: 'token', kind: 'secret', default: '' },
+            { ...base, key: 'headers', label: 'Cabeceras', kind: 'keyValue', files: false, default: null },
+            { ...base, key: 'follow', label: 'Seguir', kind: 'toggle', default: null },
         ],
         { external: true, import: { label: 'Importar cURL', placeholder: '' } }
     ),
@@ -109,6 +111,7 @@ async function setup() {
     const reveal = vi.fn();
     const ctx: ToolContext = {
         flow,
+        home: flow,
         work: (next) => void (ctx.flow = next),
         isBusy: () => false,
         specs,
@@ -162,7 +165,7 @@ describe('herramientas del asistente sobre el flujo', () => {
     it('no inventa: un tipo o un campo que no existen fallan sin tocar el flujo', async () => {
         const { call, flow } = await setup();
         await expect(call('add_node', { type: 'gmail' })).rejects.toThrow('The types are: http, script, if, schedule, repeat, subflow');
-        await expect(call('update_node', { node: 'pedir', config: { method: 'GET' } })).rejects.toThrow('Its fields are: url, token');
+        await expect(call('update_node', { node: 'pedir', config: { method: 'GET' } })).rejects.toThrow('Its fields are: url, token, headers, follow');
         await expect(call('update_node', { node: 'nadie' })).rejects.toThrow('The nodes are: pedir, decidir');
         expect(flow.getState().nodes).toHaveLength(2);
     });
@@ -219,9 +222,12 @@ describe('herramientas del asistente sobre el flujo', () => {
 
     it('elige otro flujo por su nombre y comprueba los datos que pide', async () => {
         const { call, flow } = await setup();
-        expect((await call('list_workflows', {})).content).toEqual([
+        expect((await call('list_workflows', {})).content).toEqual({
+            workingOn: 'Precios',
+            others: [
             { id: 'wf-2', name: 'Avisar', inputs: [{ key: 'cliente', type: 'text' }], lastStatus: 'error', lastRun: 'ayer' },
-        ]);
+            ],
+        });
         const add = (config: object) => call('add_node', { type: 'subflow', config });
         await expect(add({ workflowId: 'Precios' })).rejects.toThrow('The flows are: Avisar');
         await expect(add({ workflowId: 'Avisar', inputs: { total: 1 } })).rejects.toThrow('Its inputs are: cliente');
@@ -298,6 +304,16 @@ describe('herramientas del asistente sobre el flujo', () => {
         await expect(asks('add_node', { type: 'http', import: 'hola' })).rejects.toThrow('no es un cURL');
     });
 
+    it('al pedir permiso usa los nombres del formulario, no los valores internos', async () => {
+        const { asks } = await setup();
+        const input = { node: 'pedir', config: { headers: { A: '1' }, follow: false }, settings: { retries: 2 } };
+        expect((await asks('update_node', input))?.diff).toEqual([
+            { key: 'headers', field: 'Cabeceras', before: '—', after: 'A: 1' },
+            { key: 'follow', field: 'Seguir', before: '—', after: 'No' },
+            { key: 'retries', field: 'retries', before: '—', after: '2' },
+        ]);
+    });
+
     it('enseña entero el código que va a ejecutar y solo permite ese', async () => {
         const { call, asks, flow } = await setup();
         const code = 'def main():\n    return 1';
@@ -352,7 +368,11 @@ describe('herramientas del asistente sobre el flujo', () => {
         await call('remove_node', { node: 'pedir' });
         expect(ctx.flow.getState()).toMatchObject({ workflowId: 'wf-2', nodes: [{ data: { name: 'decidir' } }] });
         expect(flow.getState().nodes).toHaveLength(2);
-        await call('open_flow', { flow: 'Precios' });
+        await call('open_flow', {});
+        expect(ctx.flow).toBe(flow);
+        // Con el nombre de su pestaña, aunque no esté guardado.
+        flow.getState().setWorkflowName('Tarifas');
+        await call('open_flow', { flow: 'Tarifas' });
         expect(ctx.flow).toBe(flow);
         expect((await call('get_flow', { flow: 'Avisar' })).content).toMatchObject({ name: 'Avisar', nodes: [{}, {}] });
     });

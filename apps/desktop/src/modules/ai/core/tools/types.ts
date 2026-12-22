@@ -19,6 +19,8 @@ export interface Appearance {
 export interface ToolContext {
     /** En el que se trabaja ahora. Empieza siendo el de la pestaña; se cambia con `work`. */
     flow: FlowStoreApi;
+    /** El de la pestaña del chat. */
+    home: FlowStoreApi;
     /** Sigue en otro flujo abierto: lo que se cambie en él también se deshace de una vez. */
     work: (flow: FlowStoreApi) => void;
     /** ¿Se ha trabajado en ese archivo en esta respuesta? */
