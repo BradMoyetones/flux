@@ -31,7 +31,7 @@ import { useMinute } from '@/shared/hooks/use-minute';
 import { errorMessage } from '@/shared/utils/error-message';
 import { shortcutText } from '@/shared/shortcuts';
 import { ago, between, clock, duration } from '@/shared/utils/time';
-import { useFlowStore } from '../../core/use-flow-store';
+import { useFlowStore, useNodesContent } from '../../core/use-flow-store';
 import { useEditor, useEditorLayout } from '../use-editor';
 import { Console } from './console';
 import { NodeRunView } from './node-run-view';
@@ -201,7 +201,7 @@ function Runs() {
     const { arrange } = useEditor();
     const { run: chosen, node: picked } = useEditorLayout();
     const runs = useFlowStore((s) => s.runs);
-    const nodes = useFlowStore((s) => s.nodes);
+    const nodes = useNodesContent();
     const isExecuting = useFlowStore((s) => s.isExecuting);
     const tested = useFlowStore((s) => s.tested);
 

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type DragEvent } from 'react';
+import { useEffect, useMemo, useRef, type DragEvent, type MouseEvent } from 'react';
 import {
     Background,
     ConnectionMode,
@@ -39,7 +39,10 @@ const ARIA_LABELS: Partial<AriaLabelConfig> = {
 };
 
 export function Canvas() {
-    const { nodes, notes, onNodesChange, onEdgesChange } = useFlowStore();
+    const nodes = useFlowStore((s) => s.nodes);
+    const notes = useFlowStore((s) => s.notes);
+    const onNodesChange = useFlowStore((s) => s.onNodesChange);
+    const onEdgesChange = useFlowStore((s) => s.onEdgesChange);
     const shown = useMemo(() => stack(notes, nodes), [notes, nodes]);
     const { next, dropped, clicked, close } = useNextNode();
     const connections = useConnections(dropped);
@@ -119,7 +122,7 @@ export function Canvas() {
     };
 
     return (
-        <div ref={box} className="h-full bg-background">
+        <div ref={box} className="h-full bg-background" onMouseDownCapture={withoutTextSelection}>
             {/* Sin los tipos de nodo todavía no hay salidas a las que unir las conexiones. */}
             {specs.length > 0 && (
                 <ReactFlow<CanvasNode, CanvasEdge>
@@ -187,6 +190,21 @@ export function Canvas() {
             )}
         </div>
     );
+}
+
+/**
+ * Con el botón pulsado, WebKit busca en cada movimiento qué texto se elegiría, aunque aquí no se pueda
+ * elegir ninguno, y para eso recorre la página: con un chat largo abierto se llevaba casi todo el tiempo de
+ * un arrastre. Se evita anulando la pulsación, que también da el foco: se pone a mano.
+ */
+function withoutTextSelection(event: MouseEvent<HTMLElement>) {
+    const target = event.target as Element;
+    // Un menú abierto desde el lienzo avisa aquí sin estar dentro.
+    if (event.button !== 0 || !event.currentTarget.contains(target)) return;
+    if (target.closest('input, textarea, button, [contenteditable=true]')) return;
+    event.preventDefault();
+    (document.activeElement as HTMLElement | null)?.blur();
+    target.closest<HTMLElement>('[tabindex]')?.focus({ preventScroll: true });
 }
 
 const SNAP: [number, number] = [1, 1];

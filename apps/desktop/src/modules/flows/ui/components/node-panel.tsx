@@ -26,18 +26,19 @@ import { LINE_TAB, LINE_TABS, PanelHeader, PanelScroll } from './panel';
 
 /** La configuración de un nodo y su último resultado. */
 export function NodePanel({ id, tab }: { id: string; tab: NodeTab }) {
-    const node = useFlowStore((s) => s.nodes.find((n) => n.id === id));
+    // Sin su posición: arrastrarlo con el panel abierto no redibuja el formulario.
+    const type = useFlowStore((s) => s.nodes.find((n) => n.id === id)?.type);
+    const data = useFlowStore((s) => s.nodes.find((n) => n.id === id)?.data);
     const renameNode = useFlowStore((s) => s.renameNode);
     const { openNode, configure, test, execute, arrange, askAi } = useEditor();
-    const spec = useNodeSpec(node?.type);
+    const spec = useNodeSpec(type);
     const isExecuting = useFlowStore((s) => s.isExecuting);
     useCloseOnEscape(() => arrange({ right: null }));
     const { invalid } = useEditorLayout();
     const marked = invalid?.node === id ? invalid : undefined;
     const form = useFocusFirstInvalid(marked);
-    if (!node) return null;
+    if (!data) return null;
 
-    const { data } = node;
     const problems: Record<string, string> = {};
     if (marked && spec) {
         for (const field of missingFields(spec.fields, data.config)) problems[field.key] = REQUIRED;
@@ -59,7 +60,7 @@ export function NodePanel({ id, tab }: { id: string; tab: NodeTab }) {
             <PanelHeader>
                 <Icon className="size-4 shrink-0" style={{ color: spec?.color }} />
                 <InlineEdit
-                    value={data.label || spec?.label || node.type || ''}
+                    value={data.label || spec?.label || type || ''}
                     label="Cambiar el nombre"
                     onChange={(label) => configure(id, { label })}
                     className="font-medium"
@@ -165,7 +166,7 @@ export function NodePanel({ id, tab }: { id: string; tab: NodeTab }) {
                         </>
                     ) : (
                         <p className="p-3 text-xs text-muted-foreground">
-                            Esta versión de Flux no tiene el nodo «{node.type}». Se conserva en el flujo, pero no se
+                            Esta versión de Flux no tiene el nodo «{type}». Se conserva en el flujo, pero no se
                             puede ejecutar.
                         </p>
                     )}

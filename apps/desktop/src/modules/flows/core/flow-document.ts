@@ -147,9 +147,16 @@ export function workflowToDoc(workflow: Workflow): FlowDoc {
     };
 }
 
-/** Huella estable del documento (sin estado de ejecución ni selección). */
+const snapshots = new WeakMap<DocState, string>();
+
+/**
+ * Huella estable del documento (sin estado de ejecución ni selección). La piden a la vez el historial, las
+ * pestañas y el chat por cada cambio: se calcula una vez por estado, que nunca se modifica, se reemplaza.
+ */
 export function snapshotOf(s: DocState): string {
-    return JSON.stringify(stateToDoc(s));
+    let snapshot = snapshots.get(s);
+    if (snapshot === undefined) snapshots.set(s, (snapshot = JSON.stringify(stateToDoc(s))));
+    return snapshot;
 }
 
 export function buildWorkflow(

@@ -4,7 +4,7 @@ import { ActionsMenu } from '@/components/actions';
 import { Tip } from '@/components/tip';
 import { shortcutText } from '@/shared/shortcuts';
 import { startOf, triggersOf } from '../../core/triggers';
-import { useFlowStore } from '../../core/use-flow-store';
+import { useFlowStore, useNodesContent } from '../../core/use-flow-store';
 import { nodeIcon, useNodeSpecs } from '../../plugins/specs';
 import { useEditor } from '../use-editor';
 
@@ -12,7 +12,7 @@ import { useEditor } from '../use-editor';
 export function RunButton() {
     const { execute } = useEditor();
     const specs = useNodeSpecs();
-    const nodes = useFlowStore((s) => s.nodes);
+    const nodes = useNodesContent();
     const isExecuting = useFlowStore((s) => s.isExecuting);
     const stopWorkflow = useFlowStore((s) => s.stopWorkflow);
 

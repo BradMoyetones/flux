@@ -14,7 +14,7 @@ import {
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } from '@flux/ui/input-group';
 import { Popover, PopoverContent, PopoverTrigger } from '@flux/ui/popover';
 import { Tip } from '@/components/tip';
-import { useFlowStore } from '@/modules/flows/core/use-flow-store';
+import { useNodesContent } from '@/modules/flows/core/use-flow-store';
 import { openSettings } from '@/modules/settings/ui/screens';
 import { useUserStore } from '@/shared/stores/user-store';
 import { useTabId } from '@/shared/state/tab-context';
@@ -27,40 +27,14 @@ import { ModelPicker } from '../components/model-picker';
 
 /** Lo que se escribe al asistente: texto, nodos como contexto y el modelo que contesta. */
 export function ChatInput({ config, onSend }: { config: AiConfig; onSend: () => void }) {
-    const tabId = useTabId();
-    const draft = useChat((s) => s.draft);
-    const running = useChat((s) => s.running);
-    const focus = useChat((s) => s.focus);
-    const field = useRef<HTMLTextAreaElement>(null);
     const updateAi = useUserStore((s) => s.updateAiConfig);
     const keys = useKeysStore();
     const model = chosenModel(config);
 
-    useEffect(() => {
-        if (focus) field.current?.focus();
-    }, [focus]);
-
-    const submit = () => {
-        if (!running && draft.trim()) onSend();
-    };
-
     return (
         <InputGroup className="bg-card">
             <Mentions />
-            <InputGroupTextarea
-                ref={field}
-                value={draft}
-                onChange={(e) => setDraft(tabId, e.target.value)}
-                onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                        e.preventDefault();
-                        submit();
-                    }
-                }}
-                placeholder="Pide un flujo, un cambio o una explicación"
-                aria-label="Mensaje para el asistente"
-                className="max-h-40 min-h-14 text-[13px]"
-            />
+            <Draft onSend={onSend} />
             <InputGroupAddon align="block-end" className="gap-0.5">
                 <MentionPicker />
                 <ModelPicker
@@ -77,32 +51,73 @@ export function ChatInput({ config, onSend }: { config: AiConfig; onSend: () => 
                 />
                 <div className="flex-1" />
                 <ContextUsage config={config} model={model} />
-                {running ? (
-                    <Tip text="Detener">
-                        <InputGroupButton
-                            size="icon-xs"
-                            variant="default"
-                            className="rounded-full"
-                            aria-label="Detener"
-                            onClick={() => stop(tabId)}
-                        >
-                            <Square className="fill-current" />
-                        </InputGroupButton>
-                    </Tip>
-                ) : (
-                    <InputGroupButton
-                        size="icon-xs"
-                        variant="default"
-                        className="rounded-full"
-                        aria-label="Enviar"
-                        disabled={!draft.trim()}
-                        onClick={submit}
-                    >
-                        <ArrowUp />
-                    </InputGroupButton>
-                )}
+                <SendButton onSend={onSend} />
             </InputGroupAddon>
         </InputGroup>
+    );
+}
+
+/** WebKit recorre todo el texto en cada tecla para corregirlo: en uno largo, escribir va a tirones. */
+const SPELL_CHECKED = 2000;
+
+/** El texto que se escribe. Aparte: cada tecla solo redibuja esto, no el selector de modelos ni los nodos. */
+function Draft({ onSend }: { onSend: () => void }) {
+    const tabId = useTabId();
+    const draft = useChat((s) => s.draft);
+    const running = useChat((s) => s.running);
+    const focus = useChat((s) => s.focus);
+    const field = useRef<HTMLTextAreaElement>(null);
+
+    useEffect(() => {
+        if (focus) field.current?.focus();
+    }, [focus]);
+
+    return (
+        <InputGroupTextarea
+            ref={field}
+            value={draft}
+            onChange={(e) => setDraft(tabId, e.target.value)}
+            onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    if (!running && draft.trim()) onSend();
+                }
+            }}
+            placeholder="Pide un flujo, un cambio o una explicación"
+            aria-label="Mensaje para el asistente"
+            spellCheck={draft.length < SPELL_CHECKED}
+            className="max-h-40 min-h-14 text-[13px]"
+        />
+    );
+}
+
+function SendButton({ onSend }: { onSend: () => void }) {
+    const tabId = useTabId();
+    const running = useChat((s) => s.running);
+    const empty = useChat((s) => !s.draft.trim());
+    return running ? (
+        <Tip text="Detener">
+            <InputGroupButton
+                size="icon-xs"
+                variant="default"
+                className="rounded-full"
+                aria-label="Detener"
+                onClick={() => stop(tabId)}
+            >
+                <Square className="fill-current" />
+            </InputGroupButton>
+        </Tip>
+    ) : (
+        <InputGroupButton
+            size="icon-xs"
+            variant="default"
+            className="rounded-full"
+            aria-label="Enviar"
+            disabled={empty}
+            onClick={onSend}
+        >
+            <ArrowUp />
+        </InputGroupButton>
     );
 }
 
@@ -110,7 +125,7 @@ export function ChatInput({ config, onSend }: { config: AiConfig; onSend: () => 
 function Mentions() {
     const tabId = useTabId();
     const mentions = useChat((s) => s.mentions);
-    const nodes = useFlowStore((s) => s.nodes);
+    const nodes = useNodesContent();
     const shown = mentions.flatMap((id) => nodes.find((n) => n.id === id) ?? []);
     if (!shown.length) return null;
     return (
@@ -136,7 +151,7 @@ function Mentions() {
 function MentionPicker() {
     const tabId = useTabId();
     const [open, setOpen] = useState(false);
-    const nodes = useFlowStore((s) => s.nodes);
+    const nodes = useNodesContent();
     return (
         <Popover open={open} onOpenChange={setOpen}>
             <Tip text="Añadir un nodo como contexto">
@@ -190,7 +205,11 @@ function ContextUsage({ config, model }: { config: AiConfig; model: string | und
     const limit = models.find((m) => m.id === model)?.context;
     const thousands = (n: number) => `${Math.round(n / 1000).toLocaleString('es')} mil`;
     if (!limit) {
-        return <span className="px-1 text-[11px] whitespace-nowrap text-muted-foreground tabular-nums">{thousands(tokens)} tokens</span>;
+        return (
+            <span className="px-1 text-[11px] whitespace-nowrap text-muted-foreground tabular-nums">
+                {thousands(tokens)} tokens
+            </span>
+        );
     }
     const share = Math.min(1, tokens / limit);
     const r = 7;

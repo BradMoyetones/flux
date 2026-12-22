@@ -37,12 +37,10 @@ export function ChatPanel() {
     const config = useUserStore((s) => s.ai);
     const ready = useKeysStore((s) => isReady(config.provider, s));
     const keysLoaded = useKeysStore((s) => s.loaded);
-    const items = useChat((s) => s.items);
+    const empty = useChat((s) => !s.items.length);
     const running = useChat((s) => s.running);
     const title = useChat((s) => s.title);
     const workflowId = useFlowStore((s) => (s.loaded ? s.workflowId : undefined));
-    const scroller = useRef<HTMLDivElement>(null);
-
     // Al abrir el flujo vuelve su última conversación.
     useEffect(() => {
         if (workflowId) void restoreLatest(tabId, workflowId, flow);
@@ -54,19 +52,6 @@ export function ChatPanel() {
 
     // Sigue al final mientras llega la respuesta, salvo que la persona haya subido a leer.
     const [following, setFollowing] = useState(true);
-    const toEnd = () => scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
-    useEffect(() => {
-        if (following) toEnd();
-    }, [items, running, following]);
-    // Mientras trabaja también crece sin mensajes nuevos: el aviso de que tarda trae sus botones.
-    useEffect(() => {
-        const content = scroller.current?.firstElementChild;
-        if (!running || !following || !content) return;
-        const observer = new ResizeObserver(toEnd);
-        observer.observe(content);
-        return () => observer.disconnect();
-    }, [running, following]);
-
     const onSend = () => {
         setFollowing(true);
         void send(tabId, env);
@@ -85,7 +70,7 @@ export function ChatPanel() {
                         variant="ghost"
                         size="icon-sm"
                         aria-label="Nueva conversación"
-                        disabled={running || !items.length}
+                        disabled={running || empty}
                         onClick={() => clear(tabId, flow)}
                     >
                         <Plus />
@@ -120,70 +105,97 @@ export function ChatPanel() {
                 </Empty>
             ) : (
                 <>
-                    <ScrollArea
-                        className="min-h-0 flex-1"
-                        viewportProps={{
-                            ref: scroller,
-                            // Sin mensajes, la portada ocupa todo el alto para centrarse.
-                            className: items.length ? undefined : '[&>div]:h-full',
-                            onScroll: (e) => {
-                                const { scrollHeight, scrollTop, clientHeight } = e.currentTarget;
-                                setFollowing(scrollHeight - scrollTop - clientHeight < 40);
-                            },
-                        }}
-                    >
-                        {items.length === 0 ? (
-                            <div className="flex h-full flex-col gap-2 p-3">
-                                <div className="flex flex-1 flex-col items-center justify-center gap-2 px-4 text-center">
-                                    <span className="grid size-10 place-items-center rounded-full bg-primary/10 text-primary">
-                                        <Sparkles className="size-5" />
-                                    </span>
-                                    <p className="font-medium">¿Qué quieres automatizar?</p>
-                                    <p className="text-xs text-pretty text-muted-foreground">
-                                        Describe la tarea y la armo aquí, con los nodos de Flux. Lo que haga se deshace
-                                        con {shortcutText('undo')}.
-                                    </p>
-                                </div>
-                                {STARTERS.map((starter) => (
-                                    <button
-                                        key={starter}
-                                        type="button"
-                                        onClick={() => {
-                                            setDraft(tabId, starter);
-                                            focusChat(tabId);
-                                        }}
-                                        className="rounded-lg border bg-card px-3 py-2 text-left text-xs hover:border-primary/40 hover:bg-primary/5"
-                                    >
-                                        {starter}
-                                    </button>
-                                ))}
-                            </div>
-                        ) : (
-                            <div className="flex flex-col gap-2.5 p-3 text-[13px]" aria-live="polite">
-                                {items.map((item) => (
-                                    <div key={item.id} className="ai-in flex flex-col">
-                                        <ChatEntry item={item} />
-                                    </div>
-                                ))}
-                                {running && !showsProgress(items) && <Progress key={items.length} />}
-                            </div>
-                        )}
-                    </ScrollArea>
-                    <div className="relative shrink-0 p-2 pt-0">
-                        {!following && items.length > 0 && (
-                            <Button
-                                variant="outline"
-                                size="icon-sm"
-                                aria-label="Ir al final"
-                                className="absolute -top-9 left-1/2 -translate-x-1/2 rounded-full bg-background shadow-sm"
-                                onClick={toEnd}
-                            >
-                                <ArrowDown />
-                            </Button>
-                        )}
+                    <Messages following={following} onFollow={setFollowing} />
+                    <div className="shrink-0 p-2 pt-0">
                         <ChatInput config={config} onSend={onSend} />
                     </div>
                 </>
+            )}
+        </div>
+    );
+}
+
+/** Lo hablado. Aparte del panel: cada trozo que llega solo redibuja esto, no la caja donde se escribe. */
+function Messages({ following, onFollow }: { following: boolean; onFollow: (following: boolean) => void }) {
+    const tabId = useTabId();
+    const items = useChat((s) => s.items);
+    const running = useChat((s) => s.running);
+    const scroller = useRef<HTMLDivElement>(null);
+
+    const toEnd = () => scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
+    useEffect(() => {
+        if (following) toEnd();
+    }, [items, running, following]);
+    // Mientras trabaja también crece sin mensajes nuevos: el aviso de que tarda trae sus botones.
+    useEffect(() => {
+        const content = scroller.current?.firstElementChild;
+        if (!running || !following || !content) return;
+        const observer = new ResizeObserver(toEnd);
+        observer.observe(content);
+        return () => observer.disconnect();
+    }, [running, following]);
+
+    return (
+        <div className="relative min-h-0 flex-1">
+            <ScrollArea
+                className="h-full"
+                viewportProps={{
+                    ref: scroller,
+                    // Sin mensajes, la portada ocupa todo el alto para centrarse.
+                    className: items.length ? undefined : '[&>div]:h-full',
+                    onScroll: (e) => {
+                        const { scrollHeight, scrollTop, clientHeight } = e.currentTarget;
+                        onFollow(scrollHeight - scrollTop - clientHeight < 40);
+                    },
+                }}
+            >
+                {items.length === 0 ? (
+                    <div className="flex h-full flex-col gap-2 p-3">
+                        <div className="flex flex-1 flex-col items-center justify-center gap-2 px-4 text-center">
+                            <span className="grid size-10 place-items-center rounded-full bg-primary/10 text-primary">
+                                <Sparkles className="size-5" />
+                            </span>
+                            <p className="font-medium">¿Qué quieres automatizar?</p>
+                            <p className="text-xs text-pretty text-muted-foreground">
+                                Describe la tarea y la armo aquí, con los nodos de Flux. Lo que haga se deshace con{' '}
+                                {shortcutText('undo')}.
+                            </p>
+                        </div>
+                        {STARTERS.map((starter) => (
+                            <button
+                                key={starter}
+                                type="button"
+                                onClick={() => {
+                                    setDraft(tabId, starter);
+                                    focusChat(tabId);
+                                }}
+                                className="rounded-lg border bg-card px-3 py-2 text-left text-xs hover:border-primary/40 hover:bg-primary/5"
+                            >
+                                {starter}
+                            </button>
+                        ))}
+                    </div>
+                ) : (
+                    <div className="flex flex-col gap-2.5 p-3 text-[13px]" aria-live="polite">
+                        {items.map((item) => (
+                            <div key={item.id} className="ai-in flex flex-col">
+                                <ChatEntry item={item} />
+                            </div>
+                        ))}
+                        {running && !showsProgress(items) && <Progress key={items.length} />}
+                    </div>
+                )}
+            </ScrollArea>
+            {!following && items.length > 0 && (
+                <Button
+                    variant="outline"
+                    size="icon-sm"
+                    aria-label="Ir al final"
+                    className="absolute bottom-2 left-1/2 -translate-x-1/2 rounded-full bg-background shadow-sm"
+                    onClick={toEnd}
+                >
+                    <ArrowDown />
+                </Button>
             )}
         </div>
     );
