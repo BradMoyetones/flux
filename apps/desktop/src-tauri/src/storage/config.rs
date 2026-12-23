@@ -130,6 +130,7 @@ pub fn load_config(app: &AppHandle) -> Result<AppConfig, AppError> {
         ai: read_field(&store, "ai", &mut corrupt).unwrap_or(defaults.ai),
         google: read_field(&store, "google", &mut corrupt).unwrap_or(defaults.google),
         mcp: read_field(&store, "mcp", &mut corrupt).unwrap_or(defaults.mcp),
+        oauth: read_field(&store, "oauth", &mut corrupt).unwrap_or(defaults.oauth),
     };
 
     if corrupt {
@@ -155,6 +156,7 @@ pub fn save_config(app: &AppHandle, config: &AppConfig) -> Result<(), AppError> 
     store.set("ai", json!(config.ai));
     store.set("google", json!(config.google));
     store.set("mcp", json!(config.mcp));
+    store.set("oauth", json!(config.oauth));
     store.save().map_err(|e| AppError::Storage(e.to_string()))
 }
 

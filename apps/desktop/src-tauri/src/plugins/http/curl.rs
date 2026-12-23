@@ -289,6 +289,8 @@ pub fn export(config: &Map<String, Value>) -> String {
     }
     match text("authType").as_str() {
         "bearer" => header("Authorization", &format!("Bearer {}", text("token").trim())),
+        // El token no se escribe: es de la persona y caduca.
+        "oauth2" => header("Authorization", &format!("Bearer <token de {}>", text("oauthAccess").trim())),
         "apiKey" if text("apiKeyIn") != "query" => header(text("apiKeyName").trim(), &text("apiKeyValue")),
         _ => {}
     }

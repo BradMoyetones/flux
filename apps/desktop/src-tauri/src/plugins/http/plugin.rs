@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
@@ -9,12 +10,13 @@ use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
 use super::{curl, graphql};
-use super::send::{cause, send, Exchange};
+use super::send::{cause, send, Exchange, Tokens};
 use crate::engine::interpolate::to_text;
 use crate::engine::registry::{Call, Failure, NodePlugin, Output};
-use crate::engine::spec::{Browse, Field, Import, NodeSpec, NETWORK};
+use crate::engine::spec::{Browse, Connector, Field, Import, NodeSpec, NETWORK};
 
-pub struct HttpPlugin;
+/// Con lo que da los tokens de OAuth.
+pub struct HttpPlugin(pub Arc<dyn Tokens>);
 
 pub const FORM: &str = "application/x-www-form-urlencoded";
 pub const JSON: &str = "application/json";
@@ -37,6 +39,7 @@ pub fn spec() -> NodeSpec {
         category: NETWORK,
         summary: &["method", "url"],
         external: true,
+        connector: Some(Connector { id: "oauth2", account: "oauthAccess" }),
         import: Some(Import {
             label: "Importar cURL",
             placeholder: "curl https://api.example.com -H 'Accept: application/json'",
@@ -56,6 +59,7 @@ pub fn spec() -> NodeSpec {
                     ("basic", "Usuario y contraseña (Basic)"),
                     ("digest", "Usuario y contraseña (Digest)"),
                     ("apiKey", "Clave de API"),
+                    ("oauth2", "OAuth 2.0"),
                 ],
             )
             .tab("Autenticación"),
@@ -66,6 +70,7 @@ pub fn spec() -> NodeSpec {
             auth(Field::text("apiKeyName", "Nombre").example("X-API-Key").required(), "apiKey"),
             auth(Field::secret("apiKeyValue", "Valor").required(), "apiKey"),
             Field::select("apiKeyIn", "Enviar en", &[("header", "Una cabecera"), ("query", "La URL")]).when("authType", ["apiKey"]),
+            auth(Field::custom("oauthAccess", "Acceso", "oauth2-account", "").required(), "oauth2"),
             Field::key_value("headers", "Tus cabeceras").tab("Cabeceras"),
             Field::toggle("sendUserAgent", "Enviar User-Agent", true),
             Field::toggle("sendAcceptEncoding", "Enviar Accept-Encoding", true).help("Sin ella, el servidor responde sin comprimir."),
@@ -205,6 +210,8 @@ pub struct Config {
     pub api_key_value: String,
     #[serde(default)]
     pub api_key_in: String,
+    #[serde(default)]
+    pub oauth_access: String,
     pub persist_cookies: bool,
     pub cookies: Vec<Row>,
     pub response_type: String,
@@ -267,7 +274,7 @@ impl NodePlugin for HttpPlugin {
         let config: Config = serde_json::from_value(config.clone())
             .map_err(|e| Failure::permanent(format!("La configuración del nodo HTTP no es válida: {e}")))?;
         let started = Instant::now();
-        let Exchange { response, request, redirects, received, dns, connect, wait } = send(&config, ctx).await?;
+        let Exchange { response, request, redirects, received, dns, connect, wait } = send(&config, ctx, self.0.as_ref()).await?;
         let (status, version, url) = (response.status(), response.version(), response.url().to_string());
         let headers = response.headers().clone();
         let reading = Instant::now();

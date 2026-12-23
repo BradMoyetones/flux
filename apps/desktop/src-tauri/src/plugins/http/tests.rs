@@ -7,6 +7,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
 use super::plugin::{spec, HttpPlugin};
+use super::send::Tokens;
 use crate::engine::context::ExecutionContext;
 use crate::engine::interpolate::resolve_fields;
 use crate::engine::registry::{Call, Failure, NodePlugin, Output};
@@ -50,9 +51,23 @@ fn ctx() -> ExecutionContext {
     ExecutionContext::new(Arc::new(|k| Err(k.into())), Arc::new(|_| None))
 }
 
+/// Da «viejo» hasta que lo rechazan, y entonces «nuevo». El acceso «fijo» no se puede renovar.
+struct Fake;
+
+#[async_trait::async_trait]
+impl Tokens for Fake {
+    async fn token(&self, access: &str, refused: Option<&str>) -> Result<String, Failure> {
+        Ok(if refused.is_some() && access != "fijo" { "nuevo" } else { "viejo" }.into())
+    }
+}
+
+fn plugin() -> HttpPlugin {
+    HttpPlugin(Arc::new(Fake))
+}
+
 async fn send(ctx: &ExecutionContext, config: Value) -> Result<Output, Failure> {
     let config = resolve_fields(&spec().fields, &config, ctx)?;
-    HttpPlugin.execute(Call { ctx, node_id: "n", config: &config, tools: None, given: None }).await
+    plugin().execute(Call { ctx, node_id: "n", config: &config, tools: None, given: None }).await
 }
 
 fn rows(pairs: &[(&str, &str)]) -> Value {
@@ -283,11 +298,11 @@ async fn connection_problems_say_what_happened() {
 
 #[test]
 fn reading_does_not_act_unless_the_site_comes_from_another_node() {
-    let acts = |method: &str, url: &str| HttpPlugin.acts(&json!({ "method": method, "url": url }));
+    let acts = |method: &str, url: &str| plugin().acts(&json!({ "method": method, "url": url }));
     assert!(acts("POST", "https://a.co") && acts("DELETE", "https://a.co"));
     assert!(!acts("GET", "https://a.co/{{agent_1.id}}?q={{agent_1.q}}") && !acts("GET", "{{vars.API}}/x"));
     assert!(acts("GET", "{{agent_1.url}}") && acts("GET", "https://{{ agent_1.site }}.co/x") && acts("GET", "{{vars.A}}{{agent_1.b}}"));
-    assert!(!HttpPlugin.acts(&json!({})));
+    assert!(!plugin().acts(&json!({})));
 }
 
 /// Lo que un servidor local no puede enseñar. Necesita internet: `cargo test -- --ignored public_sites`.
@@ -424,4 +439,28 @@ async fn graphql_errors_fail_the_node_even_with_a_200() {
     assert!(broken.message.starts_with("El servidor respondió 400 Bad Request. ") && broken.message.contains("Sin permiso"), "{}", broken.message);
     assert_eq!(run(json!({ "failOnGraphqlErrors": false })).await.unwrap().value["statusCode"], 200);
     assert!(run(json!({ "bodyType": "json", "body": "{}" })).await.is_ok(), "solo si el cuerpo es GraphQL");
+}
+
+#[tokio::test]
+async fn a_token_the_server_refuses_is_changed_once() {
+    // Cuenta en el cuerpo con qué llegó: también lo que se envía tiene que repetirse.
+    let url = serve(|request| {
+        let ok = request.to_lowercase().contains("authorization: bearer nuevo") && request.ends_with("hola");
+        (if ok { "200 OK" } else { "401 Unauthorized" }, "", "listo".into())
+    })
+    .await;
+    let config = |access: &str| json!({ "method": "POST", "url": url, "authType": "oauth2", "oauthAccess": access, "bodyType": "text", "body": "hola" });
+    let output = send(&ctx(), config("CRM")).await.unwrap().value;
+    assert_eq!((&output["statusCode"], &output["request"]["headers"]["authorization"]), (&json!(200), &json!("••••")));
+    // Si no hay otro que probar, manda la respuesta del servidor.
+    assert!(send(&ctx(), config("fijo")).await.unwrap_err().message.contains("401"));
+    assert!(send(&ctx(), config("")).await.unwrap_err().message.contains("Acceso"));
+}
+
+#[tokio::test]
+async fn the_token_does_not_follow_a_redirect_to_another_site() {
+    let other = serve(|request| ("200 OK", "", request.to_lowercase().contains("authorization").to_string())).await;
+    let url = serve_bytes(move |_| ("302 Found", format!("Location: {other}\r\n"), vec![])).await;
+    let config = json!({ "url": url, "authType": "oauth2", "oauthAccess": "CRM" });
+    assert_eq!(send(&ctx(), config).await.unwrap().value["body"], "false");
 }

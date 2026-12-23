@@ -10,6 +10,7 @@ pub mod profile;
 pub mod config;
 pub mod scheduler;
 pub mod notifications;
+pub mod oauth;
 pub mod runs;
 pub mod nodes;
 pub mod scripts;
@@ -74,6 +75,9 @@ pub fn get_handlers() -> impl Fn(tauri::ipc::Invoke) -> bool {
         mcp::cmd_mcp_remove,
         mcp::cmd_mcp_tools,
         mcp::cmd_mcp_allow,
+        oauth::cmd_oauth_connect,
+        oauth::cmd_oauth_cancel,
+        oauth::cmd_oauth_remove,
         scheduler::cmd_schedule_workflow,
         scheduler::cmd_unschedule_workflow,
         scheduler::cmd_next_run,

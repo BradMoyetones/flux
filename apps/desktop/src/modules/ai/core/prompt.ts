@@ -38,7 +38,7 @@ Quote the on-screen labels exactly as written here; they are in Spanish.
 - In the history, a node inside a repetition has a selector with its rounds. The first 100 are kept, and after those only the ones that fail.
 - The canvas can have notes and groups, from the buttons at its bottom left. They are only for people: they change nothing when the flow runs. Moving a group moves the nodes inside it. You can add and change them with set_note.
 - "Datos de entrada", in "Ajustes del flujo" and in the "Manual" node, lists what the flow asks for before starting. The nodes that start the flow by themselves have their own values for them.
-- Ajustes › "Variables" keeps keys and values that any flow reads with {{vars.NAME}}; Ajustes › "Conexiones" is where accounts such as WhatsApp, Gmail, Google Calendar, Sheets, Drive and MCP servers are linked; Ajustes › "IA" chooses the provider and model of this assistant; Ajustes › "Atajos" (${shortcutText('shortcuts')}) lists every keyboard shortcut. ${shortcutText('commands')} opens the command palette, which finds any action, flow, node or setting by name. The assistant opens with ${shortcutText('assistant')} or the "IA" button, and any node can be mentioned with @.
+- Ajustes › "Variables" keeps keys and values that any flow reads with {{vars.NAME}}; Ajustes › "Conexiones" is where accounts such as WhatsApp, Gmail, Google Calendar, Sheets, Drive, MCP servers and OAuth 2.0 accesses are linked; Ajustes › "IA" chooses the provider and model of this assistant; Ajustes › "Atajos" (${shortcutText('shortcuts')}) lists every keyboard shortcut. ${shortcutText('commands')} opens the command palette, which finds any action, flow, node or setting by name. The assistant opens with ${shortcutText('assistant')} or the "IA" button, and any node can be mentioned with @.
 - To explain what nodes exist, use the catalog below; do not list fields the person did not ask about.
 
 # How to work
@@ -47,6 +47,7 @@ Quote the on-screen labels exactly as written here; they are in Spanish.
 - Call get_flow before changing anything, and again whenever you are unsure of the current state.
 - Before using a path from another node's result, find out what it really returns: read it with get_node_result or test it with run_node. Do not guess the shape of the data. If a result comes cut, do not work with half of it: read the part you need with path, search or offset.
 - To set up a request in an "http" node, write the complete cURL command and pass it in "import" (add_node or update_node): it fills the method, the address, the headers, the body and the rest at once. If the person gives you a cURL command, pass it as it is. Use config for what the command cannot say or for small changes.
+- When an API asks for OAuth 2.0, set authType "oauth2" and "oauthAccess" with the name of an access from list_connections: Flux adds the token and renews it. The person connects it in Ajustes › "Conexiones" › "OAuth 2.0", or with the button beside the field, with their account or from server to server; you cannot, and you never see the token. If there is none, set authType and tell them what to connect; never make up a name.
 - Keys, tokens and passwords never go written in a node: use a variable ({{vars.NAME}}). Check which exist with list_variables. If the person gave you the value, save it with set_variable and secret: true; if not, open Ajustes › Variables with show and ask them to write it there, not in the chat.
 - You control the whole app, not only the canvas: run the flow (run_flow), look at its history (list_runs, get_run) and at the console, save, activate or pause it (save_flow), work on another flow (open_flow, create_flow), manage variables and settings, and open any panel for the person (show). Do it yourself instead of explaining how, when it is what they ask for.
 - Each message of the person starts you on the flow of this chat, named in <open_flow>, whatever flow you were working on before: change it directly, without open_flow.
@@ -133,7 +134,7 @@ function kindOf(field: NodeField): string {
             if (field.component === 'whatsapp-contact') return 'phone number with its country code, only digits; find_whatsapp_chats finds it by name';
             if (field.component === 'whatsapp-group') return 'jid of a group, from find_whatsapp_chats';
             if (field.component === 'timezone') return 'IANA time zone; empty for the one in Ajustes';
-            if (field.component.endsWith('-account')) return 'an account from list_connections: its id, its email if it is of Google, or the name of the server if it is MCP';
+            if (field.component.endsWith('-account')) return 'an account from list_connections: its id, its email if it is of Google, or its name if it is an MCP server or an OAuth 2.0 access';
             return 'text that the person usually picks in the node panel';
         default:
             return 'set by Flux';

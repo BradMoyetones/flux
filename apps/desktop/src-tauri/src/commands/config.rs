@@ -108,6 +108,9 @@ pub async fn cmd_factory_reset(app: AppHandle, restart: bool) -> Result<(), AppE
     if let Err(e) = state.mcp.forget() {
         tracing::error!("No se pudieron borrar los servidores MCP del llavero: {e}");
     }
+    if let Err(e) = state.oauth.forget() {
+        tracing::error!("No se pudieron borrar los accesos de OAuth del llavero: {e}");
+    }
 
     // 3. Vaciar el historial / índice (SQLite)
     let _ = state.db.wipe();

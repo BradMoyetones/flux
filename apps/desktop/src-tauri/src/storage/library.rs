@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use serde::Serialize;
 
 use super::db::Db;
-use crate::engine::spec::NodeSpec;
+use crate::engine::spec::{active_fields, NodeSpec};
 use crate::errors::AppError;
 use crate::models::workflow::{FlowInput, Workflow};
 
@@ -55,8 +55,10 @@ impl Library {
             for node in &workflow.nodes {
                 let Some(spec) = specs.iter().find(|s| s.node_type == node.node_type) else { continue };
                 let Some(link) = spec.connector.filter(|c| c.id == connector) else { continue };
-                let default = || spec.fields.iter().find(|f| f.key == link.account).and_then(|f| f.default.as_str());
-                let account = node.config[link.account].as_str().filter(|a| !a.is_empty()).or_else(default);
+                // Un nodo HTTP solo tiene acceso si se autentica con OAuth.
+                let field = node.config.as_object().and_then(|config| active_fields(&spec.fields, config).find(|f| f.key == link.account));
+                let Some(field) = field else { continue };
+                let account = node.config[link.account].as_str().filter(|a| !a.is_empty()).or(field.default.as_str());
                 accounts.extend(account.filter(|a| !accounts.iter().any(|known| known == a)).map(String::from));
             }
             if !accounts.is_empty() {
@@ -108,6 +110,8 @@ mod tests {
             { "id": "1", "name": "a", "type": "whatsapp", "config": { "sessionId": "trabajo" } },
             { "id": "2", "name": "b", "type": "whatsapp_message", "config": {} },
             { "id": "3", "name": "c", "type": "folder", "config": { "sessionId": "otra" } },
+            { "id": "4", "name": "d", "type": "http", "config": { "authType": "oauth2", "oauthAccess": "CRM" } },
+            { "id": "5", "name": "e", "type": "http", "config": { "authType": "none", "oauthAccess": "Viejo" } },
         ]);
         let file = |id: &str| {
             let nodes = if id == "b" { nodes.clone() } else { json!([]) };
@@ -122,9 +126,10 @@ mod tests {
         let choices = library.choices().unwrap();
         assert_eq!(choices.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["a", "b"]);
         assert_eq!(choices[0].inputs[0].key, "total");
-        let specs = [crate::plugins::whatsapp::plugin::spec(), crate::plugins::whatsapp::message::spec(), crate::plugins::folder::spec()];
+        let specs = [crate::plugins::http::plugin::spec(), crate::plugins::whatsapp::plugin::spec(), crate::plugins::whatsapp::message::spec(), crate::plugins::folder::spec()];
         let used = ConnectorUse { name: "b".into(), path: path("b.flux"), accounts: vec!["trabajo".into(), "default".into()] };
         assert_eq!(library.users_of("whatsapp", &specs).unwrap(), [used]);
+        assert_eq!(library.users_of("oauth2", &specs).unwrap()[0].accounts, ["CRM"]);
         assert!(library.users_of("otro", &specs).unwrap().is_empty());
         assert_eq!(library.find("b").unwrap().unwrap().path, Some(path("b.flux")));
 

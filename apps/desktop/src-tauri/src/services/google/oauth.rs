@@ -4,21 +4,15 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use reqwest::{Client, Url};
 use serde::Deserialize;
-use sha2::{Digest, Sha256};
 
 use super::at;
+use crate::services::browser::Proof;
 
 /// La app de Google Cloud de la persona. En una de escritorio el secreto no protege nada, pero Google lo pide.
 #[derive(Clone)]
 pub struct App {
     pub id: String,
     pub secret: String,
-}
-
-/// Lo que prueba que quien canjea el código es quien lo pidió.
-pub struct Request {
-    pub state: String,
-    verifier: String,
 }
 
 #[derive(Deserialize)]
@@ -31,35 +25,28 @@ pub struct Grant {
     id_token: Option<String>,
 }
 
-impl Request {
-    pub fn new() -> Self {
-        let random = || uuid::Uuid::new_v4().simple().to_string();
-        Self { state: random(), verifier: random() + &random() }
-    }
+/// `account`: la cuenta con la que ya se conectó, para no tener que elegirla otra vez.
+pub fn consent_url(proof: &Proof, app: &App, redirect: &str, scopes: &str, account: Option<&str>) -> String {
+    let challenge = proof.challenge();
+    let mut query = vec![
+        ("client_id", app.id.as_str()),
+        ("redirect_uri", redirect),
+        ("response_type", "code"),
+        ("scope", scopes),
+        ("state", &proof.state),
+        ("code_challenge", &challenge),
+        ("code_challenge_method", "S256"),
+        ("access_type", "offline"),
+        // Sin esto, la segunda vez no llega un permiso nuevo para seguir conectado.
+        ("prompt", if account.is_some() { "consent" } else { "consent select_account" }),
+    ];
+    query.extend(account.map(|email| ("login_hint", email)));
+    Url::parse_with_params(&at("https://accounts.google.com/o/oauth2/v2/auth"), query).map(String::from).unwrap_or_default()
+}
 
-    /// `account`: la cuenta con la que ya se conectó, para no tener que elegirla otra vez.
-    pub fn consent_url(&self, app: &App, redirect: &str, scopes: &str, account: Option<&str>) -> String {
-        let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(&self.verifier));
-        let mut query = vec![
-            ("client_id", app.id.as_str()),
-            ("redirect_uri", redirect),
-            ("response_type", "code"),
-            ("scope", scopes),
-            ("state", &self.state),
-            ("code_challenge", &challenge),
-            ("code_challenge_method", "S256"),
-            ("access_type", "offline"),
-            // Sin esto, la segunda vez no llega un permiso nuevo para seguir conectado.
-            ("prompt", if account.is_some() { "consent" } else { "consent select_account" }),
-        ];
-        query.extend(account.map(|email| ("login_hint", email)));
-        Url::parse_with_params(&at("https://accounts.google.com/o/oauth2/v2/auth"), query).map(String::from).unwrap_or_default()
-    }
-
-    pub async fn exchange(&self, http: &Client, app: &App, redirect: &str, code: &str) -> Result<Grant, Refused> {
-        let fields = [("code", code), ("code_verifier", &self.verifier), ("redirect_uri", redirect), ("grant_type", "authorization_code")];
-        grant(http, app, &fields).await
-    }
+pub async fn exchange(http: &Client, proof: &Proof, app: &App, redirect: &str, code: &str) -> Result<Grant, Refused> {
+    let fields = [("code", code), ("code_verifier", &proof.verifier), ("redirect_uri", redirect), ("grant_type", "authorization_code")];
+    grant(http, app, &fields).await
 }
 
 impl Grant {
@@ -120,14 +107,12 @@ mod tests {
     #[test]
     fn the_request_is_tied_to_who_made_it() {
         let app = App { id: "id".into(), secret: "no-va".into() };
-        let request = Request { state: "s".into(), verifier: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk".into() };
-        let url = Url::parse(&request.consent_url(&app, "http://127.0.0.1:1", "a b", Some("ana@x.com"))).unwrap();
+        let proof = Proof { state: "s".into(), verifier: "v".into() };
+        let url = Url::parse(&consent_url(&proof, &app, "http://127.0.0.1:1", "a b", Some("ana@x.com"))).unwrap();
         let query: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
-        // El par de ejemplo de la RFC 7636.
-        assert_eq!(query["code_challenge"], "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
+        assert_eq!(query["code_challenge"], proof.challenge());
         assert_eq!((query["state"].as_str(), query["scope"].as_str(), query["login_hint"].as_str()), ("s", "a b", "ana@x.com"));
         assert!(!url.as_str().contains("no-va"));
-        assert!((43..=128).contains(&Request::new().verifier.len()));
     }
 
     #[test]

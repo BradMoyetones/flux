@@ -44,6 +44,11 @@ describe('cabeceras automáticas', () => {
         ]);
     });
 
+    it('un token de OAuth solo dice de qué acceso sale', () => {
+        const oauth = { authType: 'oauth2', oauthAccess: 'CRM', headers: [row('Authorization', 'mía')] };
+        expect(shown(oauth)).toContain('Authorization: Bearer (de «CRM»)');
+    });
+
     it('con GET el cuerpo solo cuenta si se pide', () => {
         const get = { ...base, method: 'GET', bodyType: 'json' };
         expect([

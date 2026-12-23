@@ -7,6 +7,7 @@ describe('wordsFor', () => {
     it('concuerda con lo que se conecta', () => {
         expect(wordsFor().missing).toBe('Esta cuenta no está conectada aquí: elige otra o conéctala');
         const server = wordsFor({ one: 'servidor', many: 'servidores', masculine: true });
+        expect(server.several).toBe('Puedes tener varios y elegir uno en cada nodo.');
         expect([server.Many, server.connect, server.none]).toEqual(['Servidores', 'Conectar un servidor', 'Ninguno conectado']);
         expect(whoUses([{ name: 'a', path: '', accounts: ['x'] }], 'x', true)).toBe('El flujo «a» lo usa y dejará de funcionar.');
     });

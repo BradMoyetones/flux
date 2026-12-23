@@ -13,6 +13,7 @@ use crate::services::ai::Ai;
 use crate::services::approvals::Approvals;
 use crate::services::google::{Google, Service};
 use crate::services::mcp::connections::Connections;
+use crate::services::oauth::Oauth;
 use crate::services::whatsapp_manager::WhatsAppManager;
 use crate::storage::config::ConfigService;
 use crate::storage::db::Db;
@@ -155,6 +156,52 @@ pub enum McpPermission {
     Block,
 }
 
+/// Un acceso de OAuth 2.0. Su secreto y su permiso van en el llavero (ver `services::oauth`).
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct OauthAccess {
+    /// Con el que lo eligen los nodos.
+    pub name: String,
+    pub flow: OauthFlow,
+    /// La página donde la persona da permiso.
+    pub auth_url: String,
+    pub token_url: String,
+    /// Vacía: la misma del token.
+    pub refresh_url: String,
+    pub client_id: String,
+    pub scope: String,
+    pub send: OauthSend,
+    /// El navegador vuelve a `localhost` y no a `127.0.0.1`: hay servicios que solo admiten uno.
+    pub localhost: bool,
+    pub port: u16,
+    /// Parámetros propios del servicio: `audience=…&prompt=…`.
+    pub extra: String,
+    /// Flux puede pedir otro token sin la persona. Lo pone Flux.
+    #[serde(default)]
+    pub renews: bool,
+    /// Ya no da permiso: hay que conectarlo otra vez.
+    #[serde(default)]
+    pub expired: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum OauthFlow {
+    /// La persona entra en el navegador.
+    User,
+    /// De servidor a servidor, con el ID y el secreto.
+    Server,
+}
+
+/// Dónde van el ID y el secreto al pedir un token.
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum OauthSend {
+    /// En `Authorization: Basic`.
+    Header,
+    Body,
+}
+
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct GlobalVariable {
@@ -186,6 +233,7 @@ pub struct AppConfig {
     pub ai: AiConfig,
     pub google: GoogleConfig,
     pub mcp: Vec<McpServer>,
+    pub oauth: Vec<OauthAccess>,
 }
 
 impl Default for AppConfig {
@@ -204,6 +252,7 @@ impl Default for AppConfig {
             ai: AiConfig::default(),
             google: GoogleConfig::default(),
             mcp: Vec::new(),
+            oauth: Vec::new(),
         }
     }
 }
@@ -241,6 +290,7 @@ pub struct AppState {
     pub claude_code: ClaudeCode,
     pub google: Arc<Google>,
     pub mcp: Arc<Connections>,
+    pub oauth: Arc<Oauth>,
     pub webhooks: Arc<crate::services::webhooks::Webhooks>,
     /// Lo que un agente espera que la persona apruebe.
     pub approvals: Approvals,

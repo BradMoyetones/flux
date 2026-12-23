@@ -10,16 +10,15 @@ export function AccountsDialog({
     open: boolean;
     onOpenChange: (open: boolean) => void;
 }) {
+    const words = wordsFor(noun);
     return (
         <Dialog {...props}>
-            <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
+            <DialogContent className="max-h-[85vh] grid-cols-[minmax(0,1fr)] overflow-y-auto sm:max-w-lg">
                 <DialogHeader>
                     <DialogTitle>
-                        {wordsFor(noun).Many} de {name}
+                        {words.Many} de {name}
                     </DialogTitle>
-                    <DialogDescription>
-                        Las comparten todos los flujos. También están en Ajustes › Conexiones.
-                    </DialogDescription>
+                    <DialogDescription>{words.shared}</DialogDescription>
                 </DialogHeader>
                 <Accounts />
             </DialogContent>

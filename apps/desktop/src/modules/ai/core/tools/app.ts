@@ -95,16 +95,20 @@ export const listConnections = defineTool({
     name: 'list_connections',
     doing: 'Mirando las conexiones',
     description:
-        'Returns the accounts the person has connected (WhatsApp, Google) and the MCP servers, with their state. Use their ids in the account fields of the nodes.',
+        'Returns the accounts the person has connected (WhatsApp, Google), the MCP servers and the OAuth 2.0 accesses, with their state. Use their ids in the account fields of the nodes.',
     input: z.object({}),
     title: () => 'Ver las conexiones',
     run: async () => {
-        const [whatsapp, { google, mcp }] = await Promise.all([api.whatsapp.listAccounts(), api.config.getConfig()]);
+        const [whatsapp, { google, mcp, oauth }] = await Promise.all([
+            api.whatsapp.listAccounts(),
+            api.config.getConfig(),
+        ]);
         return {
             content: {
                 whatsapp: whatsapp.map(({ id, state, reason, name, phone }) => ({ id, state, reason, name, phone })),
                 google: google.accounts,
                 mcp: mcp.map(({ name, access, expired, tools }) => ({ name, access, expired, permissions: tools })),
+                oauth: oauth.map(({ name, flow, scope, expired }) => ({ name, flow, scope, expired })),
             },
         };
     },
@@ -246,7 +250,7 @@ export const show = defineTool({
             .string()
             .optional()
             .describe(
-                'For the connections section: whatsapp, gmail, google-calendar, google-sheets, google-drive or mcp'
+                'For the connections section: whatsapp, gmail, google-calendar, google-sheets, google-drive, mcp or oauth2'
             ),
     }),
     title: ({ what, node, section }) =>

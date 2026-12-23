@@ -448,6 +448,41 @@ export interface NewMcpServer {
   env: { key: string; value: string }[];
 }
 
+/** `user`: la persona entra en el navegador. `server`: con el ID y el secreto, sin nadie. */
+export type OauthFlow = 'user' | 'server';
+
+/** Un acceso de OAuth 2.0. Su secreto y su permiso están en el llavero. */
+export interface OauthAccess {
+  /** Con el que lo eligen los nodos. */
+  name: string;
+  flow: OauthFlow;
+  /** La página donde la persona da permiso. */
+  authUrl: string;
+  tokenUrl: string;
+  /** Vacía: la misma del token. */
+  refreshUrl: string;
+  clientId: string;
+  scope: string;
+  /** Dónde van el ID y el secreto: en `Authorization: Basic` o en el cuerpo. */
+  send: 'header' | 'body';
+  /** El navegador vuelve a `localhost` y no a `127.0.0.1`. */
+  localhost: boolean;
+  port: number;
+  /** Parámetros propios del servicio: `audience=…&prompt=…`. */
+  extra: string;
+  /** Flux puede pedir otro token sin la persona. */
+  renews: boolean;
+  /** Ya no da permiso: hay que conectarlo otra vez. */
+  expired: boolean;
+}
+
+export interface NewOauthAccess extends OauthAccess {
+  /** Vacío deja el que había. */
+  secret: string;
+  /** Sustituye al que ya se llama así. */
+  editing: boolean;
+}
+
 export interface AppConfig {
   isFirstTime: boolean;
   userName: string;
@@ -465,6 +500,7 @@ export interface AppConfig {
   ai: AiConfig;
   google: GoogleConfig;
   mcp: McpServer[];
+  oauth: OauthAccess[];
 }
 
 /**

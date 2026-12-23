@@ -5,12 +5,12 @@ import { ChevronDown, Plus, RotateCcw, Trash2, Wrench, X } from 'lucide-react';
 import { api, type McpPermission, type McpServer, type McpTool, type NewMcpServer } from '@flux/api';
 import { Button } from '@flux/ui/button';
 import { Input } from '@flux/ui/input';
-import { Label } from '@flux/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@flux/ui/select';
 import { Spinner } from '@flux/ui/spinner';
 import { Tabs, TabsList, TabsTrigger } from '@flux/ui/tabs';
 import { confirmAction } from '@/components/confirm-dialog';
 import { TONE_DOT, whoUses } from '@/modules/connections/connector';
+import { Field } from '@/modules/connections/field';
 import { useUserStore } from '@/shared/stores/user-store';
 import { errorMessage } from '@/shared/utils/error-message';
 import { readServerJson } from './claude-config';
@@ -311,17 +311,6 @@ export function McpServers() {
                     </Button>
                 </form>
             )}
-        </div>
-    );
-}
-
-function Field({ id, label, children }: { id: string; label: string; children: React.ReactNode }) {
-    return (
-        <div className="flex min-w-0 flex-col gap-1.5">
-            <Label htmlFor={id} className="text-xs">
-                {label}
-            </Label>
-            {children}
         </div>
     );
 }

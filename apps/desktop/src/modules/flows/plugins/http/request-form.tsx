@@ -69,7 +69,12 @@ export function RequestForm({
             .export(spec.type, config)
             .then((text) => navigator.clipboard.writeText(text))
             .then(
-                () => toast.success('cURL copiado, con las {{ }} sin resolver'),
+                () =>
+                    toast.success(
+                        full.authType === 'oauth2'
+                            ? `cURL copiado, sin el token de «${full.oauthAccess}»`
+                            : 'cURL copiado, con las {{ }} sin resolver'
+                    ),
                 (e) => toast.error('No se pudo copiar', { description: errorMessage(e) })
             );
 
@@ -187,6 +192,12 @@ const Note = ({ children }: { children: ReactNode }) => (
 
 const AUTH_NOTES: Record<string, ReactNode> = {
     none: <Note>La petición sale sin identificarse. Si antes hay un nodo que inicia sesión, sus cookies bastan.</Note>,
+    oauth2: (
+        <Note>
+            Se envía como <Code>Authorization: Bearer …</Code>. El token está en el llavero, no en el flujo, y Flux pide
+            otro cuando caduca.
+        </Note>
+    ),
     digest: <Note>Flux espera la pregunta del servidor (401) y responde sin enviar la contraseña.</Note>,
 };
 

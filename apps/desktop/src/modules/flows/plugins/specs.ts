@@ -69,10 +69,14 @@ export function defaultConfig(spec: NodeSpec): Config {
     );
 }
 
-/** El servicio que usa el nodo y la cuenta con la que trabaja. */
+const usesAccount = (spec: NodeSpec, config: Config) =>
+    activeFields(spec.fields, config).some((f) => f.key === spec.connector?.account);
+
+/** El servicio que usa el nodo y la cuenta con la que trabaja. Nada si con esta configuración no usa ninguna. */
 export function accountOf(spec: NodeSpec | undefined, config: Config) {
     const connector = spec?.connector && CONNECTORS.find((c) => c.id === spec.connector!.id);
-    return connector && { connector, account: String(fieldValue(spec.fields, spec.connector!.account, config) ?? '') };
+    if (!connector || !usesAccount(spec, config)) return undefined;
+    return { connector, account: String(fieldValue(spec.fields, spec.connector!.account, config) ?? '') };
 }
 
 /** La configuración de un nodo recién añadido: con una cuenta puesta, si ya hay alguna conectada. */
@@ -84,7 +88,7 @@ export function newConfig(spec: NodeSpec): Config {
     return {
         ...defaultConfig(spec),
         // Sin ninguna conectada, que se vea que falta elegirla.
-        ...(spec.connector && { [spec.connector.account]: account?.id ?? '' }),
+        ...(spec.connector && usesAccount(spec, {}) && { [spec.connector.account]: account?.id ?? '' }),
         ...(hook && { [hook.key]: newToken() }),
     };
 }

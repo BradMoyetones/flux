@@ -45,6 +45,8 @@ export function automaticHeaders(config: Config, agent: string): AutomaticHeader
     // La de Autenticación manda sobre la escrita a mano.
     if (config.authType === 'bearer')
         add('Authorization', `Bearer ${secret(config.token)}`, { from: 'Autenticación' }, true);
+    if (config.authType === 'oauth2')
+        add('Authorization', `Bearer (de «${config.oauthAccess || '…'}»)`, { from: 'Autenticación' }, true);
     if (config.authType === 'basic') add('Authorization', 'Basic ••••', { from: 'Autenticación' }, true);
     if (config.authType === 'digest')
         add('Authorization', 'Digest (al responder al servidor)', { from: 'Autenticación' }, true);

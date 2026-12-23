@@ -6,6 +6,7 @@ use std::io;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use async_trait::async_trait;
 use base64::prelude::{Engine, BASE64_STANDARD};
 use digest_auth::AuthContext;
 use reqwest::cookie::{CookieStore, Jar};
@@ -24,6 +25,7 @@ use super::plugin::{headers_of, Config, Row, FORM, JSON};
 use crate::engine::context::ExecutionContext;
 use crate::engine::interpolate::to_text;
 use crate::engine::registry::Failure;
+use crate::services::oauth::Oauth;
 
 const AGENT: &str = concat!("Flux/", env!("CARGO_PKG_VERSION"));
 const HIDDEN: &str = "••••";
@@ -59,6 +61,20 @@ pub struct Received {
     pub domain: String,
 }
 
+/// De dónde salen los tokens de OAuth.
+#[async_trait]
+pub trait Tokens: Send + Sync {
+    /// El de un acceso. `refused`: el que el servidor acaba de rechazar; si no se puede cambiar, vuelve el mismo.
+    async fn token(&self, access: &str, refused: Option<&str>) -> Result<String, Failure>;
+}
+
+#[async_trait]
+impl Tokens for Oauth {
+    async fn token(&self, access: &str, refused: Option<&str>) -> Result<String, Failure> {
+        Oauth::token(self, access, refused).await
+    }
+}
+
 /// La última respuesta y cómo se llegó a ella.
 pub struct Exchange {
     /// Sin leer todavía el cuerpo.
@@ -73,7 +89,7 @@ pub struct Exchange {
     pub wait: Duration,
 }
 
-pub async fn send(config: &Config, ctx: &ExecutionContext) -> Result<Exchange, Failure> {
+pub async fn send(config: &Config, ctx: &ExecutionContext, tokens: &dyn Tokens) -> Result<Exchange, Failure> {
     let clock = Clock::default();
     let mut client = client_for(config, false, &clock).map_err(Failure::permanent)?;
     let first = first_url(config).map_err(Failure::permanent)?;
@@ -85,12 +101,15 @@ pub async fn send(config: &Config, ctx: &ExecutionContext) -> Result<Exchange, F
 
     let (mut keeps_body, mut referer, mut digest) = (config.has_body(), None, None);
     let mut refused: Option<Failure> = None;
+    let access = config.oauth_access.trim();
+    let mut token = if config.auth_type == "oauth2" { Some(tokens.token(access, None).await?) } else { None };
+    let mut renewed = false;
     let (mut redirects, mut received) = (Vec::new(), Vec::new());
     let started = Instant::now();
     loop {
         // Al cambiar de sitio, las claves del primero no van con la petición.
         let own = same_site(&first, &url);
-        let mut headers = headers_for(config, own, keeps_body).map_err(Failure::permanent)?;
+        let mut headers = headers_for(config, own, keeps_body, token.as_deref()).map_err(Failure::permanent)?;
         if let Some(cookie) = cookies_for(config, own, session, &url, &received, &headers).map_err(Failure::permanent)? {
             headers.insert(COOKIE, cookie);
         }
@@ -126,6 +145,17 @@ pub async fn send(config: &Config, ctx: &ExecutionContext) -> Result<Exchange, F
             if let Some(answer) = answer_digest(&response, config, &method, &url) {
                 digest = Some(answer);
                 // Hay que leerla entera para reutilizar la conexión.
+                let _ = response.bytes().await;
+                continue;
+            }
+        }
+
+        // Lo pudieron retirar antes de que caducara: se prueba una vez con otro.
+        if let Some(old) = token.as_ref().filter(|_| response.status() == StatusCode::UNAUTHORIZED && !renewed && (own || config.keep_auth)) {
+            renewed = true;
+            let new = tokens.token(access, Some(old)).await?;
+            if new != *old {
+                token = Some(new);
                 let _ = response.bytes().await;
                 continue;
             }
@@ -246,7 +276,7 @@ fn same_site(first: &Url, url: &Url) -> bool {
     first.host_str() == url.host_str() && (first.port_or_known_default() == url.port_or_known_default() || upgraded)
 }
 
-fn headers_for(config: &Config, own: bool, keeps_body: bool) -> Result<HeaderMap, String> {
+fn headers_for(config: &Config, own: bool, keeps_body: bool, token: Option<&str>) -> Result<HeaderMap, String> {
     let mut headers = HeaderMap::new();
     let value = |name: &str, text: &str| {
         HeaderValue::from_bytes(text.as_bytes()).map_err(|_| format!("El valor de la cabecera «{name}» no es válido: no puede tener saltos de línea"))
@@ -274,7 +304,10 @@ fn headers_for(config: &Config, own: bool, keeps_body: bool) -> Result<HeaderMap
                 let credentials = BASE64_STANDARD.encode(format!("{}:{}", config.username, config.password));
                 headers.insert(AUTHORIZATION, value("Authorization", &format!("Basic {credentials}"))?);
             }
-            "bearer" => drop(headers.insert(AUTHORIZATION, value("Authorization", &format!("Bearer {}", config.token.trim()))?)),
+            "bearer" | "oauth2" => {
+                let token = token.unwrap_or(&config.token).trim();
+                headers.insert(AUTHORIZATION, value("Authorization", &format!("Bearer {token}"))?);
+            }
             "apiKey" if config.api_key_in != "query" => {
                 headers.insert(name(config.api_key_name.trim())?, value(&config.api_key_name, &config.api_key_value)?);
             }

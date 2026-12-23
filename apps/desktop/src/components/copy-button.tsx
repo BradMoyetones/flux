@@ -12,7 +12,14 @@ export function CopyButton({ text, label, className }: { text: () => string; lab
         );
     return (
         <Tip text={label}>
-            <Button variant="ghost" size="icon-xs" aria-label={label} onClick={copy} className={className}>
+            <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                aria-label={label}
+                onClick={copy}
+                className={className}
+            >
                 <Copy />
             </Button>
         </Tip>

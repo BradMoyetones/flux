@@ -1,10 +1,11 @@
 import { googleConnectors } from '@/modules/google/connectors';
 import { mcp } from '@/modules/mcp/connector';
+import { oauth2 } from '@/modules/oauth/connector';
 import { whatsapp } from '@/modules/whatsapp/connector';
 import type { ConnectedAccount, Connector } from './connector';
 
 /** Lo que se puede conectar. Un servicio nuevo se añade aquí. */
-export const CONNECTORS: Connector[] = [whatsapp, ...googleConnectors, mcp];
+export const CONNECTORS: Connector[] = [whatsapp, ...googleConnectors, mcp, oauth2];
 
 /** Las cuentas de un conector, fuera de un componente. */
 export const accountsOf = (id: string | undefined): ConnectedAccount[] =>

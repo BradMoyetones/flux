@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { NodeField, NodeSpec } from '@flux/api';
-import { activeFields, defaultConfig, fieldChoices, fieldOfError, newConfig } from './specs';
+import { accountOf, activeFields, defaultConfig, fieldChoices, fieldOfError, newConfig } from './specs';
 
 vi.mock('@flux/api', () => ({ api: {} }));
 
@@ -31,6 +31,22 @@ describe('nodo nuevo', () => {
         const [a, b] = [newConfig(hook).token, newConfig(hook).token];
         expect(a).toMatch(/^[0-9a-f-]{36}$/);
         expect(a).not.toBe(b);
+    });
+});
+
+describe('la cuenta de un nodo', () => {
+    it('solo cuenta si su campo existe con esa configuración', () => {
+        const http = {
+            ...spec,
+            connector: { id: 'oauth2', account: 'access' },
+            fields: [
+                { ...base, key: 'auth', kind: 'text', multiline: false, default: 'none' },
+                { ...base, key: 'access', kind: 'custom', component: 'oauth2-account', default: '', when: [{ key: 'auth', values: ['oauth2'], negate: false, or: [] }] },
+            ],
+        } satisfies NodeSpec;
+        expect(accountOf(http, { access: 'CRM' })).toBeUndefined();
+        expect(accountOf(http, { auth: 'oauth2', access: 'CRM' })?.account).toBe('CRM');
+        expect(newConfig(http)).toEqual({ auth: 'none', access: '' });
     });
 });
 
