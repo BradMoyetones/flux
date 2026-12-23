@@ -1,5 +1,7 @@
 //! Rellena un nodo HTTP a partir de un comando cURL, como el que copia el navegador, y al revés.
 
+use std::borrow::Cow;
+
 use reqwest::Url;
 use serde_json::{json, Map, Value};
 
@@ -33,7 +35,7 @@ fn form_rows(data: &str) -> Option<Vec<Value>> {
 }
 
 pub fn import(command: &str) -> Result<Value, String> {
-    let mut words = split(command)?.into_iter();
+    let mut words = split(&straight(command))?.into_iter();
     if words.next().as_deref() != Some("curl") {
         return Err("El texto debe empezar por «curl»".into());
     }
@@ -343,6 +345,16 @@ pub fn export(config: &Map<String, Value>) -> String {
     lines.join(" \\\n  ")
 }
 
+/// Con las comillas y los guiones de una terminal, si pasó por un programa que los cambia por los
+/// tipográficos: un chat, un documento… Lo dice la primera comilla: dentro de unas rectas son texto.
+fn straight(command: &str) -> Cow<'_, str> {
+    const CURLY: [char; 4] = ['‘', '’', '“', '”'];
+    if !command.chars().find(|c| CURLY.contains(c) || ['\'', '"'].contains(c)).is_some_and(|c| CURLY.contains(&c)) {
+        return command.into();
+    }
+    command.replace(['‘', '’'], "'").replace(['“', '”'], "\"").replace(" —", " --").replace(" –", " -").into()
+}
+
 /// Separa el comando en palabras como lo haría una terminal: comillas, `$'…'`, escapes y
 /// saltos de línea con `\`.
 fn split(command: &str) -> Result<Vec<String>, String> {
@@ -403,6 +415,15 @@ fn escaped(chars: &mut std::iter::Peekable<std::str::Chars>) -> Result<char, Str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_command_with_typographic_quotes_is_read_the_same() {
+        let plain = r#"curl 'https://a.test/x?a=1&b=2' -X POST -H 'X-A: b' --data '{"a": 1}'"#;
+        let typed = "curl ‘https://a.test/x?a=1&b=2' –X POST –H ‘X-A: b’ —data ‘{“a”: 1}’";
+        assert_eq!(import(typed).unwrap(), import(plain).unwrap());
+        // Dentro de unas rectas son parte del texto.
+        assert_eq!(import("curl 'https://a.test' -H 'X-A: “b” – c'").unwrap()["headers"][0]["value"], "“b” – c");
+    }
 
     #[test]
     fn a_login_copied_from_the_browser() {

@@ -28,7 +28,7 @@ export function OutputView({
 }: {
     text: string;
     lang: string;
-    /** Cómo se llamará el archivo, sin extensión. */
+    /** Qué es: «respuesta», «salida»… Con ese nombre se guarda. */
     name: string;
     /** El texto es un archivo en base64: se guarda el archivo, con este nombre. */
     file?: string;
@@ -55,6 +55,8 @@ export function OutputView({
             (saved) => saved && toast.success('Guardado'),
             (e) => toast.error('No se pudo guardar', { description: errorMessage(e) })
         );
+
+    if (!text) return <p className="p-3 text-xs text-muted-foreground">Llegó vacía.</p>;
 
     return (
         <div
@@ -92,8 +94,8 @@ export function OutputView({
                                     setQuery('');
                                 }
                             }}
-                            placeholder="Buscar en la respuesta"
-                            aria-label="Buscar en la respuesta"
+                            placeholder={`Buscar en la ${name}`}
+                            aria-label={`Buscar en la ${name}`}
                             spellCheck={false}
                             className="h-6 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground/75"
                         />

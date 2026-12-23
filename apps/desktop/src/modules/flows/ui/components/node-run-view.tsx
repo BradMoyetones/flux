@@ -90,6 +90,7 @@ type Whole = Awaited<ReturnType<typeof api.runs.whole>>;
 export function NodeRunView({
     error,
     readWhole,
+    status,
     onExpand,
     onExplain,
     fix,
@@ -97,6 +98,8 @@ export function NodeRunView({
 }: Partial<NodeRunData> & {
     /** Lee entero lo que llega recortado. */
     readWhole: () => Promise<Whole>;
+    /** Cómo acabó, para cuando no lo dice ya la propia respuesta. */
+    status?: ReactNode;
     /** Si se da, un botón para verlo en grande. */
     onExpand?: () => void;
     /** Si se da, un botón para preguntar a la IA por el error. */
@@ -110,7 +113,7 @@ export function NodeRunView({
     const [picked, setPicked] = useState<string>();
     const view = views.find((v) => v.id === picked) ?? views[0];
 
-    if (!view && !error) return null;
+    if (!view && !error) return status;
 
     const expand = onExpand && (
         <Tip text="Ver en grande">
@@ -122,6 +125,7 @@ export function NodeRunView({
 
     return (
         <div className="flex h-full min-h-0 flex-col">
+            {!(response && !error) && status}
             {error && (
                 <div
                     role="alert"

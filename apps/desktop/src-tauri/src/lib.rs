@@ -61,8 +61,21 @@ fn create_window(app: &tauri::App, label: &str, effect: bool) -> tauri::Result<W
         .build()
 }
 
+/// macOS cambia al escribir las comillas rectas y los guiones dobles por los tipográficos. Aquí se
+/// escriben comandos, JSON y código, que dejan de valer.
+#[cfg(target_os = "macos")]
+fn keep_what_is_typed() {
+    use objc2_foundation::{ns_string, NSUserDefaults};
+    let settings = NSUserDefaults::standardUserDefaults();
+    settings.setBool_forKey(false, ns_string!("WebAutomaticQuoteSubstitutionEnabled"));
+    settings.setBool_forKey(false, ns_string!("WebAutomaticDashSubstitutionEnabled"));
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(target_os = "macos")]
+    keep_what_is_typed();
+
     // La app se relanza con este argumento desde el inicio automático del sistema:
     // en ese caso arranca oculta (System Tray) en vez de abrir la ventana.
     let start_minimized = std::env::args().any(|a| a == autostart::MINIMIZED_ARG);

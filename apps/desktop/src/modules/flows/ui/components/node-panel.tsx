@@ -14,7 +14,6 @@ import { shortcutText, useShortcuts } from '@/shared/shortcuts';
 import { isTyping } from '@/shared/utils/platform';
 import { duration } from '@/shared/utils/time';
 import { isAutomatic, MANUAL } from '../../core/triggers';
-import { asResponse } from '../../core/body';
 import type { AppNodeData } from '../../core/flow-document';
 import { useFlowStore } from '../../core/use-flow-store';
 import { ConfigForm, REQUIRED } from '../../plugins/config-form';
@@ -106,6 +105,22 @@ export function NodePanel({ id, tab }: { id: string; tab: NodeTab }) {
             output={data.output}
             error={data.error}
             readWhole={() => api.runs.whole(workflowId, id)}
+            status={
+                data.status ? (
+                    <p
+                        role="status"
+                        className="flex shrink-0 items-center gap-1.5 px-3 pt-3 pb-1 text-xs text-muted-foreground"
+                    >
+                        <StatusIcon status={data.status} />
+                        {statusText(data.status)}
+                        {data.status === 'success' && data.ms !== undefined && ` en ${duration(data.ms)}`}
+                    </p>
+                ) : (
+                    <p className="p-3 text-xs text-muted-foreground">
+                        Prueba el nodo o ejecuta el flujo para ver su resultado.
+                    </p>
+                )
+            }
             onExpand={onExpand}
             onExplain={() => {
                 setWide(false);
@@ -179,20 +194,6 @@ export function NodePanel({ id, tab }: { id: string; tab: NodeTab }) {
             </TabsContent>
 
             <TabsContent value="result" className="flex min-h-0 flex-col">
-                {data.status === 'success' && asResponse(data.output) ? null : data.status ? (
-                    <p
-                        role="status"
-                        className="flex shrink-0 items-center gap-1.5 px-3 pt-3 pb-1 text-xs text-muted-foreground"
-                    >
-                        <StatusIcon status={data.status} />
-                        {statusText(data.status)}
-                        {data.status === 'success' && data.ms !== undefined && ` en ${duration(data.ms)}`}
-                    </p>
-                ) : (
-                    <p className="p-3 text-xs text-muted-foreground">
-                        Prueba el nodo o ejecuta el flujo para ver su resultado.
-                    </p>
-                )}
                 {!wide && result(hasForm ? () => setWide(true) : () => arrange({ bottom: true, run: null, node: id }))}
             </TabsContent>
 

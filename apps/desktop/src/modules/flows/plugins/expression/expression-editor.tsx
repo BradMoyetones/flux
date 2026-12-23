@@ -16,6 +16,8 @@ const theme = EditorView.theme({
     '&': { fontSize: 'inherit', color: 'var(--foreground)', backgroundColor: 'transparent' },
     '&.cm-focused': { outline: 'none' },
     '.cm-scroller': { fontFamily: 'inherit', lineHeight: '1.5', scrollbarWidth: 'thin' },
+    // En una sola línea la barra taparía el texto.
+    '.cm-scroller:has(> [aria-multiline=false])': { scrollbarWidth: 'none' },
     '.cm-content': { padding: '3px 0', caretColor: 'var(--primary)' },
     '.cm-line': { padding: '0 10px' },
     '.cm-cursor': { borderLeftColor: 'var(--primary)' },

@@ -87,7 +87,7 @@ const theme = EditorView.theme({
         border: 'none',
         color: 'var(--muted-foreground)',
     },
-    '.cm-lineNumbers .cm-gutterElement': { minWidth: '32px', padding: '0 4px 0 12px', opacity: '0.6' },
+    '.cm-lineNumbers .cm-gutterElement': { minWidth: '26px', padding: '0 4px 0 8px', opacity: '0.6' },
     '.cm-activeLineGutter': { backgroundColor: 'transparent' },
     '.cm-activeLine': { backgroundColor: 'transparent' },
     '&.cm-focused .cm-activeLine': { backgroundColor: 'color-mix(in oklab, var(--muted) 60%, transparent)' },
@@ -197,7 +197,8 @@ const CHEVRON =
 /** Lo que comparten el visor y el editor. */
 const DISPLAY = [
     PHRASES,
-    lineNumbers(),
+    // El editor reserva sitio para el número más largo (99999 si hay 35000 líneas). Vacío, ocupa lo que pidan los que se ven.
+    lineNumbers({ formatNumber: (n, { doc }) => (n > doc.lines ? '' : String(n)) }),
     highlightActiveLineGutter(),
     codeFolding(),
     foldGutter({
@@ -250,7 +251,7 @@ const FOUND = StateField.define({
                 .slice(0, 5000)
                 .map((at) =>
                     Decoration.mark({
-                        class: at === next.at ? 'rounded-xs bg-warning/80 text-background' : 'rounded-xs bg-warning/35',
+                        class: at === next.at ? 'rounded-xs bg-warning/80 text-background [&_*]:text-background!' : 'rounded-xs bg-warning/35',
                     }).range(at, at + next.query.length)
                 )
         );
