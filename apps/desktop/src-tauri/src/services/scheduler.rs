@@ -282,9 +282,11 @@ fn parse_schedule(config: &serde_json::Value, default_tz: &str) -> Result<Parsed
     Ok(ParsedSchedule { cron_expr, tz, starts_at, expires_at, max_runs: Some(max_runs).filter(|m| *m > 0), catch_up })
 }
 
-/// Cuándo le toca, con las mismas reglas que aplica `on_tick`.
+/// Cuándo le toca después de `now`, con las mismas reglas que aplica `on_tick`.
 fn next_run(schedule: &ParsedSchedule, now: DateTime<Utc>) -> Result<Option<DateTime<Utc>>, AppError> {
-    let from = schedule.starts_at.map_or(now, |s| s.max(now)).with_timezone(&schedule.tz);
+    // El cron cuenta por segundos: en el mismo en que saltó, volvería a decir ese.
+    let after = now + chrono::Duration::seconds(1);
+    let from = schedule.starts_at.map_or(after, |s| s.max(after)).with_timezone(&schedule.tz);
     let cron = croner::Cron::new(&schedule.cron_expr)
         .with_seconds_required()
         .with_dom_and_dow()
@@ -296,8 +298,7 @@ fn next_run(schedule: &ParsedSchedule, now: DateTime<Utc>) -> Result<Option<Date
 
 /// La primera vez que le tocaba después de `seen`, si ya pasó.
 fn missed(schedule: &ParsedSchedule, seen: DateTime<Utc>, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
-    // El cron cuenta por segundos y `seen` cae en el mismo en que saltó.
-    next_run(schedule, seen + chrono::Duration::seconds(1)).ok().flatten().filter(|tick| *tick <= now)
+    next_run(schedule, seen).ok().flatten().filter(|tick| *tick <= now)
 }
 
 /// Comprueba un horario que todavía no se ha guardado y dice cuándo saltaría.
@@ -888,6 +889,9 @@ mod tests {
         assert_eq!(next("2030-01-05T09:00", ""), Some(at("2030-01-05T14:00:00Z")));
         assert_eq!(next("", "2030-01-01T08:00"), None);
         assert!(preview(&cron("0 99 * * *", "", "", "", 0), "UTC").is_err());
+        // Recién ejecutado, la próxima es la siguiente.
+        let hourly = parse_schedule(&cron("0 * * * *", "UTC", "", "", 0), "UTC").unwrap();
+        assert_eq!(next_run(&hourly, at("2030-01-01T14:00:00.200Z")).unwrap(), Some(at("2030-01-01T15:00:00Z")));
     }
 
     #[test]
