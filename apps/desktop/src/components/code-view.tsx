@@ -7,10 +7,8 @@ import {
     foldKeymap,
     HighlightStyle,
     indentOnInput,
-    LanguageDescription,
     syntaxHighlighting,
 } from '@codemirror/language';
-import { languages } from '@codemirror/language-data';
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search';
 import { Compartment, EditorState, StateEffect, StateField } from '@codemirror/state';
 import {
@@ -25,6 +23,7 @@ import {
 } from '@codemirror/view';
 import { tags as t } from '@lezer/highlight';
 import { cn } from 'cn';
+import { loadLanguage } from './languages';
 
 // Los colores de github-light y github-dark, los mismos de las notas de versión (Shiki).
 // `light-dark()` sigue al tema de la app, que fija `color-scheme`.
@@ -222,7 +221,7 @@ const DISPLAY = [
 const BASE = [EditorState.readOnly.of(true), DISPLAY, keymap.of(defaultKeymap)];
 
 /** Tab sangra; Esc y luego Tab sale del editor, como recomienda CodeMirror para el teclado. */
-const EDITING = [
+export const EDITING = [
     DISPLAY,
     history(),
     indentOnInput(),
@@ -261,7 +260,7 @@ const FOUND = StateField.define({
 
 /**
  * Un texto de solo lectura, coloreado, con plegado y búsqueda (⌘F). Ocupa el alto de su padre y tiene su scroll.
- * `lang`: un nombre o alias de `@codemirror/language-data`; el lenguaje se carga la primera vez que hace falta.
+ * `lang`: un nombre o alias de `components/languages.ts`.
  */
 export function CodeView({
     value,
@@ -300,9 +299,8 @@ export function CodeView({
             })
         );
         let current = true;
-        LanguageDescription.matchLanguageName(languages, lang)
-            ?.load()
-            .then((support) => current && editor.dispatch({ effects: language.reconfigure(support) }))
+        loadLanguage(lang)
+            ?.then((support) => current && editor.dispatch({ effects: language.reconfigure(support) }))
             .catch(console.error);
         return () => {
             current = false;
@@ -384,9 +382,8 @@ export function CodeEditor({
 
     useEffect(() => {
         let current = true;
-        LanguageDescription.matchLanguageName(languages, lang)
-            ?.load()
-            .then((support) => current && view.current?.dispatch({ effects: language.current.reconfigure(support) }))
+        loadLanguage(lang)
+            ?.then((support) => current && view.current?.dispatch({ effects: language.current.reconfigure(support) }))
             .catch(console.error);
         return () => {
             current = false;

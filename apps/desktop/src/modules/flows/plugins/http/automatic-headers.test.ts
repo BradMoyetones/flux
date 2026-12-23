@@ -52,4 +52,13 @@ describe('cabeceras automáticas', () => {
             sendsBody({ ...get, method: 'PROPFIND' }),
         ]).toEqual([false, true, true]);
     });
+
+    it('una consulta GraphQL dice qué respuesta entiende, y al leer no lleva cuerpo', () => {
+        const graphql = { bodyType: 'graphql', sendBody: true };
+        const accept = 'Accept: application/graphql-response+json, application/json;q=0.9';
+        expect(shown(graphql)).toEqual(expect.arrayContaining(['Content-Type: application/json', accept]));
+        const read = shown({ ...graphql, method: 'GET' });
+        expect(read).toContain(accept);
+        expect(read.join()).not.toContain('Content-Type');
+    });
 });

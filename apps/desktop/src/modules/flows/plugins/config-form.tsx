@@ -212,7 +212,7 @@ export function FieldRow(props: FieldProps) {
                 label={field.label}
                 value={typeof value === 'string' ? value : value == null ? '' : JSON.stringify(value, null, 2)}
                 multiline={field.kind === 'text' && field.multiline}
-                json={field.kind === 'json'}
+                lang={field.kind === 'json' ? 'json' : (field.lang ?? undefined)}
                 placeholder={hintOf(field)}
                 browse={field.browse}
                 suggestions={field.suggestions}

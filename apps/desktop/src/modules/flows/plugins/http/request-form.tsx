@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { getVersion } from '@tauri-apps/api/app';
 import { ArrowRight, Check, ChevronDown, ChevronRight, Copy, Download, Lock, Maximize2, Pin } from 'lucide-react';
 import { toast } from 'sonner';
@@ -14,9 +14,12 @@ import {
     DropdownMenuTrigger,
 } from '@flux/ui/dropdown-menu';
 import { Input } from '@flux/ui/input';
+import { Label } from '@flux/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@flux/ui/select';
 import { Switch } from '@flux/ui/switch';
 import { errorMessage } from '@/shared/utils/error-message';
 import { asResponse } from '../../core/body';
+import { followOperation, operationsOf } from '../../core/graphql';
 import { joinUrl, splitUrl } from '../../core/request-url';
 import { isUsed } from '../../core/rows';
 import { ImportDialog } from '../../ui/components/import-dialog';
@@ -119,6 +122,7 @@ export function RequestForm({
                             onChange={patch}
                         />
                     ),
+                    graphqlOperation: <OperationField config={full} onChange={patch} />,
                 }}
                 extras={{
                     Parámetros: {
@@ -136,7 +140,7 @@ export function RequestForm({
                         after: <Automatic headers={automatic} onToggle={patch} onGo={onTab} />,
                     },
                     Cuerpo: {
-                        badge: sendsBody(full),
+                        badge: sendsBody(full) || full.bodyType === 'graphql',
                         after: full.bodyType === 'none' && <Note>Esta petición no lleva cuerpo.</Note>,
                     },
                     Cookies: {
@@ -154,10 +158,16 @@ export function RequestForm({
                 }}
                 tab={tab}
                 onTab={onTab}
-                onChange={(change) =>
+                onChange={(change) => {
                     // Al editar la tabla, los de la dirección pasan a ella.
-                    patch('queryParams' in change ? { ...change, url: inUrl.url } : change)
-                }
+                    if ('queryParams' in change) return patch({ ...change, url: inUrl.url });
+                    if ('graphqlQuery' in change) {
+                        const [before, after] = [String(full.graphqlQuery), String(change.graphqlQuery)];
+                        const graphqlOperation = followOperation(before, after, String(full.graphqlOperation));
+                        return patch({ ...change, graphqlOperation });
+                    }
+                    patch(change);
+                }}
             />
         </div>
     );
@@ -293,6 +303,46 @@ function MethodMenu({
     );
 }
 
+const WARNING = 'flex items-center gap-2 rounded-lg border border-warning/40 bg-warning/10 px-2.5 py-1.5 text-xs';
+
+/** La que se ejecuta: la elegida o, sin elegir, la primera. Igual que `parts` en `plugins/http/graphql.rs`. */
+function chosenOperation(config: Config) {
+    const all = operationsOf(String(config.graphqlQuery));
+    const wanted = String(config.graphqlOperation).trim();
+    return all.length > 1 && wanted ? all.find((o) => o.name === wanted) : all[0];
+}
+
+const KINDS = { query: 'consulta', mutation: 'mutación', subscription: 'suscripción' };
+
+/** Cuál de las operaciones de la consulta se ejecuta. Con una sola no hay nada que elegir. */
+function OperationField({ config, onChange }: { config: Config; onChange: (patch: Config) => void }) {
+    const id = useId();
+    const all = operationsOf(String(config.graphqlQuery)).filter((o) => o.name);
+    if (all.length < 2) return null;
+    const wanted = String(config.graphqlOperation).trim();
+    const chosen = chosenOperation(config);
+    return (
+        <div className="space-y-1" aria-invalid={!chosen || undefined}>
+            <Label htmlFor={id} className="text-[13px] font-normal text-muted-foreground">
+                Operación
+            </Label>
+            <Select value={chosen?.name ?? ''} onValueChange={(graphqlOperation) => onChange({ graphqlOperation })}>
+                <SelectTrigger id={id} className="w-full" aria-invalid={!chosen || undefined}>
+                    <SelectValue placeholder={`«${wanted}» no está en la consulta`} />
+                </SelectTrigger>
+                <SelectContent>
+                    {all.map(({ kind, name }) => (
+                        <SelectItem key={name} value={name}>
+                            {name} · {KINDS[kind]}
+                        </SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>
+            <Note>La consulta trae varias: elige cuál se ejecuta.</Note>
+        </div>
+    );
+}
+
 function BodyType({
     field,
     config,
@@ -305,6 +355,7 @@ function BodyType({
     if (field?.kind !== 'select') return null;
     const method = String(config.method);
     const asked = config.sendBody === true;
+    const graphql = config.bodyType === 'graphql';
     return (
         <>
             <div role="radiogroup" aria-label={field.label} className="flex flex-wrap gap-1">
@@ -316,7 +367,13 @@ function BodyType({
                             type="button"
                             role="radio"
                             aria-checked={on}
-                            onClick={() => onChange({ bodyType: option.value })}
+                            onClick={() =>
+                                onChange({
+                                    bodyType: option.value,
+                                    // Lo normal en GraphQL, también para leer.
+                                    ...(option.value === 'graphql' && method === 'GET' && { method: 'POST' }),
+                                })
+                            }
                             className={cn(
                                 'h-[26px] rounded-md px-2 text-xs font-medium text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50',
                                 on && 'bg-accent text-primary hover:bg-accent hover:text-primary'
@@ -327,8 +384,20 @@ function BodyType({
                     );
                 })}
             </div>
-            {config.bodyType !== 'none' && READS.includes(method) && (
-                <label className="flex items-center gap-2 rounded-lg border border-warning/40 bg-warning/10 px-2.5 py-1.5 text-xs">
+            {graphql && READS.includes(method) && (
+                <div className={WARNING}>
+                    <span className="flex-1">
+                        {chosenOperation(config)?.kind === 'mutation'
+                            ? `Una mutación no se puede enviar con ${method}.`
+                            : `Con ${method} la consulta va en la dirección. No todos los servidores la aceptan.`}
+                    </span>
+                    <Button variant="outline" size="xs" onClick={() => onChange({ method: 'POST' })}>
+                        Usar POST
+                    </Button>
+                </div>
+            )}
+            {!graphql && config.bodyType !== 'none' && READS.includes(method) && (
+                <label className={WARNING}>
                     <span className="flex-1">
                         {asked ? `Se enviará también con ${method}.` : `Con ${method} no se envía cuerpo.`} Algunas API
                         lo piden.

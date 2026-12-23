@@ -6,8 +6,10 @@ type Config = Record<string, unknown>;
 /** Los que solo leen: no llevan cuerpo, salvo que se pida. Los mismos que `READS` en `plugins/http/plugin.rs`. */
 export const READS = ['GET', 'HEAD', 'OPTIONS'];
 
+/** Una consulta GraphQL que se lee va en la dirección, no en el cuerpo. */
 export const sendsBody = (config: Config) =>
-    config.bodyType !== 'none' && (config.sendBody === true || !READS.includes(String(config.method).trim()));
+    config.bodyType !== 'none' &&
+    ((config.sendBody === true && config.bodyType !== 'graphql') || !READS.includes(String(config.method).trim()));
 
 export interface AutomaticHeader {
     name: string;
@@ -22,6 +24,7 @@ export interface AutomaticHeader {
 
 const BODY_TYPES: Record<string, string> = {
     json: 'application/json',
+    graphql: 'application/json',
     form: 'application/x-www-form-urlencoded',
     multipart: 'multipart/form-data; boundary=…',
 };
@@ -63,7 +66,9 @@ export function automaticHeaders(config: Config, agent: string): AutomaticHeader
         add('Cookie', 'las de la sesión', { from: 'Cookies' });
     }
     add('User-Agent', agent, { toggle: 'sendUserAgent' });
-    add('Accept', '*/*', {});
+    if (config.bodyType === 'graphql') {
+        add('Accept', 'application/graphql-response+json, application/json;q=0.9', { from: 'Cuerpo' });
+    } else add('Accept', '*/*', {});
     add('Accept-Encoding', has('Range') ? 'identity' : 'gzip, deflate, br', { toggle: 'sendAcceptEncoding' });
     return list;
 }

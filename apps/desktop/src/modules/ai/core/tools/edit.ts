@@ -445,6 +445,7 @@ interface Labelled {
     key: string;
     label: string;
     kind?: string;
+    lang?: string | null;
     options?: NodeFieldChoice[];
 }
 
@@ -467,7 +468,7 @@ function diffOf(
         .filter((key) => JSON.stringify(before[key]) !== JSON.stringify(after[key]))
         .map((key) => {
             const field = fields.find((f) => f.key === key);
-            const lang = field?.kind === 'code' ? String(after.language ?? 'shell') : field?.kind === 'json' ? 'json' : undefined;
+            const lang = field?.kind === 'code' ? String(after.language ?? 'shell') : field?.kind === 'json' ? 'json' : (field?.lang ?? undefined);
             const change = { key, field: field?.label || key, before: named(field, before[key]), after: named(field, after[key]) };
             return { ...change, ...(lang && { lang }), ...(field?.kind === 'secret' && { secret: true }) };
         });

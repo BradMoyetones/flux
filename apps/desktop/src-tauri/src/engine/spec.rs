@@ -111,6 +111,8 @@ pub struct Field {
     /// El placeholder es un ejemplo, no lo que pasa si se deja vacío: la app lo muestra como «p. ej. …».
     pub example: bool,
     pub browse: Option<Browse>,
+    /// El lenguaje en el que se escribe un texto de varias líneas, para editarlo como código. Resuelve las `{{ }}`.
+    pub lang: Option<&'static str>,
     /// Valores habituales que la app ofrece al escribir.
     pub suggestions: &'static [&'static str],
     /// Este campo abre una pestaña con este título. Los de antes de la primera van encima de todas.
@@ -192,6 +194,7 @@ impl Field {
             placeholder: None,
             example: false,
             browse: None,
+            lang: None,
             suggestions: &[],
             tab: None,
             section: None,
@@ -284,6 +287,11 @@ impl Field {
 
     pub fn browse(mut self, kind: Browse) -> Self {
         self.browse = Some(kind);
+        self
+    }
+
+    pub fn lang(mut self, name: &'static str) -> Self {
+        self.lang = Some(name);
         self
     }
 

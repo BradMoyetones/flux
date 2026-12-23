@@ -5,6 +5,7 @@ use std::borrow::Cow;
 use reqwest::Url;
 use serde_json::{json, Map, Value};
 
+use super::graphql;
 use super::plugin::{FORM, JSON, MAX_REDIRECTS, READS, TIMEOUT_MS};
 use crate::engine::interpolate::to_text;
 
@@ -195,8 +196,9 @@ pub fn import(command: &str) -> Result<Value, String> {
                 config.insert("bodyParams".into(), json!(rows));
             }
             None if kind.starts_with(JSON) => {
-                config.insert("bodyType".into(), json!("json"));
-                config.insert("body".into(), json!(body));
+                let json_body = || vec![("bodyType", json!("json")), ("body", json!(body))];
+                let fields = graphql::import(&body).map_or_else(json_body, Vec::from);
+                config.extend(fields.into_iter().map(|(key, value)| (key.to_string(), value)));
             }
             None => {
                 config.insert("bodyType".into(), json!("text"));
@@ -244,7 +246,18 @@ pub fn export(config: &Map<String, Value>) -> String {
         query.push((text("apiKeyName"), text("apiKeyValue"), false));
     }
     let write = |part: &str| if on("encodeParams") { encoded(part) } else { part.to_string() };
-    let query: Vec<_> = query.iter().map(|(key, value, _)| format!("{}={}", write(key), write(value))).collect();
+    let mut query: Vec<_> = query.iter().map(|(key, value, _)| format!("{}={}", write(key), write(value))).collect();
+    let method = text("method").trim().to_string();
+    let sends = !READS.contains(&method.as_str()) || on("sendBody");
+    let graphql = match text("bodyType").as_str() {
+        "graphql" => graphql::export(&text("graphqlQuery"), &text("graphqlVariables"), &text("graphqlOperation")),
+        _ => Vec::new(),
+    };
+    if !sends {
+        // En la dirección, los textos van sin las comillas del JSON.
+        let plain = |value: &str| serde_json::from_str::<String>(value).unwrap_or(value.to_string());
+        query.extend(graphql.iter().map(|(key, value)| format!("{key}={}", encoded(&plain(value)))));
+    }
     let url = text("url");
     let (address, fragment) = url.trim().split_once('#').map_or((url.trim(), String::new()), |(a, f)| (a, format!("#{f}")));
     let joined = match (query.is_empty(), address.contains('?')) {
@@ -252,7 +265,6 @@ pub fn export(config: &Map<String, Value>) -> String {
         (_, true) => "&",
         _ => "?",
     };
-    let method = text("method").trim().to_string();
     // Con `-X HEAD`, cURL espera un cuerpo que no llega.
     let how = if method == "HEAD" { "--head".into() } else { format!("-X {method}") };
     let mut lines = vec![format!("curl {how} {}", quoted(&format!("{address}{joined}{}{fragment}", query.join("&"))))];
@@ -263,10 +275,9 @@ pub fn export(config: &Map<String, Value>) -> String {
         lines.push(format!("-H {}", quoted(&if value.is_empty() { format!("{name};") } else { format!("{name}: {value}") })));
     };
     headers.iter().for_each(|(key, value, _)| header(key, value));
-    let sends = !READS.contains(&method.as_str()) || on("sendBody");
     let kind = match text("bodyType").as_str() {
         _ if !sends || has("content-type") => String::new(),
-        "json" => JSON.into(),
+        "json" | "graphql" => JSON.into(),
         "text" => Some(text("contentType")).filter(|t| !t.trim().is_empty()).unwrap_or("text/plain".into()),
         "binary" => Some(text("contentType"))
             .filter(|t| !t.trim().is_empty())
@@ -296,6 +307,10 @@ pub fn export(config: &Map<String, Value>) -> String {
     match text("bodyType").as_str() {
         _ if !sends => {}
         "json" | "text" => lines.push(format!("--data-raw {}", quoted(&text("body")))),
+        "graphql" => {
+            let body: Vec<_> = graphql.iter().map(|(key, value)| format!("\"{key}\":{value}")).collect();
+            lines.push(format!("--data-raw {}", quoted(&format!("{{{}}}", body.join(",")))));
+        }
         "form" => {
             let fields: Vec<_> = rows("bodyParams").iter().map(|(key, value, _)| format!("{}={}", encoded(key), encoded(value))).collect();
             lines.push(format!("--data-raw {}", quoted(&fields.join("&"))));
@@ -494,6 +509,27 @@ mod tests {
             assert_eq!(back[key], sent[key], "{key}");
         }
         assert_eq!(back["method"], "GET");
+    }
+
+    #[test]
+    fn a_graphql_query_is_a_json_body() {
+        let command = r#"curl https://a.test/graphql -H 'content-type: application/json' --data-raw '{"query":"query A($id: ID!) {\n  a(id: $id) { id }\n}\nmutation B { b }","variables":{"id":"it\u0027s"},"operationName":"B"}'"#;
+        let node = import(command).unwrap();
+        assert_eq!((&node["bodyType"], &node["graphqlOperation"]), (&json!("graphql"), &json!("B")));
+        assert_eq!(node["graphqlVariables"], "{\n  \"id\": \"it's\"\n}");
+        let fields = crate::plugins::http::plugin::spec().fields;
+        let export_of = |config: &Value| export(&crate::engine::spec::with_defaults(&fields, config.as_object().unwrap()));
+        assert_eq!(import(&export_of(&node)).unwrap(), node);
+
+        let mut read = node.clone();
+        (read["method"], read["graphqlQuery"], read["graphqlVariables"]) = (json!("GET"), json!("{ a(id: {{x.y}}) }"), json!(r#"{"id": 1}"#));
+        let command = export_of(&read);
+        assert!(command.contains("graphql?query=%7B%20a%28id%3A%20{{x.y}}%29%20%7D&variables=%7B%22id%22%3A%201%7D'") && !command.contains("--data"), "{command}");
+
+        // Con algo que el nodo no tiene, o si `query` no es de GraphQL, sigue siendo JSON.
+        for body in [r#"{"query":"{ a }","extensions":{"x":1}}"#, r#"{"query":"zapatos"}"#, r#"[{"query":"{ a }"}]"#] {
+            assert_eq!(import(&format!("curl a.test --json '{body}'")).unwrap()["body"], body);
+        }
     }
 
     #[test]

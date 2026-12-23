@@ -1,4 +1,5 @@
 mod curl;
+mod graphql;
 pub mod plugin;
 mod send;
 

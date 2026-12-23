@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { ChevronRight, Copy, Maximize2, Pencil, Sparkles } from 'lucide-react';
+import { ChevronRight, CircleAlert, Copy, Maximize2, Pencil, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from 'cn';
 import { api, type NodeRunData } from '@flux/api';
@@ -10,7 +10,7 @@ import { ScrollRow } from '@/components/scroll-row';
 import { Tip } from '@/components/tip';
 import { duration } from '@/shared/utils/time';
 import { errorMessage } from '@/shared/utils/error-message';
-import { asResponse, asText, bytes, fileNameOf, type Response } from '../../core/body';
+import { asResponse, asText, bytes, fileNameOf, graphqlErrors, type Response } from '../../core/body';
 import { completed, isCut } from '../../core/whole';
 import { methodColor } from '../../plugins/http/method-color';
 import { copyText, OutputView } from './output-view';
@@ -94,6 +94,7 @@ export function NodeRunView({
     onExpand,
     onExplain,
     fix,
+    onSettings,
     ...data
 }: Partial<NodeRunData> & {
     /** Lee entero lo que llega recortado. */
@@ -106,9 +107,12 @@ export function NodeRunView({
     onExplain?: () => void;
     /** Si el error es de un campo, cuál y cómo llegar a él: no hace falta la IA para eso. */
     fix?: { label: string; go: () => void };
+    /** Lleva a los ajustes del nodo, donde se elige qué respuestas cuentan como un fallo. */
+    onSettings?: () => void;
 }) {
     const { input, output, gone } = useWhole(data, readWhole);
     const response = useMemo(() => asResponse(output), [output]);
+    const refused = useMemo(() => (response ? graphqlErrors(response) : []), [response]);
     const views = useMemo(() => viewsOf(input, output, response), [input, output, response]);
     const [picked, setPicked] = useState<string>();
     const view = views.find((v) => v.id === picked) ?? views[0];
@@ -133,6 +137,19 @@ export function NodeRunView({
                     className="m-2 max-h-56 shrink-0 overflow-auto rounded-md bg-destructive/10 p-2 text-xs wrap-break-word whitespace-pre-wrap text-destructive"
                 >
                     {error}
+                    {onSettings && refused.length > 0 && response!.statusCode! < 400 && (
+                        <p className="mt-1 text-muted-foreground">
+                            El nodo falla porque la respuesta trae errores. Se cambia en{' '}
+                            <button
+                                type="button"
+                                onClick={onSettings}
+                                className="rounded-sm font-medium text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/50"
+                            >
+                                Ajustes
+                            </button>
+                            .
+                        </p>
+                    )}
                     {fix && (
                         <Button size="xs" variant="outline" className="mt-2 flex" onClick={fix.go}>
                             <Pencil />
@@ -147,7 +164,31 @@ export function NodeRunView({
                     )}
                 </div>
             )}
-            {response && <Summary response={response} lang={views[0] && 'lang' in views[0] ? views[0].lang : ''} />}
+            {response && (
+                <Summary
+                    response={response}
+                    lang={views[0] && 'lang' in views[0] ? views[0].lang : ''}
+                    errors={refused.length}
+                />
+            )}
+            {/* Si el nodo falló, el error ya lo dice arriba. */}
+            {!error && refused.length > 0 && (
+                <div className="mx-2 mb-2 flex max-h-40 shrink-0 gap-2 overflow-auto rounded-md bg-destructive/10 p-2 text-xs text-destructive">
+                    <CircleAlert className="mt-px size-3.5 shrink-0" />
+                    <ul className="flex min-w-0 flex-col gap-1">
+                        {refused.map(({ message, path, code }, i) => (
+                            <li key={i} className="wrap-anywhere">
+                                {message}
+                                {(path || code) && (
+                                    <span className="block font-mono opacity-80">
+                                        {[path, code].filter(Boolean).join(' · ')}
+                                    </span>
+                                )}
+                            </li>
+                        ))}
+                    </ul>
+                </div>
+            )}
             {gone && (
                 <p className="shrink-0 px-3 py-2 text-xs text-muted-foreground">
                     Aquí solo queda el principio. Los resultados largos se conservan enteros en la última ejecución,
@@ -211,7 +252,7 @@ function StatusBadge({ response }: { response: Response }) {
 }
 
 /** Estado, tiempo, tamaño y versión. El tiempo y el tamaño se abren para ver de qué se componen. */
-function Summary({ response, lang }: { response: Response; lang: string }) {
+function Summary({ response, lang, errors }: { response: Response; lang: string; errors: number }) {
     const { statusCode, durationMs, sizeBytes, httpVersion, timings } = response;
     const size = sizeBytes ?? (typeof response.body === 'string' ? bytes(response.body) : undefined);
     const hops = response.redirects?.length ?? 0;
@@ -219,6 +260,11 @@ function Summary({ response, lang }: { response: Response; lang: string }) {
     return (
         <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2 tabular-nums">
             {statusCode !== undefined && <StatusBadge response={response} />}
+            {errors > 0 && (
+                <span className="rounded-md bg-destructive/10 px-1.5 py-px font-semibold text-destructive">
+                    {errors === 1 ? '1 error' : `${errors} errores`}
+                </span>
+            )}
             {durationMs !== undefined &&
                 (timings ? (
                     <Popover>

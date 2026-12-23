@@ -131,6 +131,27 @@ export function asResponse(value: unknown): Response | null {
     return value.headers && typeof value.headers === 'object' ? (value as Response) : null;
 }
 
+export interface GraphqlError {
+    message: string;
+    /** Dónde falló: `pedidos.1.total`. */
+    path: string;
+    code: string;
+}
+
+/** Los errores de una respuesta GraphQL, que puede llegar con un 200. Se reconoce por la forma. */
+export function graphqlErrors({ body, request }: Response): GraphqlError[] {
+    if (!body || typeof body !== 'object' || !('errors' in body) || !Array.isArray(body.errors)) return [];
+    // Otras API también usan `errors`.
+    if (!('data' in body) && !request?.headers.accept?.includes('graphql')) return [];
+    const errors = body.errors as { message?: unknown; path?: unknown[]; extensions?: { code?: unknown } }[];
+    if (!errors.every((error) => typeof error?.message === 'string')) return [];
+    return errors.map(({ message, path, extensions }) => ({
+        message: String(message),
+        path: Array.isArray(path) ? path.join('.') : '',
+        code: String(extensions?.code ?? ''),
+    }));
+}
+
 /** Para que las rutas relativas de una página (estilos, imágenes) apunten a su sitio. */
 export function withBase(html: string, url: string): string {
     const base = `<base href="${url.replaceAll('&', '&amp;').replaceAll('"', '&quot;')}">`;

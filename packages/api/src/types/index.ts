@@ -145,6 +145,8 @@ export type NodeField = NodeFieldKind & {
   example: boolean;
   /** Rutas del equipo: se ofrece elegirlas. `files`, varias, una por línea. */
   browse: 'file' | 'files' | 'folder' | null;
+  /** El lenguaje de un texto de varias líneas que se edita como código. */
+  lang: string | null;
   /** Valores habituales que se ofrecen al escribir. */
   suggestions: string[];
   /** Este campo abre una pestaña con este título. Los de antes de la primera van encima de todas. */

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useDeferredValue, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { EditorView } from '@codemirror/view';
 import { AlignLeft, Braces, ChevronDown, CircleAlert, Clock, FolderOpen, Maximize2 } from 'lucide-react';
 import { api, type NodeField } from '@flux/api';
@@ -18,6 +18,9 @@ import { useExpressionScope } from './use-expression-scope';
 /** La caja con la forma de un `Input`. */
 const BOX =
     'rounded-md border border-input bg-transparent text-sm transition-colors dark:bg-input/30 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50';
+
+/** Los números de línea van sobre el fondo de la caja: el texto largo baja de línea, no pasa por debajo. */
+const CODE = '[--code-bg:transparent]';
 
 const INVALID = 'border-destructive ring-3 ring-destructive/20';
 
@@ -71,7 +74,7 @@ export function ExpressionField({
     value,
     onChange,
     multiline = false,
-    json = false,
+    lang,
     placeholder,
     browse = null,
     suggestions = [],
@@ -83,7 +86,8 @@ export function ExpressionField({
     value: string;
     onChange: (value: string) => void;
     multiline?: boolean;
-    json?: boolean;
+    /** Se edita como código de ese lenguaje. Con `json` dice además si es válido y lo ordena. */
+    lang?: string;
     placeholder?: string;
     /** Rutas del equipo: se pueden elegir con el diálogo del sistema. */
     browse?: NodeField['browse'];
@@ -99,7 +103,11 @@ export function ExpressionField({
     const view = useRef<EditorView | null>(null);
     const [wide, setWide] = useState(false);
     const [picking, setPicking] = useState(false);
-    const result = useMemo(() => preview(value, scope), [value, scope]);
+    // Revisar un texto largo no puede frenar a quien lo escribe.
+    const settled = useDeferredValue(value);
+    const result = useMemo(() => preview(settled, scope), [settled, scope]);
+    const json = lang === 'json';
+    const valid = useMemo(() => json && !!settled.trim() && isJsonText(settled), [json, settled]);
     const tall = multiline || json;
 
     return (
@@ -108,11 +116,11 @@ export function ExpressionField({
                 <Label htmlFor={id} className="text-[13px] font-normal text-muted-foreground">
                     <span className="whitespace-nowrap">
                         {label}
-                        {json && !!value.trim() && <JsonState label={label} valid={isJsonText(value)} />}
+                        {json && !!value.trim() && <JsonState label={label} valid={valid} />}
                     </span>
                 </Label>
                 <div className="flex items-center">
-                    {json && <FormatButton value={value} onChange={onChange} />}
+                    {valid && <FormatButton onFormat={() => onChange(formatJsonText(value) ?? value)} />}
                     {!!suggestions.length && <SuggestionsButton values={suggestions} onPick={onChange} />}
                     {browse && <BrowseButton kind={browse} value={value} onChange={onChange} />}
                     <Popover open={picking} onOpenChange={setPicking}>
@@ -155,12 +163,13 @@ export function ExpressionField({
                     onChange={onChange}
                     scope={() => current.current}
                     multiline={multiline}
-                    json={json}
+                    lang={lang}
                     placeholder={placeholder}
                     label={label}
                     viewRef={view}
                     className={cn(
                         BOX,
+                        CODE,
                         tall &&
                             'max-h-60 min-h-16 overflow-y-auto @min-[560px]/form:max-h-[26rem] @min-[560px]/form:min-h-72 [&_.cm-editor]:min-h-16',
                         invalid && INVALID
@@ -182,7 +191,7 @@ export function ExpressionField({
                         value={value}
                         onChange={onChange}
                         scope={scope}
-                        json={json}
+                        lang={lang}
                         placeholder={placeholder}
                         label={label}
                         result={result}
@@ -197,7 +206,7 @@ function WideEditor({
     value,
     onChange,
     scope,
-    json,
+    lang,
     placeholder,
     label,
     result,
@@ -205,7 +214,7 @@ function WideEditor({
     value: string;
     onChange: (value: string) => void;
     scope: ExpressionScope;
-    json: boolean;
+    lang?: string;
     placeholder?: string;
     label: string;
     result: Preview | null;
@@ -221,12 +230,12 @@ function WideEditor({
                     onChange={onChange}
                     scope={() => current.current}
                     multiline
-                    json={json}
+                    lang={lang}
                     placeholder={placeholder}
                     label={label}
                     autoFocus
                     viewRef={view}
-                    className={cn(BOX, 'min-h-0 flex-1 overflow-y-auto [&_.cm-editor]:min-h-full')}
+                    className={cn(BOX, CODE, 'min-h-0 flex-1 overflow-y-auto [&_.cm-editor]:min-h-full')}
                 />
                 <PreviewLine result={result} className="max-h-40 overflow-y-auto" />
             </div>
@@ -276,17 +285,9 @@ function JsonState({ label, valid }: { label: string; valid: boolean }) {
     return valid ? <span>{name}válido</span> : <span className="text-destructive">{name}con un error</span>;
 }
 
-function FormatButton({ value, onChange }: { value: string; onChange: (value: string) => void }) {
-    const formatted = useMemo(() => formatJsonText(value), [value]);
-    if (formatted === null) return null;
+function FormatButton({ onFormat }: { onFormat: () => void }) {
     return (
-        <Button
-            variant="ghost"
-            size="sm"
-            className="h-6 px-1.5 text-xs text-muted-foreground"
-            disabled={formatted === value}
-            onClick={() => onChange(formatted)}
-        >
+        <Button variant="ghost" size="sm" className="h-6 px-1.5 text-xs text-muted-foreground" onClick={onFormat}>
             <AlignLeft />
             Dar formato
         </Button>

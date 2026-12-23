@@ -8,7 +8,7 @@ use reqwest::{StatusCode, Version};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
-use super::curl;
+use super::{curl, graphql};
 use super::send::{cause, send, Exchange};
 use crate::engine::interpolate::to_text;
 use crate::engine::registry::{Call, Failure, NodePlugin, Output};
@@ -75,6 +75,7 @@ pub fn spec() -> NodeSpec {
                 &[
                     ("none", "Ninguno"),
                     ("json", "JSON"),
+                    ("graphql", "GraphQL"),
                     ("form", "Formulario"),
                     ("multipart", "Con archivos"),
                     ("text", "Texto"),
@@ -84,9 +85,19 @@ pub fn spec() -> NodeSpec {
             .tab("Cuerpo"),
             Field::toggle("sendBody", "Enviarlo", false)
                 .when("method", READS)
-                .unless("bodyType", ["none"])
+                // Una consulta GraphQL que se lee va en la dirección.
+                .unless("bodyType", ["none", "graphql"])
                 .help("Con GET, HEAD u OPTIONS no se envía cuerpo, pero algunas API lo piden."),
             body(Field::json("body", "JSON").example(r#"{"clave": "valor"}"#), "json"),
+            Field::multiline("graphqlQuery", "Consulta")
+                .lang("graphql")
+                .example("{ pedidos { id total } }")
+                .required()
+                .when("bodyType", ["graphql"]),
+            Field::text("graphqlOperation", "Operación")
+                .when("bodyType", ["graphql"])
+                .help("El nombre de la que se ejecuta, si la consulta trae varias. Vacío, la primera."),
+            Field::json("graphqlVariables", "Variables").example(r#"{"id": "{{vars.ID}}"}"#).when("bodyType", ["graphql"]),
             body(Field::key_value("bodyParams", "Campos"), "form"),
             body(Field::key_value_or_file("parts", "Campos y archivos"), "multipart"),
             body(Field::text("contentType", "Content-Type").placeholder("text/plain"), "text").suggestions(&[
@@ -112,6 +123,9 @@ pub fn spec() -> NodeSpec {
             .section("Respuesta")
             .help("En automático, lo que es JSON llega como datos, y un archivo (una imagen, un PDF…) en base64."),
             Field::toggle("failOnStatus", "Fallar si responde 4xx o 5xx", true),
+            Field::toggle("failOnGraphqlErrors", "Fallar si trae errores de GraphQL", true)
+                .when("bodyType", ["graphql"])
+                .help("Un servidor GraphQL puede responder 200 aunque la consulta falle."),
             Field::number("timeoutMs", "Tiempo máximo (ms)", TIMEOUT_MS).help("Con 0 espera lo que haga falta."),
             Field::toggle("followRedirects", "Seguirlas", true).section("Redirecciones"),
             Field::number("maxRedirects", "Máximo", MAX_REDIRECTS).when("followRedirects", [true]),
@@ -165,6 +179,12 @@ pub struct Config {
     #[serde(default)]
     pub body: String,
     #[serde(default)]
+    pub graphql_query: String,
+    #[serde(default)]
+    pub graphql_operation: String,
+    #[serde(default)]
+    pub graphql_variables: String,
+    #[serde(default)]
     pub body_params: Vec<Row>,
     #[serde(default)]
     pub parts: Vec<Row>,
@@ -189,6 +209,8 @@ pub struct Config {
     pub cookies: Vec<Row>,
     pub response_type: String,
     pub fail_on_status: bool,
+    #[serde(default)]
+    pub fail_on_graphql_errors: bool,
     pub follow_redirects: bool,
     #[serde(default)]
     pub max_redirects: usize,
@@ -273,12 +295,17 @@ impl NodePlugin for HttpPlugin {
         });
         let worth_repeating = status.is_server_error() || matches!(status, StatusCode::REQUEST_TIMEOUT | StatusCode::TOO_MANY_REQUESTS);
         let failed = status.is_client_error() || status.is_server_error();
+        let problem = (config.body_type == "graphql").then_some(&value["body"]).and_then(graphql::errors);
         if failed && config.fail_on_status {
+            let answer = format!("El servidor respondió {} {}", status.as_u16(), reason(status)).trim_end().to_string();
             return Err(Failure {
-                message: format!("El servidor respondió {} {}", status.as_u16(), reason(status)).trim_end().into(),
+                message: [Some(answer), problem].into_iter().flatten().collect::<Vec<_>>().join(". "),
                 output: Some(value),
                 permanent: !worth_repeating,
             });
+        }
+        if let Some(problem) = problem.filter(|_| config.fail_on_graphql_errors) {
+            return Err(Failure { output: Some(value), ..Failure::permanent(problem) });
         }
         Ok(Output { provisional: worth_repeating, ..value.into() })
     }

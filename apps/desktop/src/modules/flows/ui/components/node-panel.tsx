@@ -126,6 +126,14 @@ export function NodePanel({ id, tab }: { id: string; tab: NodeTab }) {
                 setWide(false);
                 askAi(id);
             }}
+            onSettings={
+                hasForm
+                    ? () => {
+                          setFormTab('Ajustes');
+                          arrange({ right: { kind: 'node', id, tab: 'config' } });
+                      }
+                    : undefined
+            }
             fix={
                 culprit && {
                     label: culprit.label,

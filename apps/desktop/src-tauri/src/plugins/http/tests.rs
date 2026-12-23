@@ -312,6 +312,20 @@ async fn public_sites() {
     let expired = get("https://expired.badssl.com/", json!({})).await.unwrap_err();
     assert!(expired.message.contains("no es de confianza"), "{}", expired.message);
     assert_eq!(get("https://expired.badssl.com/", json!({ "ignoreSslErrors": true })).await.unwrap()["statusCode"], 200);
+
+    let countries = |extra: Value| {
+        let mut query = json!({
+            "method": "POST", "bodyType": "graphql", "graphqlVariables": r#"{"code": "CO"}"#,
+            "graphqlQuery": "query Pais($code: ID!) { country(code: $code) { name capital } }",
+        });
+        query.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        get("https://countries.trevorblades.com/graphql", query)
+    };
+    for method in ["POST", "GET"] {
+        assert_eq!(countries(json!({ "method": method })).await.unwrap()["body"]["data"]["country"]["name"], "Colombia", "{method}");
+    }
+    let wrong = countries(json!({ "graphqlQuery": "{ nada }", "graphqlVariables": "" })).await.unwrap_err();
+    assert!(wrong.message.contains("de GraphQL") && wrong.message.contains("nada"), "{}", wrong.message);
 }
 
 #[tokio::test]
@@ -357,4 +371,57 @@ async fn cookies_come_with_the_site_that_sent_them() {
         json!([{ "name": "a", "value": "1", "domain": "b.test" }, { "name": "c", "value": "2", "domain": "127.0.0.1" }])
     );
     assert_eq!(value["request"]["headers"]["cookie"], "x=1; y=2");
+}
+
+#[tokio::test]
+async fn a_graphql_query_goes_in_the_body_or_in_the_address() {
+    let url = serve(echo).await;
+    let sent = async |extra: Value| {
+        let mut config = json!({
+            "method": "POST", "url": url, "bodyType": "graphql",
+            "graphqlQuery": "query A($id: ID!) { a(id: $id) { id } }\nmutation B { b }", "graphqlVariables": r#"{"id": "1"}"#,
+        });
+        config.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        send(&ctx(), config).await.map(|o| o.value["body"].as_str().unwrap().to_string()).map_err(|e| e.message)
+    };
+    let text = sent(json!({})).await.unwrap();
+    let (head, body) = text.split_once("\r\n\r\n").unwrap();
+    assert!(head.contains("Accept: application/graphql-response+json, ") && head.contains("Content-Type: application/json\r\n"), "{head}");
+    let body: Value = serde_json::from_str(body).unwrap();
+    assert_eq!((&body["operationName"], &body["variables"]), (&json!("A"), &json!({ "id": "1" })));
+    assert!(sent(json!({ "graphqlOperation": "B" })).await.unwrap().contains(r#""operationName":"B""#));
+
+    // Con GET, en la dirección y sin cuerpo, aunque los demás parámetros no se codifiquen.
+    let read = json!({ "method": "GET", "sendBody": true, "encodeParams": false, "queryParams": rows(&[("k", "a%20b")]) });
+    let text = sent(read).await.unwrap();
+    assert!(text.starts_with("GET /?k=a%20b&") && text.contains("variables=%7B%22id%22%3A%221%22%7D"), "{text}");
+    assert!(text.contains("query=query+A%28%24id") && text.ends_with("\r\n\r\n") && !text.contains("Content-Type"), "{text}");
+
+    assert!(sent(json!({ "method": "GET", "graphqlOperation": "B" })).await.unwrap_err().contains("mutación"));
+    assert!(sent(json!({ "graphqlOperation": "C" })).await.unwrap_err().contains("«C»"));
+    assert!(sent(json!({ "graphqlVariables": "[1]" })).await.unwrap_err().starts_with("«Variables»"));
+    // Quedó de cuando había varias: con una sola no se elige.
+    let alone = sent(json!({ "graphqlQuery": "{ a }", "graphqlOperation": "C", "graphqlVariables": "" })).await.unwrap();
+    assert!(alone.ends_with(r#"{"query":"{ a }"}"#), "{alone}");
+}
+
+#[tokio::test]
+async fn graphql_errors_fail_the_node_even_with_a_200() {
+    let url = serve(|request| {
+        let status = if request.contains("roto") { "400 Bad Request" } else { "200 OK" };
+        (status, "Content-Type: application/graphql-response+json\r\n", r#"{"data":{"a":null},"errors":[{"message":"Sin permiso","path":["a"]}]}"#.into())
+    })
+    .await;
+    let run = async |extra: Value| {
+        let mut config = json!({ "method": "POST", "url": url, "bodyType": "graphql", "graphqlQuery": "{ a }" });
+        config.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        send(&ctx(), config).await
+    };
+    let failure = run(json!({})).await.unwrap_err();
+    assert!(failure.permanent && failure.message.ends_with("Sin permiso (a)"), "{}", failure.message);
+    assert_eq!(failure.output.unwrap()["body"]["data"], json!({ "a": null }), "lo que sí llegó se conserva");
+    let broken = run(json!({ "graphqlQuery": "{ roto }" })).await.unwrap_err();
+    assert!(broken.message.starts_with("El servidor respondió 400 Bad Request. ") && broken.message.contains("Sin permiso"), "{}", broken.message);
+    assert_eq!(run(json!({ "failOnGraphqlErrors": false })).await.unwrap().value["statusCode"], 200);
+    assert!(run(json!({ "bodyType": "json", "body": "{}" })).await.is_ok(), "solo si el cuerpo es GraphQL");
 }

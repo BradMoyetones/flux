@@ -19,8 +19,10 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use tower::util::MapFutureLayer;
 
+use super::graphql;
 use super::plugin::{headers_of, Config, Row, FORM, JSON};
 use crate::engine::context::ExecutionContext;
+use crate::engine::interpolate::to_text;
 use crate::engine::registry::Failure;
 
 const AGENT: &str = concat!("Flux/", env!("CARGO_PKG_VERSION"));
@@ -232,6 +234,9 @@ fn first_url(config: &Config) -> Result<Url, String> {
         let all: Vec<_> = url.query().filter(|q| !q.is_empty()).map(String::from).into_iter().chain(written).collect();
         url.set_query(Some(&all.join("&")));
     }
+    if config.body_type == "graphql" && !config.has_body() {
+        url.query_pairs_mut().extend_pairs(graphql::parts(config, true)?.iter().map(|(name, value)| (name, to_text(value))));
+    }
     Ok(url)
 }
 
@@ -258,7 +263,8 @@ fn headers_for(config: &Config, own: bool, keeps_body: bool) -> Result<HeaderMap
     }
     // Pedirlo comprimido no sirve con un trozo: se descomprimiría a medias.
     let encoding = if headers.contains_key(RANGE) { "identity" } else { "gzip, deflate, br" };
-    let automatic = [(USER_AGENT, AGENT, config.send_user_agent), (ACCEPT, "*/*", true), (ACCEPT_ENCODING, encoding, config.send_accept_encoding)];
+    let accept = if config.body_type == "graphql" { graphql::ACCEPT } else { "*/*" };
+    let automatic = [(USER_AGENT, AGENT, config.send_user_agent), (ACCEPT, accept, true), (ACCEPT_ENCODING, encoding, config.send_accept_encoding)];
     for (header, text, _) in automatic.into_iter().filter(|(_, _, sent)| *sent) {
         headers.entry(header).or_insert(HeaderValue::from_static(text));
     }
@@ -328,6 +334,7 @@ async fn with_body(request: RequestBuilder, config: &Config) -> Result<RequestBu
     let written = Some(config.content_type.trim()).filter(|t| !t.is_empty()).map(String::from);
     let (kind, content) = match config.body_type.as_str() {
         "json" => (JSON.to_string(), config.body.clone().into_bytes()),
+        "graphql" => (JSON.to_string(), Value::Object(graphql::parts(config, false)?).to_string().into_bytes()),
         "text" => (written.unwrap_or("text/plain".into()), config.body.clone().into_bytes()),
         "form" => {
             let mut encoded = Url::parse("http://x").expect("URL fija");
