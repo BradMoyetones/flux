@@ -8,4 +8,6 @@ export const nodes = {
   connectorUsers: (connector: string) => invoke<ConnectorUse[]>('cmd_connector_users', { connector }),
   /** Configuración a partir de un texto pegado, como un comando cURL. */
   import: (nodeType: string, text: string) => invoke<Record<string, unknown>>('cmd_import_node', { nodeType, text }),
+  /** Lo contrario: el nodo como texto, con las `{{ }}` sin resolver. */
+  export: (nodeType: string, config: Record<string, unknown>) => invoke<string>('cmd_export_node', { nodeType, config }),
 };

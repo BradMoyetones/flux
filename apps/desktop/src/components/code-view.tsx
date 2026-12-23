@@ -12,8 +12,9 @@ import {
 } from '@codemirror/language';
 import { languages } from '@codemirror/language-data';
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search';
-import { Compartment, EditorState } from '@codemirror/state';
+import { Compartment, EditorState, StateEffect, StateField } from '@codemirror/state';
 import {
+    Decoration,
     drawSelection,
     EditorView,
     highlightActiveLine,
@@ -228,6 +229,35 @@ const EDITING = [
     keymap.of([indentWithTab, ...historyKeymap, ...defaultKeymap]),
 ];
 
+/** Dónde aparece un texto, sin distinguir mayúsculas. */
+export function matchesOf(text: string, query: string): number[] {
+    if (!query) return [];
+    // Con una expresión y no con `toLowerCase`, que cambia el largo de algunas letras.
+    const found = text.matchAll(new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'));
+    return Array.from(found, (m) => m.index);
+}
+
+/** Lo que se busca y la posición de la vez que se está enseñando. */
+const find = StateEffect.define<{ query: string; at?: number }>();
+const FOUND = StateField.define({
+    create: () => Decoration.none,
+    update(marks, { effects, state }) {
+        const next = effects.find((effect) => effect.is(find))?.value;
+        if (!next) return marks;
+        // shortcut: marca las primeras 5.000 veces; si hace falta más, marcar solo lo visible.
+        return Decoration.set(
+            matchesOf(state.doc.toString(), next.query)
+                .slice(0, 5000)
+                .map((at) =>
+                    Decoration.mark({
+                        class: at === next.at ? 'rounded-xs bg-warning/80 text-background' : 'rounded-xs bg-warning/35',
+                    }).range(at, at + next.query.length)
+                )
+        );
+    },
+    provide: (field) => EditorView.decorations.from(field),
+});
+
 /**
  * Un texto de solo lectura, coloreado, con plegado y búsqueda (⌘F). Ocupa el alto de su padre y tiene su scroll.
  * `lang`: un nombre o alias de `@codemirror/language-data`; el lenguaje se carga la primera vez que hace falta.
@@ -236,11 +266,17 @@ export function CodeView({
     value,
     lang,
     wrap = false,
+    query = '',
+    match = 0,
     className,
 }: {
     value: string;
     lang: string;
     wrap?: boolean;
+    /** Lo que se busca desde fuera: se marca donde aparezca. */
+    query?: string;
+    /** Cuál de las veces que aparece se enseña. */
+    match?: number;
     className?: string;
 }) {
     const host = useRef<HTMLDivElement>(null);
@@ -259,7 +295,7 @@ export function CodeView({
         editor.setState(
             EditorState.create({
                 doc: value,
-                extensions: [BASE, wrap ? EditorView.lineWrapping : [], language.of([])],
+                extensions: [BASE, FOUND, wrap ? EditorView.lineWrapping : [], language.of([])],
             })
         );
         let current = true;
@@ -271,6 +307,18 @@ export function CodeView({
             current = false;
         };
     }, [value, lang, wrap]);
+
+    useEffect(() => {
+        const editor = view.current;
+        if (!editor) return;
+        const at = matchesOf(editor.state.doc.toString(), query)[match];
+        editor.dispatch({
+            effects: [
+                find.of({ query, at }),
+                ...(at === undefined ? [] : [EditorView.scrollIntoView(at, { y: 'center' })]),
+            ],
+        });
+    }, [value, lang, wrap, query, match]);
 
     return <div ref={host} className={cn('h-full min-h-0 overflow-hidden select-text', className)} />;
 }

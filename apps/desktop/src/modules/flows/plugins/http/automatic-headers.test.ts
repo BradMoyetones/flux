@@ -1,0 +1,55 @@
+import { describe, expect, it } from 'vitest';
+import { automaticHeaders, sendsBody } from './automatic-headers';
+
+const base = {
+    method: 'POST',
+    headers: [],
+    cookies: [],
+    authType: 'none',
+    bodyType: 'none',
+    persistCookies: true,
+    sendUserAgent: true,
+    sendAcceptEncoding: true,
+};
+const row = (key: string, value: string) => ({ key, value, enabled: true });
+const shown = (config: object) =>
+    automaticHeaders({ ...base, ...config }, 'Flux/1').map(
+        (h) => `${h.name}: ${h.value}${h.state === 'sent' ? '' : ` (${h.state})`}`
+    );
+
+describe('cabeceras automáticas', () => {
+    it('son las que envía el motor con esa configuración', () => {
+        expect(shown({})).toEqual([
+            'Cookie: las de la sesión',
+            'User-Agent: Flux/1',
+            'Accept: */*',
+            'Accept-Encoding: gzip, deflate, br',
+        ]);
+        expect(
+            shown({
+                authType: 'bearer',
+                token: 'clave',
+                bodyType: 'json',
+                cookies: [row('a', '1')],
+                sendUserAgent: false,
+                headers: [row('accept', 'x'), row('authorization', 'y'), row('content-type', 'z')],
+            })
+        ).toEqual([
+            'Authorization: Bearer ••••',
+            'Content-Type: application/json (own)',
+            'Cookie: a=1',
+            'User-Agent: Flux/1 (off)',
+            'Accept: */* (own)',
+            'Accept-Encoding: gzip, deflate, br',
+        ]);
+    });
+
+    it('con GET el cuerpo solo cuenta si se pide', () => {
+        const get = { ...base, method: 'GET', bodyType: 'json' };
+        expect([
+            sendsBody(get),
+            sendsBody({ ...get, sendBody: true }),
+            sendsBody({ ...get, method: 'PROPFIND' }),
+        ]).toEqual([false, true, true]);
+    });
+});

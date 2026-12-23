@@ -22,6 +22,8 @@ export const system = {
   type: () => type(),
   /** La dirección desde la que se ve una página, sin scripts y con su propio CSP. */
   preview: async (html: string) => convertFileSrc(String(await invoke<number>('cmd_preview_html', { html })), 'flux-preview'),
+  /** Pregunta dónde y guarda el texto en un archivo. `false` si no se eligió ninguno. */
+  saveText: (name: string, text: string) => invoke<boolean>('cmd_save_text', { name, text }),
   /** Abre un enlace en el navegador del sistema. */
   openUrl: (url: string) => invoke<void>('plugin:opener|open_url', { url }),
   /** Muestra un archivo en el explorador del sistema. */

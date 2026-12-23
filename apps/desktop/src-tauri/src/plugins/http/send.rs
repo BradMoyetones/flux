@@ -1,7 +1,6 @@
 //! Envía una petición paso a paso, como un navegador: responde al reto de Digest, sigue cada
 //! redirección con sus cookies y anota cuánto tarda cada parte.
 
-use std::collections::BTreeMap;
 use std::error::Error;
 use std::io;
 use std::sync::{Arc, Mutex};
@@ -16,6 +15,7 @@ use reqwest::header::{
     REFERER, SET_COOKIE, USER_AGENT, WWW_AUTHENTICATE,
 };
 use reqwest::{multipart, redirect, Client, Method, Proxy, Request, RequestBuilder, Response, StatusCode, Url};
+use serde::Serialize;
 use serde_json::{json, Value};
 use tower::util::MapFutureLayer;
 
@@ -49,6 +49,14 @@ impl Resolve for TimedDns {
     }
 }
 
+/// Una cookie que envió un servidor.
+#[derive(Serialize)]
+pub struct Received {
+    pub name: String,
+    pub value: String,
+    pub domain: String,
+}
+
 /// La última respuesta y cómo se llegó a ella.
 pub struct Exchange {
     /// Sin leer todavía el cuerpo.
@@ -57,7 +65,7 @@ pub struct Exchange {
     pub request: Value,
     pub redirects: Vec<Value>,
     /// Las que llegaron, también en las redirecciones.
-    pub cookies: BTreeMap<String, String>,
+    pub received: Vec<Received>,
     pub dns: Duration,
     pub connect: Duration,
     pub wait: Duration,
@@ -73,15 +81,15 @@ pub async fn send(config: &Config, ctx: &ExecutionContext) -> Result<Exchange, F
     let session = config.persist_cookies.then(|| ctx.cookie_jar.as_ref());
     let limit = (config.timeout_ms > 0).then(|| Duration::from_millis(config.timeout_ms));
 
-    let (mut keeps_body, mut referer, mut digest) = (true, None, None);
+    let (mut keeps_body, mut referer, mut digest) = (config.has_body(), None, None);
     let mut refused: Option<Failure> = None;
-    let (mut redirects, mut cookies) = (Vec::new(), BTreeMap::new());
+    let (mut redirects, mut received) = (Vec::new(), Vec::new());
     let started = Instant::now();
     loop {
         // Al cambiar de sitio, las claves del primero no van con la petición.
         let own = same_site(&first, &url);
         let mut headers = headers_for(config, own, keeps_body).map_err(Failure::permanent)?;
-        if let Some(cookie) = cookies_for(config, own, session, &url, &cookies, &headers) {
+        if let Some(cookie) = cookies_for(config, own, session, &url, &received, &headers).map_err(Failure::permanent)? {
             headers.insert(COOKIE, cookie);
         }
         for (name, value) in [(REFERER, &referer), (AUTHORIZATION, &digest)] {
@@ -110,7 +118,7 @@ pub async fn send(config: &Config, ctx: &ExecutionContext) -> Result<Exchange, F
             }
             Err(error) => return Err(refused.unwrap_or_else(|| explain(&error, config, ctx))),
         };
-        keep_cookies(&response, &url, session, &mut cookies);
+        keep_cookies(&response, &url, session, &mut received);
 
         if response.status() == StatusCode::UNAUTHORIZED && config.auth_type == "digest" && digest.is_none() && (own || config.keep_auth) {
             if let Some(answer) = answer_digest(&response, config, &method, &url) {
@@ -128,7 +136,7 @@ pub async fn send(config: &Config, ctx: &ExecutionContext) -> Result<Exchange, F
                 response,
                 request: sent,
                 redirects,
-                cookies,
+                received,
                 dns: times.dns,
                 connect: times.connect.saturating_sub(times.dns),
                 wait: started.elapsed().saturating_sub(times.connect),
@@ -184,6 +192,10 @@ fn client_for(config: &Config, system: bool, clock: &Clock) -> Result<Client, St
                 connection
             }
         }));
+    // Un cliente que descomprime pide siempre la respuesta comprimida.
+    if !config.send_accept_encoding && !config.headers.iter().any(|h| h.key.eq_ignore_ascii_case(ACCEPT_ENCODING.as_str())) {
+        client = client.no_gzip().no_brotli().no_deflate();
+    }
     client = if system { client.tls_backend_native() } else { client.tls_backend_rustls() };
     client = match config.http_version.as_str() {
         "http1" => client.http1_only(),
@@ -246,7 +258,8 @@ fn headers_for(config: &Config, own: bool, keeps_body: bool) -> Result<HeaderMap
     }
     // Pedirlo comprimido no sirve con un trozo: se descomprimiría a medias.
     let encoding = if headers.contains_key(RANGE) { "identity" } else { "gzip, deflate, br" };
-    for (header, text) in [(USER_AGENT, AGENT), (ACCEPT, "*/*"), (ACCEPT_ENCODING, encoding)] {
+    let automatic = [(USER_AGENT, AGENT, config.send_user_agent), (ACCEPT, "*/*", true), (ACCEPT_ENCODING, encoding, config.send_accept_encoding)];
+    for (header, text, _) in automatic.into_iter().filter(|(_, _, sent)| *sent) {
         headers.entry(header).or_insert(HeaderValue::from_static(text));
     }
     if own || config.keep_auth {
@@ -265,36 +278,46 @@ fn headers_for(config: &Config, own: bool, keeps_body: bool) -> Result<HeaderMap
     Ok(headers)
 }
 
-/// Las cookies escritas a mano van en lugar de las de la sesión, salvo las que el servidor cambie por el camino.
+/// Las cookies escritas a mano (en su tabla o en una cabecera) van en lugar de las de la sesión, salvo
+/// las que el servidor cambie por el camino.
 fn cookies_for(
     config: &Config,
     own: bool,
     session: Option<&Jar>,
     url: &Url,
-    received: &BTreeMap<String, String>,
+    received: &[Received],
     headers: &HeaderMap,
-) -> Option<HeaderValue> {
-    if headers.contains_key(COOKIE) && config.raw_cookies.trim().is_empty() {
-        return None;
-    }
+) -> Result<Option<HeaderValue>, String> {
     let of_session = session.and_then(|jar| jar.cookies(url));
-    if config.raw_cookies.trim().is_empty() || !own {
-        return of_session;
+    if !own {
+        // Una cabecera que llega aquí es porque se pidió enviarla también a otros sitios.
+        return Ok(of_session.filter(|_| !headers.contains_key(COOKIE)));
+    }
+    let in_header = headers.get_all(COOKIE).iter().map(|value| String::from_utf8_lossy(value.as_bytes()).into_owned());
+    let in_table = config.cookies.iter().map(Row::pair).map(|(name, value)| format!("{name}={value}"));
+    let written = in_header.chain(in_table).collect::<Vec<_>>().join("; ");
+    if written.is_empty() {
+        return Ok(of_session);
     }
     let of_session = of_session.as_ref().and_then(|c| c.to_str().ok()).unwrap_or_default();
     let named = |pair: &str| pair.split('=').next().unwrap_or_default().trim().to_string();
-    let changed: Vec<_> = of_session.split("; ").filter(|pair| received.contains_key(&named(pair))).collect();
-    let written = config.raw_cookies.split(';').map(str::trim).filter(|pair| !pair.is_empty());
+    let changed: Vec<_> = of_session.split("; ").filter(|pair| received.iter().any(|c| c.name == named(pair))).collect();
+    let written = written.split(';').map(str::trim).filter(|pair| !pair.is_empty());
     let kept = written.filter(|pair| !changed.iter().any(|new| named(new) == named(pair)));
-    HeaderValue::from_str(&kept.chain(changed.iter().copied()).collect::<Vec<_>>().join("; ")).ok()
+    HeaderValue::from_bytes(kept.chain(changed.iter().copied()).collect::<Vec<_>>().join("; ").as_bytes())
+        .map(Some)
+        .map_err(|_| "Las cookies no pueden tener saltos de línea".into())
 }
 
-fn keep_cookies(response: &Response, url: &Url, session: Option<&Jar>, received: &mut BTreeMap<String, String>) {
+fn keep_cookies(response: &Response, url: &Url, session: Option<&Jar>, received: &mut Vec<Received>) {
     let headers = response.headers().get_all(SET_COOKIE);
     for cookie in headers.iter().filter_map(|h| h.to_str().ok()) {
-        if let Some((name, value)) = cookie.split(';').next().unwrap_or_default().split_once('=') {
-            received.insert(name.trim().to_string(), value.trim().to_string());
-        }
+        let mut parts = cookie.split(';').map(|part| part.split_once('=').map(|(name, value)| (name.trim(), value.trim())));
+        let Some((name, value)) = parts.next().flatten() else { continue };
+        let domain = parts.flatten().find(|(key, _)| key.eq_ignore_ascii_case("domain")).map(|(_, domain)| domain.trim_start_matches('.'));
+        let domain = domain.filter(|d| !d.is_empty()).or(url.host_str()).unwrap_or_default().to_string();
+        received.retain(|c| c.name != name || c.domain != domain);
+        received.push(Received { name: name.to_string(), value: value.to_string(), domain });
     }
     if let Some(session) = session {
         session.set_cookies(&mut headers.iter(), url);

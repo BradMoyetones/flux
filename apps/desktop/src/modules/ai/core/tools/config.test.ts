@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import type { NodeField } from '@flux/api';
 import { applyConfig } from './config';
 
-const base = { label: '', required: false, help: null, placeholder: null, example: false, browse: null, section: null, when: [] };
+const base = { label: '', required: false, help: null, placeholder: null, example: false, browse: null, suggestions: [], tab: null, section: null, when: [] };
 const fields: NodeField[] = [
-    { ...base, key: 'method', kind: 'select', default: 'GET', retired: [], options: [{ value: 'GET', label: 'GET' }, { value: 'POST', label: 'POST' }] },
+    { ...base, key: 'method', kind: 'select', default: 'GET', retired: [], open: false, options: [{ value: 'GET', label: 'GET' }, { value: 'POST', label: 'POST' }] },
     { ...base, key: 'url', label: 'URL', kind: 'text', multiline: false, default: '', required: true },
-    { ...base, key: 'body', kind: 'json', default: '', when: [{ key: 'method', values: ['POST'], negate: false }] },
+    { ...base, key: 'body', kind: 'json', default: '', when: [{ key: 'method', values: ['POST'], negate: false, or: [] }] },
     { ...base, key: 'headers', kind: 'keyValue', files: false, default: [] },
     { ...base, key: 'token', kind: 'secret', default: '' },
     { ...base, key: 'retries', kind: 'number', min: 0, default: 0 },

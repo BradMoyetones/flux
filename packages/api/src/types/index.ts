@@ -100,7 +100,7 @@ export type NodeFieldKind =
   | { kind: 'number'; min: number }
   | { kind: 'dateTime' }
   | { kind: 'toggle' }
-  | { kind: 'select'; options: NodeFieldChoice[]; retired: NodeFieldChoice[] }
+  | { kind: 'select'; options: NodeFieldChoice[]; retired: NodeFieldChoice[]; /** También vale otro valor, escrito a mano. */ open: boolean }
   | { kind: 'keyValue'; files: boolean }
   /** Los datos de entrada del flujo elegido en el campo `workflow`. Se guardan como `keyValue`. */
   | { kind: 'workflowInputs'; workflow: string }
@@ -130,6 +130,8 @@ export interface KeyValueRow {
   enabled: boolean;
   /** `value` es la ruta de un archivo. */
   file?: boolean;
+  /** Una nota para quien lo edita: no se usa al ejecutar. */
+  description?: string;
 }
 
 export type NodeField = NodeFieldKind & {
@@ -143,11 +145,23 @@ export type NodeField = NodeFieldKind & {
   example: boolean;
   /** Rutas del equipo: se ofrece elegirlas. `files`, varias, una por línea. */
   browse: 'file' | 'files' | 'folder' | null;
+  /** Valores habituales que se ofrecen al escribir. */
+  suggestions: string[];
+  /** Este campo abre una pestaña con este título. Los de antes de la primera van encima de todas. */
+  tab: string | null;
   /** Este campo abre un grupo con este título. */
   section: string | null;
   /** El campo existe solo si se cumplen todas. */
-  when: { key: string; values: unknown[]; negate: boolean }[];
+  when: FieldCondition[];
 };
+
+export interface FieldCondition {
+  key: string;
+  values: unknown[];
+  negate: boolean;
+  /** Si no se cumple, basta con que se cumpla alguna de estas. */
+  or: FieldCondition[];
+}
 
 /** Un tipo de nodo, tal como lo describe Rust (`engine/spec.rs`). */
 export interface NodeSpec {
@@ -164,7 +178,7 @@ export interface NodeSpec {
   /** El campo `cases` que añade una salida por cada caso, delante de `outputs`. */
   outputsFrom: string | null;
   /** El nodo se puede rellenar pegando un texto (`api.nodes.import`). */
-  import: { label: string; placeholder: string } | null;
+  import: { label: string; placeholder: string; help: string; /** Copiar el nodo como ese texto (`api.nodes.export`). */ export: string } | null;
   /** El servicio con cuentas que usa, y en qué campo va la cuenta. */
   connector: { id: string; account: string } | null;
   /** Hace algo fuera de Flux (llama a una web, envía un mensaje): probarlo tiene efectos. */

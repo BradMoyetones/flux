@@ -1,4 +1,4 @@
-import type { NodeField, NodeSpec } from '@flux/api';
+import type { FieldCondition, NodeField, NodeSpec } from '@flux/api';
 import { GLOBALS } from '@/modules/flows/plugins/expression/scope';
 import { shortcutText } from '@/shared/shortcuts';
 
@@ -89,9 +89,12 @@ export function describeField(field: NodeField): string {
         parts.push(`default ${JSON.stringify(field.default)}`);
     }
     if (field.when.length) {
-        const conditions = field.when.map(
-            (c) => `${c.key} ${c.negate ? 'is not' : 'is'} ${c.values.map((v) => JSON.stringify(v)).join(' or ')}`
-        );
+        const written = (c: FieldCondition): string =>
+            [
+                `${c.key} ${c.negate ? 'is not' : 'is'} ${c.values.map((v) => JSON.stringify(v)).join(' or ')}`,
+                ...c.or.map(written),
+            ].join(', or ');
+        const conditions = field.when.map((c) => (c.or.length ? `(${written(c)})` : written(c)));
         parts.push(`only when ${conditions.join(' and ')}`);
     }
     return parts.join('; ') + (field.help ? `. ${field.help}` : '');
@@ -112,7 +115,7 @@ function kindOf(field: NodeField): string {
         case 'toggle':
             return 'true or false';
         case 'select':
-            return `one of ${field.options.map((o) => `"${o.value}" (${o.label})`).join(', ')}`;
+            return `one of ${field.options.map((o) => `"${o.value}" (${o.label})`).join(', ')}${field.open ? ', or any other value' : ''}`;
         case 'keyValue':
             return field.files
                 ? 'list of {key, value}; with file: true, value is the path of a file'

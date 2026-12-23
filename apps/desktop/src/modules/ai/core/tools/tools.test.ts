@@ -39,7 +39,7 @@ vi.mock('@flux/api', () => ({
     },
 }));
 
-const base = { label: '', required: false, help: null, placeholder: null, example: false, browse: null, section: null, when: [] };
+const base = { label: '', required: false, help: null, placeholder: null, example: false, browse: null, suggestions: [], tab: null, section: null, when: [] };
 const spec = (type: string, fields: NodeField[], extra: Partial<NodeSpec> = {}): NodeSpec => ({
     type,
     label: type,
@@ -64,7 +64,7 @@ const spec = (type: string, fields: NodeField[], extra: Partial<NodeSpec> = {}):
             kind: 'select',
             default: 'stop',
             options: ['stop', 'continue', 'branch'].map((value) => ({ value, label: value })),
-            retired: [],
+            retired: [], open: false,
         },
     ],
     ...extra,
@@ -78,7 +78,7 @@ const specs = [
             { ...base, key: 'headers', label: 'Cabeceras', kind: 'keyValue', files: false, default: null },
             { ...base, key: 'follow', label: 'Seguir', kind: 'toggle', default: null },
         ],
-        { external: true, import: { label: 'Importar cURL', placeholder: '' } }
+        { external: true, import: { label: 'Importar cURL', placeholder: '', help: '', export: '' } }
     ),
     spec('script', [{ ...base, key: 'code', label: 'Código', kind: 'code', multiline: true, default: '' }], { external: true }),
     spec('if', [{ ...base, key: 'left', label: 'Valor', kind: 'text', multiline: false, default: '' }], {

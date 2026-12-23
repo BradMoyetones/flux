@@ -40,6 +40,10 @@ pub const DONE: &str = "done";
 pub struct Import {
     pub label: &'static str,
     pub placeholder: &'static str,
+    /// De dónde sale ese texto.
+    pub help: &'static str,
+    /// Lo contrario: copiar el nodo como ese texto (`NodePlugin::export`).
+    pub export: &'static str,
 }
 
 /// El servicio con cuentas que usa un nodo. Se conecta en Ajustes › Conexiones.
@@ -107,6 +111,10 @@ pub struct Field {
     /// El placeholder es un ejemplo, no lo que pasa si se deja vacío: la app lo muestra como «p. ej. …».
     pub example: bool,
     pub browse: Option<Browse>,
+    /// Valores habituales que la app ofrece al escribir.
+    pub suggestions: &'static [&'static str],
+    /// Este campo abre una pestaña con este título. Los de antes de la primera van encima de todas.
+    pub tab: Option<&'static str>,
     /// Este campo abre un grupo con este título.
     pub section: Option<&'static str>,
     /// El campo existe solo si se cumplen todas.
@@ -126,7 +134,8 @@ pub enum FieldKind {
     DateTime,
     Toggle,
     /// `retired`: opciones que ya no se ofrecen, pero siguen valiendo en los flujos que las usan.
-    Select { options: Vec<Choice>, retired: Vec<Choice> },
+    /// `open`: también vale uno que no esté en la lista.
+    Select { options: Vec<Choice>, retired: Vec<Choice>, open: bool },
     /// Lista ordenada de `{ key, value, enabled }`. Con `files`, `file: true` indica que el
     /// valor es la ruta de un archivo.
     KeyValue { files: bool },
@@ -157,6 +166,14 @@ pub struct Condition {
     pub values: Vec<Value>,
     /// Se cumple cuando el valor NO es ninguno de `values`.
     pub negate: bool,
+    /// Si no se cumple, basta con que se cumpla alguna de estas.
+    pub or: Vec<Condition>,
+}
+
+impl Condition {
+    fn holds(&self, fields: &[Field], config: &Map<String, Value>) -> bool {
+        self.values.contains(value(fields, self.key, config)) != self.negate || self.or.iter().any(|c| c.holds(fields, config))
+    }
 }
 
 fn choices(options: &[(&'static str, &'static str)]) -> Vec<Choice> {
@@ -175,6 +192,8 @@ impl Field {
             placeholder: None,
             example: false,
             browse: None,
+            suggestions: &[],
+            tab: None,
             section: None,
             when: Vec::new(),
         }
@@ -215,7 +234,7 @@ impl Field {
 
     /// Empieza en la primera opción.
     pub fn select(key: &'static str, label: &'static str, options: &[(&'static str, &'static str)]) -> Self {
-        Self::new(key, label, FieldKind::Select { options: choices(options), retired: Vec::new() }, options[0].0)
+        Self::new(key, label, FieldKind::Select { options: choices(options), retired: Vec::new(), open: false }, options[0].0)
     }
 
     pub fn key_value(key: &'static str, label: &'static str) -> Self {
@@ -275,6 +294,24 @@ impl Field {
         self
     }
 
+    pub fn suggestions(mut self, values: &'static [&'static str]) -> Self {
+        self.suggestions = values;
+        self
+    }
+
+    pub fn tab(mut self, title: &'static str) -> Self {
+        self.tab = Some(title);
+        self
+    }
+
+    /// Un selector que también admite otro valor, escrito a mano.
+    pub fn open(mut self) -> Self {
+        if let FieldKind::Select { open, .. } = &mut self.kind {
+            *open = true;
+        }
+        self
+    }
+
     pub fn section(mut self, title: &'static str) -> Self {
         self.section = Some(title);
         self
@@ -296,7 +333,14 @@ impl Field {
     }
 
     fn condition<V: Into<Value>, const N: usize>(mut self, key: &'static str, values: [V; N], negate: bool) -> Self {
-        self.when.push(Condition { key, values: values.map(Into::into).to_vec(), negate });
+        self.when.push(Condition { key, values: values.map(Into::into).to_vec(), negate, or: Vec::new() });
+        self
+    }
+
+    /// Otra forma de cumplir la última condición.
+    pub fn or<V: Into<Value>, const N: usize>(mut self, key: &'static str, values: [V; N]) -> Self {
+        let other = Condition { key, values: values.map(Into::into).to_vec(), negate: false, or: Vec::new() };
+        self.when.last_mut().expect("`or` va detrás de una condición").or.push(other);
         self
     }
 }
@@ -312,7 +356,12 @@ fn value<'a>(fields: &'a [Field], key: &str, config: &'a Map<String, Value>) -> 
 /// Campos que existen con esta configuración. Dos campos pueden compartir clave si sus
 /// condiciones se excluyen.
 pub fn active_fields<'a>(fields: &'a [Field], config: &'a Map<String, Value>) -> impl Iterator<Item = &'a Field> {
-    fields.iter().filter(move |f| f.when.iter().all(|c| c.values.contains(value(fields, c.key, config)) != c.negate))
+    fields.iter().filter(move |f| f.when.iter().all(|c| c.holds(fields, config)))
+}
+
+/// Los campos que existen con esta configuración, con su valor inicial si faltan y las `{{ }}` sin resolver.
+pub fn with_defaults(fields: &[Field], config: &Map<String, Value>) -> Map<String, Value> {
+    active_fields(fields, config).map(|f| (f.key.to_string(), value(fields, f.key, config).clone())).collect()
 }
 
 /// Lo que se puede ajustar en cualquier nodo que no sea un disparador.
@@ -343,7 +392,7 @@ impl NodeSpec {
     #[cfg(test)]
     pub fn mistakes(&self) -> Vec<String> {
         let known = |key: &str| self.fields.iter().any(|f| f.key == key);
-        let conditions = self.fields.iter().flat_map(|f| &f.when).map(|c| c.key);
+        let conditions = self.fields.iter().flat_map(|f| &f.when).flat_map(|c| std::iter::once(c).chain(&c.or)).map(|c| c.key);
         conditions
             .chain(self.summary.iter().copied())
             .chain(self.outputs_from)

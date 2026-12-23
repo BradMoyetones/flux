@@ -134,7 +134,7 @@ async fn what_is_written_is_what_is_sent() {
 
     let text = sent(json!({
         "method": "POST", "bodyType": "json", "body": "{}", "headers": rows(&[("content-type", "application/vnd.api+json")]),
-        "authType": "apiKey", "apiKeyName": "clave", "apiKeyValue": "s3", "apiKeyIn": "query", "rawCookies": "a=1",
+        "authType": "apiKey", "apiKeyName": "clave", "apiKeyValue": "s3", "apiKeyIn": "query", "cookies": rows(&[("a", "1")]),
     }))
     .await;
     assert!(text.starts_with("POST /?clave=s3 ") && text.contains("Cookie: a=1") && text.ends_with("{}"), "{text}");
@@ -171,7 +171,7 @@ async fn a_redirect_is_followed_like_a_browser_does() {
     let sent = |path: &str, extra: Value| {
         let mut config = json!({
             "method": "POST", "url": format!("{url}{path}"), "bodyType": "json", "body": "{}",
-            "authType": "bearer", "token": "s3creta", "rawCookies": "a=1",
+            "authType": "bearer", "token": "s3creta", "cookies": rows(&[("a", "1")]),
         });
         config.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
         async move { send(&ctx(), config).await.unwrap().value }
@@ -300,4 +300,49 @@ async fn public_sites() {
     let expired = get("https://expired.badssl.com/", json!({})).await.unwrap_err();
     assert!(expired.message.contains("no es de confianza"), "{}", expired.message);
     assert_eq!(get("https://expired.badssl.com/", json!({ "ignoreSslErrors": true })).await.unwrap()["statusCode"], 200);
+}
+
+#[tokio::test]
+async fn a_body_goes_with_get_only_if_asked() {
+    let url = serve(echo).await;
+    let sent = async |config: Value| {
+        let mut config = config;
+        config["url"] = json!(url);
+        send(&ctx(), config).await.map(|o| o.value["body"].as_str().unwrap().to_string())
+    };
+    // Lo que quedó escrito de cuando era un POST ni se envía ni se comprueba.
+    let left = json!({ "bodyType": "json", "body": r#"{"a": {{no.existe}}}"#, "contentType": "x/y" });
+    let quiet = sent(left.clone()).await.unwrap();
+    assert!(quiet.ends_with("\r\n\r\n") && !quiet.to_lowercase().contains("content-type"), "{quiet}");
+    assert!(sent(json!({ "bodyType": "binary" })).await.is_ok(), "falta el archivo, pero no hace falta");
+
+    let mut asked = left;
+    asked["sendBody"] = json!(true);
+    assert!(sent(asked.clone()).await.is_err());
+    asked["body"] = json!(r#"{"a": 1}"#);
+    let sent_body = sent(asked).await.unwrap();
+    assert!(sent_body.starts_with("GET ") && sent_body.ends_with(r#"{"a": 1}"#), "{sent_body}");
+
+    let own = sent(json!({ "method": "PROPFIND", "bodyType": "text", "body": "hola" })).await.unwrap();
+    assert!(own.starts_with("PROPFIND ") && own.ends_with("hola"), "{own}");
+}
+
+#[tokio::test]
+async fn automatic_headers_can_be_left_out() {
+    let url = serve(echo).await;
+    let quiet = send(&ctx(), json!({ "url": url, "sendUserAgent": false, "sendAcceptEncoding": false })).await.unwrap();
+    let text = quiet.value["body"].as_str().unwrap().to_lowercase();
+    assert!(!text.contains("user-agent") && !text.contains("accept-encoding"), "{text}");
+}
+
+#[tokio::test]
+async fn cookies_come_with_the_site_that_sent_them() {
+    let url = serve(|_| ("200 OK", "Set-Cookie: a=1; Domain=.b.test; Path=/\r\nSet-Cookie: c=2\r\n", String::new())).await;
+    let value = send(&ctx(), json!({ "url": url, "headers": rows(&[("Cookie", "x=1")]), "cookies": rows(&[("y", "2")]) })).await.unwrap().value;
+    assert_eq!(value["cookies"], json!({ "a": "1", "c": "2" }));
+    assert_eq!(
+        value["cookieList"],
+        json!([{ "name": "a", "value": "1", "domain": "b.test" }, { "name": "c", "value": "2", "domain": "127.0.0.1" }])
+    );
+    assert_eq!(value["request"]["headers"]["cookie"], "x=1; y=2");
 }

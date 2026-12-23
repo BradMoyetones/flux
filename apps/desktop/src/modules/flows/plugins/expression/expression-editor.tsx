@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { history, historyKeymap, defaultKeymap } from '@codemirror/commands';
 import { LanguageDescription, syntaxHighlighting } from '@codemirror/language';
 import { languages } from '@codemirror/language-data';
-import { Compartment, EditorState } from '@codemirror/state';
+import { Compartment, EditorState, Transaction } from '@codemirror/state';
 import { drawSelection, EditorView, keymap, placeholder as hint } from '@codemirror/view';
 import { cn } from 'cn';
 import { highlight } from '@/components/code-view';
@@ -133,7 +133,9 @@ export function ExpressionEditor({
                         'aria-multiline': String(multiline || json),
                     }),
                     EditorView.updateListener.of((update) => {
-                        if (update.docChanged) changed.current(update.state.doc.toString());
+                        // Lo que llega de fuera no lo ha escrito nadie aquí.
+                        const outside = update.transactions.some((tr) => tr.annotation(Transaction.remote));
+                        if (update.docChanged && !outside) changed.current(update.state.doc.toString());
                     }),
                 ],
             }),
@@ -155,7 +157,10 @@ export function ExpressionEditor({
     useEffect(() => {
         const editor = view.current;
         if (editor && editor.state.doc.toString() !== value) {
-            editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: value } });
+            editor.dispatch({
+                changes: { from: 0, to: editor.state.doc.length, insert: value },
+                annotations: Transaction.remote.of(true),
+            });
         }
     }, [value]);
 

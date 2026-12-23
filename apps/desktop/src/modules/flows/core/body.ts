@@ -60,6 +60,10 @@ const FORMATTERS: Record<string, (text: string) => string> = {
 
 export const canFormat = (lang: string) => lang in FORMATTERS;
 
+/** La extensión con la que se guarda un texto de ese lenguaje. */
+export const extensionOf = (lang: string) =>
+    LanguageDescription.matchLanguageName(languages, lang)?.extensions[0] ?? 'txt';
+
 /** El texto bien sangrado. Si no se puede, tal cual. */
 export function pretty(text: string, lang: string): string {
     try {
@@ -81,7 +85,22 @@ export interface Response {
     url?: string;
     durationMs?: number;
     headers: Record<string, string>;
+    statusText?: string;
+    httpVersion?: string;
+    sizeBytes?: number;
+    timings?: { dnsMs: number; connectMs: number; waitMs: number; downloadMs: number };
     cookies?: unknown;
+    /** Las mismas cookies, con el sitio que envió cada una. */
+    cookieList?: { name: string; value: string; domain: string }[];
+    redirects?: {
+        statusCode: number;
+        method: string;
+        url: string;
+        headers: Record<string, string>;
+        durationMs: number;
+    }[];
+    /** Lo que se envió, con las claves tapadas. */
+    request?: { method: string; url: string; headers: Record<string, string> };
     body: unknown;
 }
 
@@ -97,8 +116,8 @@ export function withBase(html: string, url: string): string {
     return head ? html.replace(head[0], head[0] + base) : base + html;
 }
 
-export function bytes(text: string): string {
-    const size = new TextEncoder().encode(text).length;
+export function bytes(text: string | number): string {
+    const size = typeof text === 'number' ? text : new TextEncoder().encode(text).length;
     if (size < 1024) return `${size} B`;
     if (size < 1024 * 1024) return `${Math.round(size / 1024)} KB`;
     return `${(size / 1024 / 1024).toFixed(1).replace('.', ',')} MB`;

@@ -1,6 +1,7 @@
 import { useId, useState, type ReactNode } from 'react';
 import { ChevronRight } from 'lucide-react';
 import type { CaseRow, KeyValueRow, NodeField, ShapeRow } from '@flux/api';
+import { cn } from 'cn';
 import { Input } from '@flux/ui/input';
 import { Label } from '@flux/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@flux/ui/select';
@@ -8,7 +9,7 @@ import { Switch } from '@flux/ui/switch';
 import { AccountField } from '@/modules/connections/account-field';
 import { CONNECTORS } from '@/modules/connections/connectors';
 import { CasesField } from '../ui/components/cases-field';
-import { KeyValueBuilder } from '../ui/components/key-value-builder';
+import { KeyValueTable } from '../ui/components/key-value-table';
 import { ShapeField } from '../ui/components/shape-field';
 import { AiModelField } from './ai-model-field';
 import { CodeField } from './code-field';
@@ -123,6 +124,10 @@ interface FieldProps {
     config: Config;
     /** Por qué no vale lo que tiene. */
     problem?: string;
+    /** `stacked`: el control, debajo de su nombre. `inline`: al lado, como una opción de una lista. */
+    layout?: 'stacked' | 'inline';
+    /** Si se da, un botón para volver al valor inicial. */
+    onReset?: () => void;
     onChange: (patch: Config) => void;
 }
 
@@ -135,8 +140,8 @@ const hintOf = (field: NodeField) =>
 /** Los controles cortos van en la misma línea que su nombre. */
 const SHORT = ['toggle', 'select', 'number', 'dateTime'];
 
-function FieldRow(props: FieldProps) {
-    const { field, value, config, problem, onChange } = props;
+export function FieldRow(props: FieldProps) {
+    const { field, value, config, problem, layout, onReset, onChange } = props;
     const invalid = problem !== undefined;
     const id = useId();
     const help = (
@@ -148,7 +153,7 @@ function FieldRow(props: FieldProps) {
 
     if (field.kind === 'keyValue') {
         return (
-            <KeyValueBuilder
+            <KeyValueTable
                 label={field.label}
                 rows={Array.isArray(value) ? (value as KeyValueRow[]) : []}
                 files={field.files}
@@ -200,7 +205,7 @@ function FieldRow(props: FieldProps) {
         );
     }
     // El texto y el JSON aceptan `{{ }}`: llevan su propio encabezado, con «Datos» y «Ampliar».
-    if (field.kind === 'text' || field.kind === 'json') {
+    if (field.kind === 'json' || (field.kind === 'text' && layout !== 'inline')) {
         return (
             <ExpressionField
                 id={id}
@@ -210,6 +215,7 @@ function FieldRow(props: FieldProps) {
                 json={field.kind === 'json'}
                 placeholder={hintOf(field)}
                 browse={field.browse}
+                suggestions={field.suggestions}
                 invalid={invalid}
                 help={help}
                 onChange={(text) => onChange({ [field.key]: text })}
@@ -217,13 +223,29 @@ function FieldRow(props: FieldProps) {
         );
     }
     const label = (
-        <Label htmlFor={id} className="text-[13px] font-normal text-muted-foreground">
-            {field.label}
-        </Label>
+        <span className="flex items-center gap-1.5">
+            <Label
+                htmlFor={id}
+                className={cn('text-[13px] font-normal', layout !== 'inline' && 'text-muted-foreground')}
+            >
+                {field.label}
+            </Label>
+            {onReset && (
+                <button
+                    type="button"
+                    title="Volver al valor inicial"
+                    onClick={onReset}
+                    className="rounded-sm text-[11px] text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/50"
+                >
+                    Restablecer
+                </button>
+            )}
+        </span>
     );
+    const beside = layout === 'inline' || (layout === 'stacked' ? field.kind === 'toggle' : SHORT.includes(field.kind));
     return (
         <div className="space-y-1" aria-invalid={invalid || undefined}>
-            {SHORT.includes(field.kind) ? (
+            {beside ? (
                 <div className="flex min-h-7 items-center justify-between gap-3">
                     {label}
                     <FieldControl {...props} id={id} />
@@ -239,7 +261,7 @@ function FieldRow(props: FieldProps) {
     );
 }
 
-function FieldControl({ id, field, value, config, onChange }: FieldProps & { id: string }) {
+function FieldControl({ id, field, value, config, layout, onChange }: FieldProps & { id: string }) {
     const text = String(value ?? '');
     const placeholder = hintOf(field);
     const set = (next: unknown) => onChange({ [field.key]: next });
@@ -258,11 +280,11 @@ function FieldControl({ id, field, value, config, onChange }: FieldProps & { id:
     }
     switch (field.kind) {
         case 'toggle':
-            return <Switch id={id} checked={value === true} onCheckedChange={set} />;
+            return <Switch id={id} size={layout ? 'sm' : undefined} checked={value === true} onCheckedChange={set} />;
         case 'select':
             return (
                 <Select value={text} onValueChange={set}>
-                    <SelectTrigger id={id} className="w-44">
+                    <SelectTrigger id={id} className={layout === 'stacked' ? 'w-full' : 'w-44'}>
                         <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -290,7 +312,24 @@ function FieldControl({ id, field, value, config, onChange }: FieldProps & { id:
         case 'dateTime':
             return <DateTimeField id={id} empty={placeholder} value={text} onChange={set} />;
         case 'secret':
-            return <SecretField id={id} value={text} onChange={set} />;
+            return layout === 'inline' ? (
+                <div className="w-44">
+                    <SecretField id={id} value={text} onChange={set} />
+                </div>
+            ) : (
+                <SecretField id={id} value={text} onChange={set} />
+            );
+        case 'text':
+            return (
+                <ExpressionInput
+                    id={id}
+                    value={text}
+                    onChange={set}
+                    placeholder={placeholder}
+                    label={field.label}
+                    className="w-44 flex-none"
+                />
+            );
         case 'custom': {
             const connector = CONNECTORS.find((c) => field.component === `${c.id}-account`);
             if (connector) return <AccountField connector={connector} id={id} value={text} onChange={set} />;

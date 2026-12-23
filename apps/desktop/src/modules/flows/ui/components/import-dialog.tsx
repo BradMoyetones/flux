@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { api, type NodeSpec } from '@flux/api';
 import { Button } from '@flux/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@flux/ui/dialog';
@@ -7,7 +7,16 @@ import { errorMessage } from '@/shared/utils/error-message';
 import { defaultConfig } from '../../plugins/specs';
 
 /** Rellena un nodo pegando un texto, si su descripción lo permite. */
-export function ImportDialog({ spec, onImport }: { spec: NodeSpec; onImport: (config: Record<string, unknown>) => void }) {
+export function ImportDialog({
+    spec,
+    onImport,
+    children,
+}: {
+    spec: NodeSpec;
+    onImport: (config: Record<string, unknown>) => void;
+    /** El botón que lo abre. */
+    children: ReactNode;
+}) {
     const [open, setOpen] = useState(false);
     const [text, setText] = useState('');
     const [error, setError] = useState<string | null>(null);
@@ -27,13 +36,13 @@ export function ImportDialog({ spec, onImport }: { spec: NodeSpec; onImport: (co
     return (
         <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild>
-                <Button variant="outline" size="sm">{spec.import.label}</Button>
+                {children}
             </DialogTrigger>
-            <DialogContent>
+            <DialogContent className="sm:max-w-[560px]">
                 <DialogHeader>
                     <DialogTitle>{spec.import.label}</DialogTitle>
                     <DialogDescription>
-                        Pega el comando. Sustituye toda la configuración actual del nodo.
+                        {spec.import.help} Sustituye lo que haya en el nodo.
                     </DialogDescription>
                 </DialogHeader>
                 <Textarea

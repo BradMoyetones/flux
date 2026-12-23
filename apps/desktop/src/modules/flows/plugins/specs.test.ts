@@ -4,10 +4,10 @@ import { activeFields, defaultConfig, fieldChoices, fieldOfError, newConfig } fr
 
 vi.mock('@flux/api', () => ({ api: {} }));
 
-const base = { label: '', required: false, help: null, placeholder: null, example: false, browse: null, section: null, when: [] };
+const base = { label: '', required: false, help: null, placeholder: null, example: false, browse: null, suggestions: [], tab: null, section: null, when: [] };
 const action = {
     ...base, key: 'action', kind: 'select', default: 'send',
-    options: [{ value: 'send', label: 'Enviar' }], retired: [{ value: 'old', label: 'Antigua' }],
+    options: [{ value: 'send', label: 'Enviar' }], retired: [{ value: 'old', label: 'Antigua' }], open: false,
 } satisfies NodeField;
 
 const spec = {
@@ -18,7 +18,7 @@ const spec = {
         { ...base, key: 'group', kind: 'toggle', default: false },
         { ...base, key: 'groupName', kind: 'hidden', default: null },
         { ...base, key: 'to', kind: 'text', multiline: false, default: '', when: [
-            { key: 'action', values: ['send'], negate: false }, { key: 'group', values: [true], negate: true },
+            { key: 'action', values: ['send'], negate: false, or: [] }, { key: 'group', values: [true], negate: true, or: [] },
         ] },
     ],
 } satisfies NodeSpec;

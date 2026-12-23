@@ -6,7 +6,7 @@ use base64::prelude::{Engine, BASE64_STANDARD};
 use reqwest::header::{HeaderMap, HeaderValue, CONTENT_TYPE};
 use reqwest::{StatusCode, Version};
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 use super::curl;
 use super::send::{cause, send, Exchange};
@@ -18,10 +18,14 @@ pub struct HttpPlugin;
 
 pub const FORM: &str = "application/x-www-form-urlencoded";
 pub const JSON: &str = "application/json";
-const WITH_BODY: [&str; 4] = ["POST", "PUT", "PATCH", "DELETE"];
+/// Los que solo leen: no llevan cuerpo, salvo que se pida.
+pub const READS: [&str; 3] = ["GET", "HEAD", "OPTIONS"];
+/// El valor inicial de `maxRedirects` y `timeoutMs`.
+pub const MAX_REDIRECTS: i64 = 10;
+pub const TIMEOUT_MS: i64 = 30_000;
 
 pub fn spec() -> NodeSpec {
-    let body = |field: Field, kind: &'static str| field.when("method", WITH_BODY).when("bodyType", [kind]);
+    let body = |field: Field, kind: &'static str| field.when("bodyType", [kind]).unless("method", READS).or("sendBody", [true]);
     let auth = |field: Field, kind: &'static str| field.when("authType", [kind]);
 
     NodeSpec {
@@ -33,68 +37,84 @@ pub fn spec() -> NodeSpec {
         category: NETWORK,
         summary: &["method", "url"],
         external: true,
-        import: Some(Import { label: "Importar cURL", placeholder: "curl https://api.example.com -H 'Accept: application/json'" }),
+        import: Some(Import {
+            label: "Importar cURL",
+            placeholder: "curl https://api.example.com -H 'Accept: application/json'",
+            help: "Pega el comando que copia el navegador (Red › clic derecho › Copiar como cURL) o el de la documentación de una API.",
+            export: "Copiar cURL",
+        }),
         fields: vec![
-            Field::select("method", "Método", &["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"].map(|m| (m, m))),
-            Field::text("url", "URL").required().placeholder("https://api.example.com/endpoint"),
-            Field::key_value("queryParams", "Parámetros de la URL"),
-            Field::key_value("headers", "Cabeceras"),
-            Field::select(
-                "bodyType",
-                "Tipo",
-                &[
-                    ("none", "Sin cuerpo"),
-                    ("json", "JSON"),
-                    ("form", "Formulario"),
-                    ("multipart", "Formulario con archivos (multipart)"),
-                    ("text", "Texto"),
-                    ("binary", "Un archivo"),
-                ],
-            )
-            .section("Cuerpo")
-            .when("method", WITH_BODY),
-            body(Field::json("body", "Contenido").example(r#"{"clave": "valor"}"#), "json"),
-            body(Field::key_value("bodyParams", "Campos"), "form"),
-            body(Field::key_value_or_file("parts", "Campos"), "multipart"),
-            body(Field::multiline("body", "Contenido"), "text"),
-            body(Field::text("contentType", "Content-Type").example("text/plain"), "text"),
-            body(Field::text("bodyFile", "Archivo").browse(Browse::File).required(), "binary"),
-            body(Field::text("contentType", "Content-Type").placeholder("Según el archivo"), "binary"),
+            Field::select("method", "Método", &["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"].map(|m| (m, m))).open(),
+            Field::text("url", "URL").required().placeholder("https://… o pega un cURL"),
+            Field::key_value("queryParams", "Parámetros de la URL").tab("Parámetros"),
             Field::select(
                 "authType",
                 "Tipo",
                 &[
                     ("none", "Ninguna"),
+                    ("bearer", "Token (Bearer)"),
                     ("basic", "Usuario y contraseña (Basic)"),
                     ("digest", "Usuario y contraseña (Digest)"),
-                    ("bearer", "Token (Bearer)"),
                     ("apiKey", "Clave de API"),
                 ],
             )
-            .section("Autenticación"),
+            .tab("Autenticación"),
             Field::text("username", "Usuario").required().when("authType", ["basic", "digest"]),
             // Algunas API usan solo el usuario, sin contraseña.
             Field::secret("password", "Contraseña").when("authType", ["basic", "digest"]),
-            auth(Field::secret("token", "Token").required(), "bearer"),
+            auth(Field::secret("token", "Token").required(), "bearer").help("Se envía como «Authorization: Bearer …»."),
             auth(Field::text("apiKeyName", "Nombre").example("X-API-Key").required(), "apiKey"),
             auth(Field::secret("apiKeyValue", "Valor").required(), "apiKey"),
             Field::select("apiKeyIn", "Enviar en", &[("header", "Una cabecera"), ("query", "La URL")]).when("authType", ["apiKey"]),
+            Field::key_value("headers", "Tus cabeceras").tab("Cabeceras"),
+            Field::toggle("sendUserAgent", "Enviar User-Agent", true),
+            Field::toggle("sendAcceptEncoding", "Enviar Accept-Encoding", true).help("Sin ella, el servidor responde sin comprimir."),
+            Field::select(
+                "bodyType",
+                "Tipo de cuerpo",
+                &[
+                    ("none", "Ninguno"),
+                    ("json", "JSON"),
+                    ("form", "Formulario"),
+                    ("multipart", "Con archivos"),
+                    ("text", "Texto"),
+                    ("binary", "Un archivo"),
+                ],
+            )
+            .tab("Cuerpo"),
+            Field::toggle("sendBody", "Enviarlo", false)
+                .when("method", READS)
+                .unless("bodyType", ["none"])
+                .help("Con GET, HEAD u OPTIONS no se envía cuerpo, pero algunas API lo piden."),
+            body(Field::json("body", "JSON").example(r#"{"clave": "valor"}"#), "json"),
+            body(Field::key_value("bodyParams", "Campos"), "form"),
+            body(Field::key_value_or_file("parts", "Campos y archivos"), "multipart"),
+            body(Field::text("contentType", "Content-Type").placeholder("text/plain"), "text").suggestions(&[
+                "text/plain",
+                "application/xml",
+                "text/html",
+                "application/graphql",
+                "text/csv",
+            ]),
+            body(Field::multiline("body", "Contenido"), "text"),
+            body(Field::text("bodyFile", "Archivo").placeholder("Ruta del archivo").browse(Browse::File).required(), "binary"),
+            body(Field::text("contentType", "Content-Type").placeholder("Según el archivo"), "binary"),
             Field::toggle("persistCookies", "Mantener la sesión", true)
-                .section("Cookies")
+                .tab("Cookies")
                 .help("Los nodos HTTP de una misma ejecución comparten las cookies, como un navegador."),
-            Field::text("rawCookies", "Cookies a mano")
-                .example("nombre=valor; otra=valor")
-                .help("Si escribes alguna, se envían en lugar de las de la sesión."),
+            Field::key_value("cookies", "Cookies a mano").help("Si escribes alguna, se envían en lugar de las de la sesión."),
             Field::select(
                 "responseType",
                 "Leer como",
                 &[("auto", "Automático"), ("json", "JSON"), ("text", "Texto"), ("binary", "Binario (base64)")],
             )
+            .tab("Ajustes")
             .section("Respuesta")
             .help("En automático, lo que es JSON llega como datos, y un archivo (una imagen, un PDF…) en base64."),
             Field::toggle("failOnStatus", "Fallar si responde 4xx o 5xx", true),
-            Field::toggle("followRedirects", "Seguir redirecciones", true).section("Redirecciones"),
-            Field::number("maxRedirects", "Máximo de redirecciones", 10).when("followRedirects", [true]),
+            Field::number("timeoutMs", "Tiempo máximo (ms)", TIMEOUT_MS).help("Con 0 espera lo que haga falta."),
+            Field::toggle("followRedirects", "Seguirlas", true).section("Redirecciones"),
+            Field::number("maxRedirects", "Máximo", MAX_REDIRECTS).when("followRedirects", [true]),
             Field::toggle("keepMethod", "Repetir el método y el cuerpo", false)
                 .when("followRedirects", [true])
                 .help("Lo normal es que, tras un POST, la página siguiente se pida con GET."),
@@ -108,8 +128,7 @@ pub fn spec() -> NodeSpec {
             Field::secret("proxyPassword", "Contraseña del proxy").when("proxy", ["manual"]),
             Field::toggle("encodeParams", "Codificar los parámetros de la URL", true)
                 .help("Desactívalo si los valores ya vienen codificados (por ejemplo, con %20)."),
-            Field::toggle("ignoreSslErrors", "Ignorar errores SSL", false),
-            Field::number("timeoutMs", "Tiempo máximo (ms)", 30_000).help("Con 0 espera lo que haga falta."),
+            Field::toggle("ignoreSslErrors", "Ignorar errores SSL", false).help("Solo para servidores tuyos: no comprueba con quién hablas."),
         ],
         ..Default::default()
     }
@@ -138,8 +157,11 @@ pub struct Config {
     pub url: String,
     pub query_params: Vec<Row>,
     pub headers: Vec<Row>,
-    #[serde(default)]
+    pub send_user_agent: bool,
+    pub send_accept_encoding: bool,
     pub body_type: String,
+    #[serde(default)]
+    pub send_body: bool,
     #[serde(default)]
     pub body: String,
     #[serde(default)]
@@ -164,7 +186,7 @@ pub struct Config {
     #[serde(default)]
     pub api_key_in: String,
     pub persist_cookies: bool,
-    pub raw_cookies: String,
+    pub cookies: Vec<Row>,
     pub response_type: String,
     pub fail_on_status: bool,
     pub follow_redirects: bool,
@@ -187,6 +209,12 @@ pub struct Config {
     pub timeout_ms: u64,
 }
 
+impl Config {
+    pub fn has_body(&self) -> bool {
+        self.body_type != "none" && (self.send_body || !READS.contains(&self.method.trim()))
+    }
+}
+
 /// ¿La página a la que se llama sale de una expresión que no es una variable de la persona?
 fn chooses_site(url: &str) -> bool {
     let site = url.split_once("://").map_or(url, |(_, rest)| rest).split(['/', '?', '#']).next().unwrap_or_default();
@@ -203,9 +231,13 @@ impl NodePlugin for HttpPlugin {
         curl::import(text)
     }
 
+    fn export(&self, config: &Map<String, Value>) -> Result<String, String> {
+        Ok(curl::export(config))
+    }
+
     /// Leer no cambia nada, salvo que el destino lo elija otro: en la dirección pueden irse datos.
     fn acts(&self, config: &Value) -> bool {
-        let reads = config["method"].as_str().is_none_or(|method| ["GET", "HEAD", "OPTIONS"].contains(&method));
+        let reads = config["method"].as_str().is_none_or(|method| READS.contains(&method));
         !reads || config["url"].as_str().is_some_and(chooses_site)
     }
 
@@ -213,7 +245,7 @@ impl NodePlugin for HttpPlugin {
         let config: Config = serde_json::from_value(config.clone())
             .map_err(|e| Failure::permanent(format!("La configuración del nodo HTTP no es válida: {e}")))?;
         let started = Instant::now();
-        let Exchange { response, request, redirects, cookies, dns, connect, wait } = send(&config, ctx).await?;
+        let Exchange { response, request, redirects, received, dns, connect, wait } = send(&config, ctx).await?;
         let (status, version, url) = (response.status(), response.version(), response.url().to_string());
         let headers = response.headers().clone();
         let reading = Instant::now();
@@ -224,13 +256,16 @@ impl NodePlugin for HttpPlugin {
         let ms = |time: Duration| time.as_millis() as u64;
         let value = json!({
             "statusCode": status.as_u16(),
+            "statusText": status.canonical_reason().unwrap_or_default(),
             "url": url,
             "httpVersion": version_name(version),
             "durationMs": ms(started.elapsed()),
             "timings": { "dnsMs": ms(dns), "connectMs": ms(connect), "waitMs": ms(wait), "downloadMs": ms(download) },
             "sizeBytes": size,
             "headers": headers_of(&headers),
-            "cookies": cookies,
+            "cookies": received.iter().map(|c| (c.name.clone(), json!(c.value))).collect::<Map<_, _>>(),
+            // Las mismas, con el sitio que envió cada una.
+            "cookieList": received,
             "redirects": redirects,
             "request": request,
             "body": body,

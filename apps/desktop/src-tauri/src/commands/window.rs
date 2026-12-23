@@ -82,6 +82,19 @@ pub fn cmd_get_terminal_history() -> Vec<crate::core::terminal_logger::LogLine> 
     crate::core::terminal_logger::get_log_history()
 }
 
+/// Guarda un texto en el archivo que la persona elija. `false` si cierra el diálogo sin elegir.
+#[tauri::command]
+pub async fn cmd_save_text(app: tauri::AppHandle, name: String, text: String) -> Result<bool, AppError> {
+    use tauri_plugin_dialog::DialogExt;
+    // El diálogo se abre aquí y no en la interfaz: así nada de lo que se ve en ella puede escribir donde quiera.
+    let (chosen, answer) = tokio::sync::oneshot::channel();
+    app.dialog().file().set_file_name(name).save_file(move |path| drop(chosen.send(path)));
+    let Some(path) = answer.await.ok().flatten() else { return Ok(false) };
+    let path = path.into_path().map_err(|e| AppError::Internal(e.to_string()))?;
+    tokio::fs::write(&path, text).await.map_err(|e| AppError::Internal(format!("No se pudo escribir «{}»: {e}", path.display())))?;
+    Ok(true)
+}
+
 /// Guarda una página para verla en `flux-preview://localhost/<número>`.
 #[tauri::command]
 pub fn cmd_preview_html(previews: tauri::State<'_, crate::core::preview::Previews>, html: String) -> u64 {

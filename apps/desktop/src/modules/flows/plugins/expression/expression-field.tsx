@@ -1,13 +1,15 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import type { EditorView } from '@codemirror/view';
-import { Braces, CircleAlert, Clock, FolderOpen, Maximize2 } from 'lucide-react';
+import { AlignLeft, Braces, ChevronDown, CircleAlert, Clock, FolderOpen, Maximize2 } from 'lucide-react';
 import { api, type NodeField } from '@flux/api';
 import { cn } from 'cn';
 import { Button } from '@flux/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@flux/ui/dialog';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@flux/ui/dropdown-menu';
 import { Label } from '@flux/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@flux/ui/popover';
 import { ScrollArea } from '@flux/ui/scroll-area';
+import { formatJsonText, isJsonText } from '../../core/json-text';
 import { DataTree } from './data-tree';
 import { ExpressionEditor } from './expression-editor';
 import { preview, type ExpressionScope, type Preview } from './scope';
@@ -72,6 +74,7 @@ export function ExpressionField({
     json = false,
     placeholder,
     browse = null,
+    suggestions = [],
     invalid = false,
     help,
 }: {
@@ -84,6 +87,8 @@ export function ExpressionField({
     placeholder?: string;
     /** Rutas del equipo: se pueden elegir con el diálogo del sistema. */
     browse?: NodeField['browse'];
+    /** Valores habituales, para elegir uno en vez de escribirlo. */
+    suggestions?: string[];
     /** Obligatorio y vacío al querer probar el nodo. */
     invalid?: boolean;
     help?: ReactNode;
@@ -101,9 +106,14 @@ export function ExpressionField({
         <div className="space-y-1" aria-invalid={invalid || undefined}>
             <div className="flex min-h-6 items-center justify-between gap-2">
                 <Label htmlFor={id} className="text-[13px] font-normal text-muted-foreground">
-                    {label}
+                    <span className="whitespace-nowrap">
+                        {label}
+                        {json && !!value.trim() && <JsonState label={label} valid={isJsonText(value)} />}
+                    </span>
                 </Label>
                 <div className="flex items-center">
+                    {json && <FormatButton value={value} onChange={onChange} />}
+                    {!!suggestions.length && <SuggestionsButton values={suggestions} onPick={onChange} />}
                     {browse && <BrowseButton kind={browse} value={value} onChange={onChange} />}
                     <Popover open={picking} onOpenChange={setPicking}>
                         <PopoverTrigger asChild>
@@ -151,7 +161,8 @@ export function ExpressionField({
                     viewRef={view}
                     className={cn(
                         BOX,
-                        tall && 'max-h-60 min-h-16 overflow-y-auto [&_.cm-editor]:min-h-16',
+                        tall &&
+                            'max-h-60 min-h-16 overflow-y-auto @min-[560px]/form:max-h-[26rem] @min-[560px]/form:min-h-72 [&_.cm-editor]:min-h-16',
                         invalid && INVALID
                     )}
                 />
@@ -256,6 +267,49 @@ function PreviewLine({ result, className }: { result: Preview | null; className?
             <span className="font-sans text-muted-foreground/80">Valor: </span>
             {result.text || '(vacío)'}
         </p>
+    );
+}
+
+/** Al lado del nombre del campo. Si el campo ya se llama JSON, no se repite. */
+function JsonState({ label, valid }: { label: string; valid: boolean }) {
+    const name = label === 'JSON' ? ' ' : ' · JSON ';
+    return valid ? <span>{name}válido</span> : <span className="text-destructive">{name}con un error</span>;
+}
+
+function FormatButton({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+    const formatted = useMemo(() => formatJsonText(value), [value]);
+    if (formatted === null) return null;
+    return (
+        <Button
+            variant="ghost"
+            size="sm"
+            className="h-6 px-1.5 text-xs text-muted-foreground"
+            disabled={formatted === value}
+            onClick={() => onChange(formatted)}
+        >
+            <AlignLeft />
+            Dar formato
+        </Button>
+    );
+}
+
+function SuggestionsButton({ values, onPick }: { values: string[]; onPick: (value: string) => void }) {
+    return (
+        <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="sm" className="h-6 px-1.5 text-xs text-muted-foreground">
+                    <ChevronDown />
+                    Habituales
+                </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-auto">
+                {values.map((value) => (
+                    <DropdownMenuItem key={value} onSelect={() => onPick(value)}>
+                        {value}
+                    </DropdownMenuItem>
+                ))}
+            </DropdownMenuContent>
+        </DropdownMenu>
     );
 }
 

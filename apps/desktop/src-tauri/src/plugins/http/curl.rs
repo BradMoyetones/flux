@@ -1,9 +1,10 @@
-//! Rellena un nodo HTTP a partir de un comando cURL, como el que copia el navegador.
+//! Rellena un nodo HTTP a partir de un comando cURL, como el que copia el navegador, y al revés.
 
 use reqwest::Url;
 use serde_json::{json, Map, Value};
 
-use super::plugin::{FORM, JSON};
+use super::plugin::{FORM, JSON, MAX_REDIRECTS, READS, TIMEOUT_MS};
+use crate::engine::interpolate::to_text;
 
 /// Opciones que llevan un valor y no cambian la petición.
 const IGNORED_WITH_VALUE: [&str; 9] =
@@ -14,6 +15,12 @@ const IGNORED: [&str; 13] = [
 
 fn row(key: &str, value: &str) -> Value {
     json!({ "key": key, "value": value, "enabled": true })
+}
+
+/// Las cookies de `-b` y de la cabecera `Cookie`, como filas.
+fn cookie_rows(text: &str) -> Value {
+    let pairs = text.split(';').map(str::trim).filter(|pair| !pair.is_empty());
+    pairs.map(|pair| pair.split_once('=').unwrap_or((pair, ""))).map(|(name, value)| row(name.trim(), value)).collect()
 }
 
 /// `a=1&b=2` como filas, o `None` si no tiene esa forma.
@@ -54,11 +61,18 @@ pub fn import(command: &str) -> Result<Value, String> {
             "-G" | "--get" => query = true,
             "-H" | "--header" => {
                 let header = value()?;
-                let (name, text) = header.split_once(':').unwrap_or((&header, ""));
+                // `X-Vacia;` envía la cabecera sin valor; `X-Vacia:` la quita.
+                let (name, text) = header.split_once(':').unwrap_or((header.trim_end_matches(';'), ""));
                 let (name, text) = (name.trim(), text.trim());
                 match name.to_ascii_lowercase().as_str() {
+                    "user-agent" if text.is_empty() && header.contains(':') => drop(config.insert("sendUserAgent".into(), json!(false))),
+                    _ if text.is_empty() && header.contains(':') => {}
+                    "authorization" if text.get(..7).is_some_and(|scheme| scheme.eq_ignore_ascii_case("bearer ")) => {
+                        config.insert("authType".into(), json!("bearer"));
+                        config.insert("token".into(), json!(text[7..].trim()));
+                    }
                     "content-type" => content_type = Some(text.to_string()),
-                    "cookie" => drop(config.insert("rawCookies".into(), json!(text))),
+                    "cookie" => drop(config.insert("cookies".into(), cookie_rows(text))),
                     // Los pone Flux: la longitud que toca y lo que sabe descomprimir.
                     "content-length" | "accept-encoding" => {}
                     _ => headers.push(row(name, text)),
@@ -66,7 +80,13 @@ pub fn import(command: &str) -> Result<Value, String> {
             }
             "-A" | "--user-agent" => headers.push(row("User-Agent", &value()?)),
             "-e" | "--referer" => headers.push(row("Referer", &value()?)),
-            "-b" | "--cookie" => drop(config.insert("rawCookies".into(), json!(value()?))),
+            "-b" | "--cookie" => {
+                let text = value()?;
+                if !text.contains('=') {
+                    return Err(format!("Flux no puede importar las cookies desde un archivo ({text})"));
+                }
+                config.insert("cookies".into(), cookie_rows(&text));
+            }
             "-d" | "--data" | "--data-ascii" | "--data-binary" => {
                 let text = value()?;
                 match text.strip_prefix('@') {
@@ -93,7 +113,11 @@ pub fn import(command: &str) -> Result<Value, String> {
                 let (key, text) = field.split_once('=').ok_or_else(|| format!("El campo «{field}» no tiene valor"))?;
                 let mut part = row(key, text);
                 if let (Some(path), true) = (text.strip_prefix('@'), option != "--form-string") {
-                    let path = path.split(';').next().unwrap_or_default();
+                    // Entre comillas, la ruta puede llevar `;` o `,`.
+                    let path = match path.strip_prefix('"') {
+                        Some(quoted) => quoted.split('"').next().unwrap_or_default(),
+                        None => path.split(';').next().unwrap_or_default(),
+                    };
                     part = json!({ "key": key, "value": path, "enabled": true, "file": true });
                 }
                 parts.push(part);
@@ -109,6 +133,12 @@ pub fn import(command: &str) -> Result<Value, String> {
             "--http1.1" => drop(config.insert("httpVersion".into(), json!("http1"))),
             "--http2-prior-knowledge" => drop(config.insert("httpVersion".into(), json!("http2"))),
             "--location-trusted" => drop(config.insert("keepAuth".into(), json!(true))),
+            "--post301" | "--post302" | "--post303" => drop(config.insert("keepMethod".into(), json!(true))),
+            "--noproxy" => {
+                if value()? == "*" {
+                    config.insert("proxy".into(), json!("none"));
+                }
+            }
             "--max-redirs" => {
                 let max: u64 = value()?.parse().map_err(|_| "El máximo de redirecciones no es un número".to_string())?;
                 config.insert("maxRedirects".into(), json!(max));
@@ -176,9 +206,141 @@ pub fn import(command: &str) -> Result<Value, String> {
         headers.push(row("Content-Type", &kind));
     }
 
-    config.insert("method".into(), json!(method.unwrap_or_else(|| if sends { "POST" } else { "GET" }.into())));
+    let method = method.unwrap_or_else(|| if sends { "POST" } else { "GET" }.into());
+    if sends && READS.contains(&method.as_str()) {
+        config.insert("sendBody".into(), json!(true));
+    }
+    config.insert("method".into(), json!(method));
     config.insert("headers".into(), json!(headers));
     Ok(Value::Object(config))
+}
+
+/// Lo codifica para una URL, sin tocar las `{{ }}`.
+fn encoded(text: &str) -> String {
+    let plain = |text: &str| url::form_urlencoded::byte_serialize(text.as_bytes()).collect::<String>().replace('+', "%20");
+    let (mut all, mut rest) = (String::new(), text);
+    while let Some((before, (inside, after))) = rest.split_once("{{").and_then(|(before, after)| Some((before, after.split_once("}}")?))) {
+        all.push_str(&format!("{}{{{{{inside}}}}}", plain(before)));
+        rest = after;
+    }
+    all + &plain(rest)
+}
+
+/// El nodo como un comando que hace lo mismo en una terminal. `config` trae los campos que se aplican.
+pub fn export(config: &Map<String, Value>) -> String {
+    let text = |key: &str| config.get(key).map(to_text).unwrap_or_default();
+    let on = |key: &str| config.get(key) == Some(&json!(true));
+    let quoted = |text: &str| format!("'{}'", text.replace('\'', r"'\''"));
+    let rows = |key: &str| -> Vec<(String, String, bool)> {
+        let rows = config.get(key).and_then(Value::as_array).into_iter().flatten();
+        let used = rows.filter(|row| row["enabled"] != false && !to_text(&row["key"]).trim().is_empty());
+        used.map(|row| (to_text(&row["key"]).trim().to_string(), to_text(&row["value"]), row["file"] == true)).collect()
+    };
+
+    let mut query = rows("queryParams");
+    if text("authType") == "apiKey" && text("apiKeyIn") == "query" {
+        query.push((text("apiKeyName"), text("apiKeyValue"), false));
+    }
+    let write = |part: &str| if on("encodeParams") { encoded(part) } else { part.to_string() };
+    let query: Vec<_> = query.iter().map(|(key, value, _)| format!("{}={}", write(key), write(value))).collect();
+    let url = text("url");
+    let (address, fragment) = url.trim().split_once('#').map_or((url.trim(), String::new()), |(a, f)| (a, format!("#{f}")));
+    let joined = match (query.is_empty(), address.contains('?')) {
+        (true, _) => "",
+        (_, true) => "&",
+        _ => "?",
+    };
+    let method = text("method").trim().to_string();
+    // Con `-X HEAD`, cURL espera un cuerpo que no llega.
+    let how = if method == "HEAD" { "--head".into() } else { format!("-X {method}") };
+    let mut lines = vec![format!("curl {how} {}", quoted(&format!("{address}{joined}{}{fragment}", query.join("&"))))];
+
+    let headers = rows("headers");
+    let has = |name: &str| headers.iter().any(|(key, ..)| key.eq_ignore_ascii_case(name));
+    let mut header = |name: &str, value: &str| {
+        lines.push(format!("-H {}", quoted(&if value.is_empty() { format!("{name};") } else { format!("{name}: {value}") })));
+    };
+    headers.iter().for_each(|(key, value, _)| header(key, value));
+    let sends = !READS.contains(&method.as_str()) || on("sendBody");
+    let kind = match text("bodyType").as_str() {
+        _ if !sends || has("content-type") => String::new(),
+        "json" => JSON.into(),
+        "text" => Some(text("contentType")).filter(|t| !t.trim().is_empty()).unwrap_or("text/plain".into()),
+        "binary" => Some(text("contentType"))
+            .filter(|t| !t.trim().is_empty())
+            .unwrap_or_else(|| mime_guess::from_path(text("bodyFile")).first_or_octet_stream().to_string()),
+        _ => String::new(),
+    };
+    if !kind.is_empty() {
+        header("Content-Type", kind.trim());
+    }
+    match text("authType").as_str() {
+        "bearer" => header("Authorization", &format!("Bearer {}", text("token").trim())),
+        "apiKey" if text("apiKeyIn") != "query" => header(text("apiKeyName").trim(), &text("apiKeyValue")),
+        _ => {}
+    }
+    if !on("sendUserAgent") && !has("user-agent") {
+        lines.push("-H 'User-Agent:'".into());
+    }
+    let auth = text("authType");
+    if ["basic", "digest"].contains(&auth.as_str()) {
+        let digest = if auth == "digest" { "--digest " } else { "" };
+        lines.push(format!("{digest}-u {}", quoted(&format!("{}:{}", text("username"), text("password")))));
+    }
+    let cookies: Vec<_> = rows("cookies").into_iter().map(|(name, value, _)| format!("{name}={value}")).collect();
+    if !cookies.is_empty() {
+        lines.push(format!("-b {}", quoted(&cookies.join("; "))));
+    }
+    match text("bodyType").as_str() {
+        _ if !sends => {}
+        "json" | "text" => lines.push(format!("--data-raw {}", quoted(&text("body")))),
+        "form" => {
+            let fields: Vec<_> = rows("bodyParams").iter().map(|(key, value, _)| format!("{}={}", encoded(key), encoded(value))).collect();
+            lines.push(format!("--data-raw {}", quoted(&fields.join("&"))));
+        }
+        "multipart" => lines.extend(rows("parts").iter().map(|(key, value, file)| match file {
+            true if value.contains([';', ',']) => format!("-F {}", quoted(&format!("{key}=@\"{value}\""))),
+            true => format!("-F {}", quoted(&format!("{key}=@{value}"))),
+            false => format!("--form-string {}", quoted(&format!("{key}={value}"))),
+        })),
+        "binary" => lines.push(format!("--data-binary {}", quoted(&format!("@{}", text("bodyFile").trim())))),
+        _ => {}
+    }
+
+    if on("followRedirects") {
+        lines.push(if on("keepAuth") { "--location-trusted" } else { "-L" }.into());
+        if config.get("maxRedirects").is_some_and(|max| *max != json!(MAX_REDIRECTS)) {
+            lines.push(format!("--max-redirs {}", text("maxRedirects")));
+        }
+        if on("keepMethod") {
+            lines.push("--post301 --post302 --post303".into());
+        }
+    }
+    match text("httpVersion").as_str() {
+        "http1" => lines.push("--http1.1".into()),
+        "http2" => lines.push("--http2-prior-knowledge".into()),
+        _ => {}
+    }
+    match text("proxy").as_str() {
+        "none" => lines.push("--noproxy '*'".into()),
+        "manual" => {
+            lines.push(format!("-x {}", quoted(text("proxyUrl").trim())));
+            if !text("proxyUsername").is_empty() {
+                lines.push(format!("-U {}", quoted(&format!("{}:{}", text("proxyUsername"), text("proxyPassword")))));
+            }
+        }
+        _ => {}
+    }
+    if on("sendAcceptEncoding") {
+        lines.push("--compressed".into());
+    }
+    if on("ignoreSslErrors") {
+        lines.push("-k".into());
+    }
+    if let Some(ms) = config.get("timeoutMs").and_then(Value::as_f64).filter(|ms| *ms != TIMEOUT_MS as f64) {
+        lines.push(format!("-m {}", ms / 1000.0));
+    }
+    lines.join(" \\\n  ")
 }
 
 /// Separa el comando en palabras como lo haría una terminal: comillas, `$'…'`, escapes y
@@ -252,7 +414,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(config, json!({
-            "method": "POST", "url": "https://sitio.test/login?next=%2F", "rawCookies": "PHPSESSID=abc; idioma=es",
+            "method": "POST", "url": "https://sitio.test/login?next=%2F", "cookies": [row("PHPSESSID", "abc"), row("idioma", "es")],
             "headers": [row("accept", "text/html")], "ignoreSslErrors": true,
             "bodyType": "form", "bodyParams": [row("usuario", "ana@b.co"), row("clave", "a b&c")],
         }));
@@ -280,6 +442,37 @@ mod tests {
 
         let search = import("curl -G http://a.test --data-urlencode 'q=dos palabras' -d p=2").unwrap();
         assert_eq!((&search["method"], &search["queryParams"]), (&json!("GET"), &json!([row("q", "dos palabras"), row("p", "2")])));
+    }
+
+    #[test]
+    fn what_is_exported_is_imported_the_same() {
+        let saved = json!({
+            "method": "PROPFIND", "url": "https://a.test/x?wsdl#pie", "queryParams": [row("q", "dos & {{a.b}}")],
+            "headers": [row("X-Tienda", "it's"), row("X-Vacia", "")], "sendUserAgent": false, "cookies": [row("sid", "a=b"), row("i", "es")],
+            "bodyType": "multipart", "parts": [row("nota", "@hola"), { "key": "f", "value": "/tmp/a;b.png", "enabled": true, "file": true }],
+            "authType": "digest", "username": "ana", "password": "x:y", "keepAuth": true, "keepMethod": true, "maxRedirects": 3,
+            "httpVersion": "http1", "proxy": "none", "ignoreSslErrors": true, "timeoutMs": 1500,
+        });
+        let fields = crate::plugins::http::plugin::spec().fields;
+        let command = export(&crate::engine::spec::with_defaults(&fields, saved.as_object().unwrap()));
+        let mut expected = saved.clone();
+        // Los parámetros vuelven dentro de la dirección.
+        expected["url"] = json!("https://a.test/x?wsdl&q=dos%20%26%20{{a.b}}#pie");
+        expected.as_object_mut().unwrap().remove("queryParams");
+        assert_eq!(import(&command).unwrap(), expected, "{command}");
+
+        let reads = json!({
+            "url": "a.test", "bodyType": "form", "bodyParams": [row("a", "1&2"), row("b", "{{x.y}}")], "authType": "bearer", "token": "{{vars.T}}",
+        });
+        let export_of = |config: &Value| export(&crate::engine::spec::with_defaults(&fields, config.as_object().unwrap()));
+        assert!(!export_of(&reads).contains("--data"), "con GET no se envía cuerpo");
+        let mut sent = reads.clone();
+        sent["sendBody"] = json!(true);
+        let back = import(&export_of(&sent)).unwrap();
+        for key in ["bodyParams", "sendBody", "token", "authType"] {
+            assert_eq!(back[key], sent[key], "{key}");
+        }
+        assert_eq!(back["method"], "GET");
     }
 
     #[test]
