@@ -13,6 +13,7 @@ use crate::services::ai::Ai;
 use crate::services::approvals::Approvals;
 use crate::services::google::{Google, Service};
 use crate::services::mcp::connections::Connections;
+use crate::services::oauth::Oauth;
 use crate::services::whatsapp_manager::WhatsAppManager;
 use crate::storage::config::ConfigService;
 use crate::storage::db::Db;
@@ -52,6 +53,18 @@ impl Default for NotificationConfig {
     }
 }
 
+/// Cuánto permiso pide el asistente de IA.
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum AiMode {
+    /// Lo pide para todo lo que cambia o ejecuta algo.
+    Manual,
+    /// Cambia el lienzo sin pedirlo; para lo demás, lo pide.
+    Edits,
+    /// No lo pide para nada.
+    Auto,
+}
+
 /// El asistente de IA. Las keys no están aquí: van en el llavero (ver `services::ai`).
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase", default)]
@@ -61,10 +74,8 @@ pub struct AiConfig {
     pub models: BTreeMap<Provider, String>,
     /// Dónde escucha Ollama o LM Studio.
     pub local_url: String,
-    /// Pedir permiso antes de probar un nodo con efectos fuera de Flux (HTTP, WhatsApp).
-    pub confirm_runs: bool,
-    /// Pedir permiso antes de cada cambio en el lienzo. Sin él, se deshacen con ⌘Z.
-    pub confirm_edits: bool,
+    /// Qué puede hacer el asistente sin pedir permiso.
+    pub mode: AiMode,
     /// El esfuerzo elegido en cada proveedor que lo admite. Sin él, el de siempre del modelo.
     pub effort: BTreeMap<Provider, Effort>,
 }
@@ -75,8 +86,7 @@ impl Default for AiConfig {
             provider: Provider::Anthropic,
             models: BTreeMap::new(),
             local_url: "http://localhost:11434/v1".to_string(),
-            confirm_runs: true,
-            confirm_edits: false,
+            mode: AiMode::Manual,
             effort: BTreeMap::new(),
         }
     }
@@ -146,6 +156,52 @@ pub enum McpPermission {
     Block,
 }
 
+/// Un acceso de OAuth 2.0. Su secreto y su permiso van en el llavero (ver `services::oauth`).
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct OauthAccess {
+    /// Con el que lo eligen los nodos.
+    pub name: String,
+    pub flow: OauthFlow,
+    /// La página donde la persona da permiso.
+    pub auth_url: String,
+    pub token_url: String,
+    /// Vacía: la misma del token.
+    pub refresh_url: String,
+    pub client_id: String,
+    pub scope: String,
+    pub send: OauthSend,
+    /// El navegador vuelve a `localhost` y no a `127.0.0.1`: hay servicios que solo admiten uno.
+    pub localhost: bool,
+    pub port: u16,
+    /// Parámetros propios del servicio: `audience=…&prompt=…`.
+    pub extra: String,
+    /// Flux puede pedir otro token sin la persona. Lo pone Flux.
+    #[serde(default)]
+    pub renews: bool,
+    /// Ya no da permiso: hay que conectarlo otra vez.
+    #[serde(default)]
+    pub expired: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum OauthFlow {
+    /// La persona entra en el navegador.
+    User,
+    /// De servidor a servidor, con el ID y el secreto.
+    Server,
+}
+
+/// Dónde van el ID y el secreto al pedir un token.
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum OauthSend {
+    /// En `Authorization: Basic`.
+    Header,
+    Body,
+}
+
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct GlobalVariable {
@@ -177,6 +233,7 @@ pub struct AppConfig {
     pub ai: AiConfig,
     pub google: GoogleConfig,
     pub mcp: Vec<McpServer>,
+    pub oauth: Vec<OauthAccess>,
 }
 
 impl Default for AppConfig {
@@ -195,6 +252,7 @@ impl Default for AppConfig {
             ai: AiConfig::default(),
             google: GoogleConfig::default(),
             mcp: Vec::new(),
+            oauth: Vec::new(),
         }
     }
 }
@@ -232,6 +290,7 @@ pub struct AppState {
     pub claude_code: ClaudeCode,
     pub google: Arc<Google>,
     pub mcp: Arc<Connections>,
+    pub oauth: Arc<Oauth>,
     pub webhooks: Arc<crate::services::webhooks::Webhooks>,
     /// Lo que un agente espera que la persona apruebe.
     pub approvals: Approvals,
@@ -244,6 +303,8 @@ pub struct AppState {
     pub turns: Arc<crate::core::turns::Turns>,
     /// Resultados y cookies de la última ejecución de cada flujo, para probar un nodo suelto.
     pub last_contexts: Mutex<HashMap<String, Arc<ExecutionContext>>>,
+    /// Lo que se recorta para enseñarlo, entero.
+    pub wholes: crate::core::wholes::Wholes,
     /// Pruebas de un nodo en curso, por id de nodo.
     pub tests: Mutex<HashMap<String, tokio::task::AbortHandle>>,
 }

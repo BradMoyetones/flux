@@ -30,7 +30,7 @@ const rename = defineTool({
     name: 'rename',
     description: '',
     input: z.object({ to: z.string() }),
-    approval: () => 'edit',
+    approval: () => ({ kind: 'edit' }),
     title: ({ to }) => `Renombrar a ${to}`,
     doing: 'Renombrando',
     run: ({ to }) => {

@@ -5,7 +5,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@flux/ui/input-group';
 
 /** Contraseñas y tokens: se escriben tapados o se toman de una variable secreta. */
-export function SecretField({ id, value, onChange }: { id: string; value: string; onChange: (value: string) => void }) {
+export function SecretField({ id, value, placeholder, onChange }: { id: string; value: string; placeholder?: string; onChange: (value: string) => void }) {
     const [names, setNames] = useState<string[]>([]);
     const isVariable = value.includes('{{');
 
@@ -21,6 +21,7 @@ export function SecretField({ id, value, onChange }: { id: string; value: string
                     type={isVariable ? 'text' : 'password'}
                     autoComplete="off"
                     value={value}
+                    placeholder={placeholder}
                     onChange={(e) => onChange(e.target.value)}
                     className="text-xs"
                 />

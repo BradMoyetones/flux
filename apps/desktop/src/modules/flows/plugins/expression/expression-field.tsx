@@ -1,13 +1,16 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useDeferredValue, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { EditorView } from '@codemirror/view';
-import { Braces, CircleAlert, Clock, FolderOpen, Maximize2 } from 'lucide-react';
+import { AlignLeft, Braces, ChevronDown, CircleAlert, Clock, FolderOpen, Maximize2 } from 'lucide-react';
 import { api, type NodeField } from '@flux/api';
 import { cn } from 'cn';
 import { Button } from '@flux/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@flux/ui/dialog';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@flux/ui/dropdown-menu';
 import { Label } from '@flux/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@flux/ui/popover';
 import { ScrollArea } from '@flux/ui/scroll-area';
+import { escapeEditor } from '@/components/code-view';
+import { formatJsonText, isJsonText } from '../../core/json-text';
 import { DataTree } from './data-tree';
 import { ExpressionEditor } from './expression-editor';
 import { preview, type ExpressionScope, type Preview } from './scope';
@@ -16,6 +19,9 @@ import { useExpressionScope } from './use-expression-scope';
 /** La caja con la forma de un `Input`. */
 const BOX =
     'rounded-md border border-input bg-transparent text-sm transition-colors dark:bg-input/30 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50';
+
+/** Los números de línea van sobre el fondo de la caja: el texto largo baja de línea, no pasa por debajo. */
+const CODE = '[--code-bg:transparent]';
 
 const INVALID = 'border-destructive ring-3 ring-destructive/20';
 
@@ -69,9 +75,10 @@ export function ExpressionField({
     value,
     onChange,
     multiline = false,
-    json = false,
+    lang,
     placeholder,
     browse = null,
+    suggestions = [],
     invalid = false,
     help,
 }: {
@@ -80,10 +87,13 @@ export function ExpressionField({
     value: string;
     onChange: (value: string) => void;
     multiline?: boolean;
-    json?: boolean;
+    /** Se edita como código de ese lenguaje. Con `json` dice además si es válido y lo ordena. */
+    lang?: string;
     placeholder?: string;
     /** Rutas del equipo: se pueden elegir con el diálogo del sistema. */
     browse?: NodeField['browse'];
+    /** Valores habituales, para elegir uno en vez de escribirlo. */
+    suggestions?: string[];
     /** Obligatorio y vacío al querer probar el nodo. */
     invalid?: boolean;
     help?: ReactNode;
@@ -94,16 +104,25 @@ export function ExpressionField({
     const view = useRef<EditorView | null>(null);
     const [wide, setWide] = useState(false);
     const [picking, setPicking] = useState(false);
-    const result = useMemo(() => preview(value, scope), [value, scope]);
+    // Revisar un texto largo no puede frenar a quien lo escribe.
+    const settled = useDeferredValue(value);
+    const result = useMemo(() => preview(settled, scope), [settled, scope]);
+    const json = lang === 'json';
+    const valid = useMemo(() => json && !!settled.trim() && isJsonText(settled), [json, settled]);
     const tall = multiline || json;
 
     return (
         <div className="space-y-1" aria-invalid={invalid || undefined}>
-            <div className="flex min-h-6 items-center justify-between gap-2">
+            <div className="flex min-h-6 flex-wrap items-center justify-between gap-x-2">
                 <Label htmlFor={id} className="text-[13px] font-normal text-muted-foreground">
-                    {label}
+                    <span className="whitespace-nowrap">
+                        {label}
+                        {json && !!value.trim() && <JsonState label={label} valid={valid} />}
+                    </span>
                 </Label>
-                <div className="flex items-center">
+                <div className="ml-auto flex items-center">
+                    {valid && <FormatButton onFormat={() => onChange(formatJsonText(value) ?? value)} />}
+                    {!!suggestions.length && <SuggestionsButton values={suggestions} onPick={onChange} />}
                     {browse && <BrowseButton kind={browse} value={value} onChange={onChange} />}
                     <Popover open={picking} onOpenChange={setPicking}>
                         <PopoverTrigger asChild>
@@ -145,13 +164,15 @@ export function ExpressionField({
                     onChange={onChange}
                     scope={() => current.current}
                     multiline={multiline}
-                    json={json}
+                    lang={lang}
                     placeholder={placeholder}
                     label={label}
                     viewRef={view}
                     className={cn(
                         BOX,
-                        tall && 'max-h-60 min-h-16 overflow-y-auto [&_.cm-editor]:min-h-16',
+                        CODE,
+                        tall &&
+                            'max-h-60 min-h-16 overflow-y-auto @min-[560px]/form:max-h-[26rem] @min-[560px]/form:min-h-72 [&_.cm-editor]:min-h-16',
                         invalid && INVALID
                     )}
                 />
@@ -159,7 +180,10 @@ export function ExpressionField({
             <PreviewLine result={result} />
             {help}
             <Dialog open={wide} onOpenChange={setWide}>
-                <DialogContent className="grid h-[85vh] grid-rows-[auto_minmax(0,1fr)] sm:max-w-5xl">
+                <DialogContent
+                    className="grid h-[85vh] grid-rows-[auto_minmax(0,1fr)] sm:max-w-5xl"
+                    onEscapeKeyDown={escapeEditor}
+                >
                     <DialogHeader>
                         <DialogTitle>{label}</DialogTitle>
                         <DialogDescription>
@@ -171,7 +195,7 @@ export function ExpressionField({
                         value={value}
                         onChange={onChange}
                         scope={scope}
-                        json={json}
+                        lang={lang}
                         placeholder={placeholder}
                         label={label}
                         result={result}
@@ -186,7 +210,7 @@ function WideEditor({
     value,
     onChange,
     scope,
-    json,
+    lang,
     placeholder,
     label,
     result,
@@ -194,7 +218,7 @@ function WideEditor({
     value: string;
     onChange: (value: string) => void;
     scope: ExpressionScope;
-    json: boolean;
+    lang?: string;
     placeholder?: string;
     label: string;
     result: Preview | null;
@@ -210,12 +234,12 @@ function WideEditor({
                     onChange={onChange}
                     scope={() => current.current}
                     multiline
-                    json={json}
+                    lang={lang}
                     placeholder={placeholder}
                     label={label}
                     autoFocus
                     viewRef={view}
-                    className={cn(BOX, 'min-h-0 flex-1 overflow-y-auto [&_.cm-editor]:min-h-full')}
+                    className={cn(BOX, CODE, 'min-h-0 flex-1 overflow-y-auto [&_.cm-editor]:min-h-full')}
                 />
                 <PreviewLine result={result} className="max-h-40 overflow-y-auto" />
             </div>
@@ -256,6 +280,41 @@ function PreviewLine({ result, className }: { result: Preview | null; className?
             <span className="font-sans text-muted-foreground/80">Valor: </span>
             {result.text || '(vacío)'}
         </p>
+    );
+}
+
+/** Al lado del nombre del campo. Si el campo ya se llama JSON, no se repite. */
+function JsonState({ label, valid }: { label: string; valid: boolean }) {
+    const name = label === 'JSON' ? ' ' : ' · JSON ';
+    return valid ? <span>{name}válido</span> : <span className="text-destructive">{name}con un error</span>;
+}
+
+function FormatButton({ onFormat }: { onFormat: () => void }) {
+    return (
+        <Button variant="ghost" size="sm" className="h-6 px-1.5 text-xs text-muted-foreground" onClick={onFormat}>
+            <AlignLeft />
+            Dar formato
+        </Button>
+    );
+}
+
+function SuggestionsButton({ values, onPick }: { values: string[]; onPick: (value: string) => void }) {
+    return (
+        <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="sm" className="h-6 px-1.5 text-xs text-muted-foreground">
+                    <ChevronDown />
+                    Habituales
+                </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-auto">
+                {values.map((value) => (
+                    <DropdownMenuItem key={value} onSelect={() => onPick(value)}>
+                        {value}
+                    </DropdownMenuItem>
+                ))}
+            </DropdownMenuContent>
+        </DropdownMenu>
     );
 }
 

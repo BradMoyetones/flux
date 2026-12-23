@@ -1,5 +1,5 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
-import type { AiChat, AiChatSummary, AiEffort, AiProvider, ClaudeCodeStatus } from '../types';
+import type { AiChat, AiChatSummary, AiEffort, AiProvider, ClaudeCodeModel, ClaudeCodeStatus } from '../types';
 
 type BodyEvent = { type: 'chunk'; text: string } | { type: 'end' } | { type: 'error'; message: string };
 
@@ -32,6 +32,8 @@ export const ai = {
   /** Claude Code con la sesión de la persona: no pasa por el proxy ni usa keys de Flux. */
   claudeCode: {
     status: () => invoke<ClaudeCodeStatus>('cmd_claude_code_status'),
+    /** Los modelos que ofrece. Preguntarlo no gasta del plan. */
+    models: () => invoke<ClaudeCodeModel[]>('cmd_claude_code_models'),
     /** Termina cuando Claude Code acaba de responder; lo que va diciendo llega a `onEvent`. */
     run: (request: ClaudeCodeRun, onEvent: (event: ClaudeCodeEvent) => void) => {
       const events = new Channel<ClaudeCodeEvent>();

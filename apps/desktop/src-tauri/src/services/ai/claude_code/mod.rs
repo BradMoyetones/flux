@@ -104,6 +104,38 @@ impl ClaudeCode {
         }
     }
 
+    /// Los modelos que ofrece, tal cual los cuenta. Es el saludo de `stream-json`: sin mensaje, no gasta del plan.
+    pub async fn models(&self) -> Result<Value, AppError> {
+        let claude = locate::find_claude().ok_or_else(|| AppError::Ai("Claude Code no está instalado en este equipo".into()))?;
+        tokio::fs::create_dir_all(&self.dir).await?;
+        let mut child = command(&claude)
+            .args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"])
+            .args(["--setting-sources", "", "--strict-mcp-config"])
+            .current_dir(&self.dir)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| AppError::Ai(format!("No se pudo abrir Claude Code: {e}")))?;
+        let (Some(mut stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+            return Err(AppError::Internal("sin stdin o stdout".into()));
+        };
+        let answer = async {
+            let hello = json!({ "type": "control_request", "request_id": "models", "request": { "subtype": "initialize" } });
+            stdin.write_all(format!("{hello}\n").as_bytes()).await.ok()?;
+            let mut lines = BufReader::new(stdout).lines();
+            while let Some(line) = lines.next_line().await.ok()? {
+                if let Some(models) = models_in(&line) {
+                    return Some(models);
+                }
+            }
+            None
+        };
+        // Al salir se cierra solo (`kill_on_drop`).
+        let models = tokio::time::timeout(Duration::from_secs(20), answer).await.ok().flatten();
+        models.ok_or_else(|| AppError::Ai("Claude Code no dio su lista de modelos. Actualízalo y vuelve a intentarlo".into()))
+    }
+
     /// Un mensaje: termina cuando Claude Code termina de responder. Lo que va diciendo llega por `events`.
     pub async fn run(&self, request: RunRequest, events: Channel<RunEvent>) -> Result<Exit, AppError> {
         let claude = locate::find_claude().ok_or_else(|| AppError::Ai("Claude Code no está instalado en este equipo".into()))?;
@@ -260,6 +292,13 @@ async fn read(claude: &Path, args: &[&str]) -> Option<String> {
     Some(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
+/// Los modelos, si la línea es la respuesta al saludo.
+fn models_in(line: &str) -> Option<Value> {
+    let mut message: Value = serde_json::from_str(line).ok()?;
+    let models = message.pointer_mut("/response/response/models")?.take();
+    models.is_array().then_some(models)
+}
+
 /// El primer objeto JSON del texto: a veces llega con avisos delante o detrás.
 fn first_json(text: &str) -> Option<Value> {
     let start = text.find('{')?;
@@ -291,6 +330,14 @@ mod tests {
         let value = first_json("aviso\n{\"loggedIn\":true}\n{\"otro\":1}").unwrap();
         assert_eq!(value["loggedIn"], true);
         assert!(first_json("sin json").is_none());
+    }
+
+    #[test]
+    fn the_models_come_in_the_answer_to_the_greeting() {
+        let answer = r#"{"type":"control_response","response":{"subtype":"success","response":{"models":[{"value":"opus"}]}}}"#;
+        assert_eq!(models_in(answer), Some(json!([{ "value": "opus" }])));
+        assert_eq!(models_in(r#"{"type":"system","subtype":"init"}"#), None);
+        assert_eq!(models_in("aviso"), None);
     }
 
     #[test]

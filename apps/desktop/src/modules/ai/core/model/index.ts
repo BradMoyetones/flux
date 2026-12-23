@@ -1,6 +1,6 @@
 import { api, type AiConfig } from '@flux/api';
-import { providerInfo } from '../providers';
-import { anthropicModel, anthropicSession } from './anthropic';
+import { claudeCodeModels } from '../claude-code';
+import { anthropicModel, anthropicModels, anthropicSession } from './anthropic';
 import { openAiCheck, openAiModels, openAiSession, type Endpoint } from './openai';
 import type { ModelOption, ModelSession, SessionOptions } from './types';
 
@@ -24,8 +24,9 @@ export function createSession(config: AiConfig, options: SessionOptions): ModelS
 
 /** Los modelos que se pueden elegir con este proveedor. */
 export async function listModels(config: AiConfig): Promise<ModelOption[]> {
-    const { models } = providerInfo(config.provider);
-    return models.length ? models : openAiModels(endpoint(config));
+    if (config.provider === 'anthropic') return anthropicModels();
+    if (config.provider === 'claudeCode') return claudeCodeModels();
+    return openAiModels(endpoint(config));
 }
 
 /** Comprueba que la key y el modelo responden. Devuelve cuánto tardó, en ms. */

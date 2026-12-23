@@ -23,6 +23,7 @@ type ConfigFields = Pick<
     | 'ai'
     | 'google'
     | 'mcp'
+    | 'oauth'
 >;
 
 const pickFields = (c: AppConfig): ConfigFields => ({
@@ -36,6 +37,7 @@ const pickFields = (c: AppConfig): ConfigFields => ({
     ai: c.ai,
     google: c.google,
     mcp: c.mcp,
+    oauth: c.oauth,
 });
 
 const DEFAULT_NOTIFICATIONS: NotificationConfig = {
@@ -54,8 +56,7 @@ const DEFAULT_AI: AiConfig = {
     provider: 'anthropic',
     models: {},
     localUrl: 'http://localhost:11434/v1',
-    confirmRuns: true,
-    confirmEdits: false,
+    mode: 'manual',
     effort: {},
 };
 
@@ -105,6 +106,7 @@ export const useUserStore = create<UserState>((set, get) => {
         ai: DEFAULT_AI,
         google: { clientId: '', accounts: [] },
         mcp: [],
+        oauth: [],
 
         finishOnboarding: false,
         setFinishOnboarding: (val) => set({ finishOnboarding: val }),

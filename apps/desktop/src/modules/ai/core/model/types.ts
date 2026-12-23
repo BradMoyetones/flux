@@ -65,6 +65,8 @@ export interface SessionOptions {
     tools: ToolSpec[];
     /** Se lee en cada petición: cambiarlo no empieza otra conversación. `undefined`: el del modelo. */
     effort?: () => AiEffort | undefined;
+    /** Pide que responda otro modelo si este se niega (ver `ModelOption.fallback`). */
+    fallback?: () => boolean;
     /** Lo que devolvió `history()` en una sesión del mismo proveedor y modelo: sigue desde ahí. */
     history?: unknown;
 }
@@ -72,10 +74,18 @@ export interface SessionOptions {
 export interface ModelOption {
     id: string;
     label: string;
+    /** Lo que cuenta el proveedor de él, tal cual llega. */
+    description?: string;
     /** Cuántos tokens caben, si se sabe. */
     context?: number;
+    /** Cuántos tokens puede escribir en una respuesta, si se sabe. */
+    output?: number;
+    /** El proveedor lo destaca: va arriba en la lista. */
+    recommended?: boolean;
     /** No cuesta nada usarlo (con el límite que ponga el proveedor). */
     free?: boolean;
-    /** Admite elegir cuánto piensa (OpenRouter lo dice de cada modelo). */
-    reasoning?: boolean;
+    /** Los niveles de esfuerzo que admite. Sin él, los de su proveedor (ver `effortLevels`). */
+    efforts?: AiEffort[];
+    /** Otro modelo puede responder si este se niega. */
+    fallback?: boolean;
 }

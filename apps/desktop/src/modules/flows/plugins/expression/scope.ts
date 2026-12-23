@@ -2,6 +2,7 @@ import type { FlowInput, GlobalVariable } from '@flux/api';
 import { reaches } from '../../core/connections';
 import type { AppEdge, AppNode } from '../../core/flow-document';
 import { bodyOf } from '../../core/loops';
+import { isCut } from '../../core/whole';
 
 /** Un nodo cuyo resultado se puede leer desde el que se edita. */
 export interface ScopeNode {
@@ -70,12 +71,10 @@ const ROUNDS = [
     { key: 'total', label: 'Cuántas vueltas' },
 ];
 
-/** Como `LONG_VALUE` en `engine/context.rs`: la app recibe recortado un resultado enorme, y el flujo lo usa entero. */
-const SHORTENED = /… \(recortado: \d+ caracteres en total\)$/;
-
 /** El resultado de un nodo como lo leerá otro. `inside`: ese otro cuelga de su salida que se repite. */
 function resultFor({ type, data }: AppNode, inside: boolean): Pick<ScopeNode, 'output' | 'pending' | 'fields'> {
-    const long = typeof data.output === 'string' && SHORTENED.test(data.output);
+    // La app recibe recortado un resultado enorme, y el flujo lo usa entero.
+    const long = typeof data.output === 'string' && isCut(data.output);
     // Como `Toolbox::run` en `engine/tools.rs`: una herramienta lee lo que el agente le da, con los nombres que ella elige.
     if (type === 'agent' && inside) {
         return { output: undefined, pending: `Lo rellena «${data.label || data.name}» al usar esta herramienta` };

@@ -48,7 +48,7 @@ export function ConnectorPage({ connector }: { connector: Connector }) {
                             <div className="min-w-0 flex-1">
                                 <p>{spec.label}</p>
                                 <p className="text-xs text-muted-foreground">
-                                    {actions.length > 1 ? actions.join(' · ') : spec.description}
+                                    {connector.where ?? (actions.length > 1 ? actions.join(' · ') : spec.description)}
                                 </p>
                             </div>
                             <Badge variant="secondary">{spec.trigger ? 'Inicia el flujo' : 'Acción'}</Badge>

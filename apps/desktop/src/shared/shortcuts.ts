@@ -77,6 +77,9 @@ export const SHORTCUTS = {
     mention: { group: 'writing', label: 'Mencionar un nodo en el asistente', keys: ['@'] },
     send: { group: 'writing', label: 'Enviar el mensaje al asistente', keys: ['Enter'] },
     newLine: { group: 'writing', label: 'Salto de línea en el mensaje', keys: ['shift+Enter'] },
+    testWide: { group: 'writing', label: 'Probar el nodo desde la ventana ampliada', keys: ['mod+Enter'] },
+    sendWide: { group: 'writing', label: 'Enviar el mensaje desde la ventana ampliada', keys: ['mod+Enter'] },
+    assistantMode: { group: 'writing', label: 'Cambiar los permisos del asistente', keys: ['shift+Tab'] },
     leaveField: { group: 'writing', label: 'Salir del campo', keys: ['Escape'] },
 } satisfies Record<string, Shortcut>;
 

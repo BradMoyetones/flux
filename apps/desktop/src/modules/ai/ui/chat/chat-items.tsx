@@ -17,14 +17,16 @@ import { Badge } from '@flux/ui/badge';
 import { Button } from '@flux/ui/button';
 import { Spinner } from '@flux/ui/spinner';
 import { CodeView } from '@/components/code-view';
+import { CopyButton } from '@/components/copy-button';
 import { Markdown } from '@/components/markdown';
 import { Tip } from '@/components/tip';
 import { snapshotOf } from '@/modules/flows/core/flow-document';
 import { useFlowStore, useFlowStoreApi } from '@/modules/flows/core/use-flow-store';
 import { useTabId } from '@/shared/state/tab-context';
 import { shortcutText } from '@/shared/shortcuts';
+import type { ApprovalKind } from '../../core/tools';
 import type { ChatItem, ToolItem, ToolState } from '../../core/transcript';
-import { answer, toggleCheckpoint } from '../../stores/chat-actions';
+import { answer, checkpointMove, toggleCheckpoint } from '../../stores/chat-actions';
 import { Failure, Resume } from './chat-failure';
 
 /** Un elemento de la conversación. Con `memo`, mientras llega texto solo se repinta el que cambia. */
@@ -33,7 +35,12 @@ export const ChatEntry = memo(function ChatEntry({ item }: { item: ChatItem }) {
         case 'user':
             return <UserMessage item={item} />;
         case 'text':
-            return <Markdown text={item.text} />;
+            return (
+                <div className="group/message relative">
+                    <Markdown text={item.text} />
+                    <CopyButton label="Copiar la respuesta" text={() => item.text} className={COPY} />
+                </div>
+            );
         case 'thinking':
             return <Thinking item={item} />;
         case 'tool':
@@ -64,9 +71,18 @@ export const ChatEntry = memo(function ChatEntry({ item }: { item: ChatItem }) {
     }
 });
 
+/** El botón de copiar un mensaje entero: solo se ve al pasar por él o al llegar con el teclado. */
+const COPY =
+    'absolute right-0 bottom-0 bg-background text-muted-foreground opacity-0 group-hover/message:opacity-100 focus-visible:opacity-100';
+
+/** A partir de aquí un mensaje se pliega. */
+const LONG = { chars: 600, lines: 10 };
+
 function UserMessage({ item }: { item: Extract<ChatItem, { kind: 'user' }> }) {
+    const [open, setOpen] = useState(false);
+    const long = item.text.length > LONG.chars || item.text.split('\n').length > LONG.lines;
     return (
-        <div className="ml-8 self-end rounded-xl rounded-br-sm bg-muted px-3 py-2 whitespace-pre-wrap">
+        <div className="group/message relative ml-8 self-end rounded-xl rounded-br-sm bg-muted px-3 py-2">
             {item.nodes.length > 0 && (
                 <div className="mb-1 flex flex-wrap gap-1">
                     {item.nodes.map((name) => (
@@ -77,7 +93,19 @@ function UserMessage({ item }: { item: Extract<ChatItem, { kind: 'user' }> }) {
                     ))}
                 </div>
             )}
-            {item.text}
+            <div className={cn('wrap-anywhere whitespace-pre-wrap', long && !open && 'line-clamp-10')}>{item.text}</div>
+            {long && (
+                <Button
+                    variant="link"
+                    size="xs"
+                    className="h-auto px-0 pt-1"
+                    aria-expanded={open}
+                    onClick={() => setOpen(!open)}
+                >
+                    {open ? 'Ver menos' : 'Ver más'}
+                </Button>
+            )}
+            <CopyButton label="Copiar el mensaje" text={() => item.text} className={cn(COPY, 'right-1 bottom-1')} />
         </div>
     );
 }
@@ -124,14 +152,27 @@ const TOOL_ICON: Record<ToolState, ReactNode> = {
     denied: <Ban className="size-3.5 text-muted-foreground" />,
 };
 
-const APPROVAL = {
-    run: {
-        title: '¿Lo pruebo de verdad?',
-        detail: 'Este nodo actúa fuera de Flux: llamará a una web o enviará un mensaje.',
-    },
+/** `always`: el mismo permiso para lo que queda de esta conversación. */
+const APPROVAL: Record<ApprovalKind, { title: string; detail: string; always: string }> = {
     edit: {
-        title: '¿Aplico este cambio?',
+        title: '¿Sigo con esto?',
         detail: `Cambiará el lienzo. Puedes deshacerlo con ${shortcutText('undo')}.`,
+        always: 'Siempre los cambios',
+    },
+    run: {
+        title: '¿Lo ejecuto de verdad?',
+        detail: 'Actúa fuera de Flux: llamará a una web o enviará un mensaje.',
+        always: 'Siempre ejecutar',
+    },
+    code: {
+        title: '¿Ejecuto este código en tu equipo?',
+        detail: 'Tendrá los mismos permisos que tu usuario: puede leer y cambiar tus archivos y conectarse a internet.',
+        always: '',
+    },
+    app: {
+        title: '¿Sigo con esto?',
+        detail: `No se deshace con ${shortcutText('undo')}.`,
+        always: 'Siempre esto',
     },
 };
 
@@ -140,7 +181,9 @@ function ToolCard({ item }: { item: ToolItem }) {
     const tabId = useTabId();
     const [open, setOpen] = useState(false);
     const busy = item.state === 'writing' || item.state === 'running';
-    const ask = item.state === 'approval' && item.approval ? APPROVAL[item.approval] : undefined;
+    const approval = item.state === 'approval' ? item.approval : undefined;
+    const ask = approval && APPROVAL[approval.kind];
+    const diff = item.diff ?? approval?.diff;
     return (
         <div
             className={cn(
@@ -160,9 +203,9 @@ function ToolCard({ item }: { item: ToolItem }) {
                     className={cn('size-3 shrink-0 text-muted-foreground transition-transform', open && 'rotate-90')}
                 />
             </button>
-            {item.diff && (
+            {!!diff?.length && (
                 <div className="mx-2.5 mb-2 overflow-hidden rounded-md border">
-                    {item.diff.map((d) => (
+                    {diff.map((d) => (
                         <div
                             key={d.key}
                             className="grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)] border-b text-[12px] last:border-0"
@@ -182,17 +225,35 @@ function ToolCard({ item }: { item: ToolItem }) {
             {item.state === 'error' && item.result && (
                 <p className="line-clamp-3 px-2.5 pb-2 pl-8 text-destructive">{item.result}</p>
             )}
+            {approval?.blocks?.map(({ title, lang, text }, i) => (
+                <div key={i} className="mx-2.5 mb-2">
+                    <p className="mb-1 text-[11px] text-muted-foreground">{title}</p>
+                    <CodeView
+                        value={text}
+                        lang={lang}
+                        wrap
+                        className={cn('max-h-72 [&_.cm-editor]:max-h-[calc(18rem-2px)]', SMALL_CODE)}
+                    />
+                </div>
+            ))}
             {ask && (
-                <div className="px-2.5 pb-2.5 pl-8">
+                <div className="px-2.5 pb-2.5">
                     <p className="font-medium text-foreground">{ask.title}</p>
-                    <p className="mb-2 text-muted-foreground">{ask.detail}</p>
+                    <p className="mb-2 text-pretty text-muted-foreground">
+                        {/* Lo que puede hacer un código se avisa siempre. */}
+                        {approval.kind === 'code' && `${ask.detail} `}
+                        {approval.detail ?? (approval.kind !== 'code' && ask.detail)}
+                    </p>
                     <div className="flex flex-wrap gap-1.5">
                         <Button size="xs" onClick={() => answer(tabId, 'allow')} autoFocus>
                             Permitir
                         </Button>
-                        <Button size="xs" variant="outline" onClick={() => answer(tabId, 'always')}>
-                            Siempre en este flujo
-                        </Button>
+                        {/* Un código distinto se mira cada vez: para no verlo está el modo autónomo. */}
+                        {approval.kind !== 'code' && (
+                            <Button size="xs" variant="outline" onClick={() => answer(tabId, 'always')}>
+                                {ask.always}
+                            </Button>
+                        )}
                         <Button size="xs" variant="ghost" onClick={() => answer(tabId, 'deny')}>
                             No
                         </Button>
@@ -248,7 +309,7 @@ function Checkpoint({ item }: { item: Extract<ChatItem, { kind: 'checkpoint' }> 
     const flow = useFlowStoreApi();
     const current = useFlowStore(snapshotOf);
     const undone = current === item.before;
-    const live = undone || current === item.after;
+    const live = useFlowStore((s) => checkpointMove(s, item)) !== undefined;
     const shown = item.changes.filter(Boolean);
     const summary = shown.length > 3 ? `${shown.slice(0, 3).join(' · ')} y ${shown.length - 3} más` : shown.join(' · ');
     const hint = !live

@@ -6,3 +6,4 @@ pub mod runs;
 pub mod terminal_logger;
 pub mod tray;
 pub mod turns;
+pub mod wholes;

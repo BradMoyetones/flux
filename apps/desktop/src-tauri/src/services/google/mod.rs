@@ -15,13 +15,13 @@ use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 
 use crate::errors::AppError;
-use crate::services::browser::{self, Loopback, Attempt};
+use crate::services::browser::{self, Attempt, Loopback, Proof};
 use crate::services::mcp::Server;
 use crate::services::notifications::notify_session_disconnect;
 use crate::state::{GoogleAccount, GoogleConfig};
 use crate::storage::config::ConfigService;
 use crate::storage::secrets::Secrets;
-use oauth::{App, Grant, Refused, Request};
+use oauth::{App, Grant, Refused};
 pub use session::{read, related, Session};
 
 /// Un token se cambia un poco antes de que caduque.
@@ -211,11 +211,11 @@ impl Google {
         services.extend(account.as_deref().and_then(|email| self.account(email)).into_iter().flat_map(|a| a.services));
 
         let loopback = Loopback::open().await.map_err(AppError::Connection)?;
-        let (request, redirect) = (Request::new(), loopback.url.clone());
+        let (proof, redirect) = (Proof::new(), loopback.url.clone());
         let scopes: Vec<_> = ["openid", "email"].into_iter().chain(services.iter().flat_map(|s| s.scopes().iter().copied())).collect();
-        let url = request.consent_url(&app, &redirect, &scopes.join(" "), account.as_deref());
+        let url = oauth::consent_url(&proof, &app, &redirect, &scopes.join(" "), account.as_deref());
         browser::open(&self.app, &url).map_err(AppError::Connection)?;
-        let answer = loopback.answer(&request.state).await;
+        let answer = loopback.answer(&proof.state).await;
         crate::commands::window::show_main(&self.app);
 
         let refused = |refused| match refused {
@@ -226,7 +226,7 @@ impl Google {
             let of = |key: &str| answer.get(key).map(String::as_str).unwrap_or_default();
             return Err(refused(oauth::explain(of("error"), of("error_description"))));
         };
-        let grant = request.exchange(&self.http, &app, &redirect, code).await.map_err(refused)?;
+        let grant = oauth::exchange(&self.http, &proof, &app, &redirect, code).await.map_err(refused)?;
         self.welcome(&grant, &services).await
     }
 

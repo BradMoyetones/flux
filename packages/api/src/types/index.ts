@@ -100,7 +100,7 @@ export type NodeFieldKind =
   | { kind: 'number'; min: number }
   | { kind: 'dateTime' }
   | { kind: 'toggle' }
-  | { kind: 'select'; options: NodeFieldChoice[]; retired: NodeFieldChoice[] }
+  | { kind: 'select'; options: NodeFieldChoice[]; retired: NodeFieldChoice[]; /** También vale otro valor, escrito a mano. */ open: boolean }
   | { kind: 'keyValue'; files: boolean }
   /** Los datos de entrada del flujo elegido en el campo `workflow`. Se guardan como `keyValue`. */
   | { kind: 'workflowInputs'; workflow: string }
@@ -130,6 +130,8 @@ export interface KeyValueRow {
   enabled: boolean;
   /** `value` es la ruta de un archivo. */
   file?: boolean;
+  /** Una nota para quien lo edita: no se usa al ejecutar. */
+  description?: string;
 }
 
 export type NodeField = NodeFieldKind & {
@@ -143,11 +145,25 @@ export type NodeField = NodeFieldKind & {
   example: boolean;
   /** Rutas del equipo: se ofrece elegirlas. `files`, varias, una por línea. */
   browse: 'file' | 'files' | 'folder' | null;
+  /** El lenguaje de un texto de varias líneas que se edita como código. */
+  lang: string | null;
+  /** Valores habituales que se ofrecen al escribir. */
+  suggestions: string[];
+  /** Este campo abre una pestaña con este título. Los de antes de la primera van encima de todas. */
+  tab: string | null;
   /** Este campo abre un grupo con este título. */
   section: string | null;
   /** El campo existe solo si se cumplen todas. */
-  when: { key: string; values: unknown[]; negate: boolean }[];
+  when: FieldCondition[];
 };
+
+export interface FieldCondition {
+  key: string;
+  values: unknown[];
+  negate: boolean;
+  /** Si no se cumple, basta con que se cumpla alguna de estas. */
+  or: FieldCondition[];
+}
 
 /** Un tipo de nodo, tal como lo describe Rust (`engine/spec.rs`). */
 export interface NodeSpec {
@@ -164,7 +180,7 @@ export interface NodeSpec {
   /** El campo `cases` que añade una salida por cada caso, delante de `outputs`. */
   outputsFrom: string | null;
   /** El nodo se puede rellenar pegando un texto (`api.nodes.import`). */
-  import: { label: string; placeholder: string } | null;
+  import: { label: string; placeholder: string; help: string; /** Copiar el nodo como ese texto (`api.nodes.export`). */ export: string } | null;
   /** El servicio con cuentas que usa, y en qué campo va la cuenta. */
   connector: { id: string; account: string } | null;
   /** Hace algo fuera de Flux (llama a una web, envía un mensaje): probarlo tiene efectos. */
@@ -318,6 +334,17 @@ export interface ClaudeCodeStatus {
   subscription: string | null;
 }
 
+/** Un modelo, como lo cuenta Claude Code. */
+export interface ClaudeCodeModel {
+  value: string;
+  displayName: string;
+  description?: string;
+  /** Lo deja aparte, en «More models». */
+  overflow?: boolean;
+  /** Sin él, no se puede elegir cuánto piensa. */
+  supportedEffortLevels?: AiEffort[];
+}
+
 /** Una conversación guardada con el asistente, en la lista del flujo. */
 export interface AiChatSummary {
   id: string;
@@ -334,6 +361,12 @@ export interface AiChat {
   memory: unknown | null;
 }
 
+/**
+ * Cuánto permiso pide el asistente. `manual`: para todo lo que cambia o ejecuta algo; `edits`: cambia
+ * el lienzo sin pedirlo, lo demás no; `auto`: no lo pide para nada.
+ */
+export type AiMode = 'manual' | 'edits' | 'auto';
+
 /** El asistente de IA. Las keys no están aquí: van en el llavero (`api.ai`). */
 export interface AiConfig {
   provider: AiProvider;
@@ -341,10 +374,7 @@ export interface AiConfig {
   models: Partial<Record<AiProvider, string>>;
   /** Dónde escucha Ollama o LM Studio. */
   localUrl: string;
-  /** Pedir permiso antes de probar un nodo con efectos fuera de Flux (HTTP, WhatsApp). */
-  confirmRuns: boolean;
-  /** Pedir permiso antes de cada cambio en el lienzo. */
-  confirmEdits: boolean;
+  mode: AiMode;
   /** El esfuerzo elegido en cada proveedor que lo admite. Sin él, el de siempre del modelo. */
   effort: Partial<Record<AiProvider, AiEffort>>;
 }
@@ -418,6 +448,41 @@ export interface NewMcpServer {
   env: { key: string; value: string }[];
 }
 
+/** `user`: la persona entra en el navegador. `server`: con el ID y el secreto, sin nadie. */
+export type OauthFlow = 'user' | 'server';
+
+/** Un acceso de OAuth 2.0. Su secreto y su permiso están en el llavero. */
+export interface OauthAccess {
+  /** Con el que lo eligen los nodos. */
+  name: string;
+  flow: OauthFlow;
+  /** La página donde la persona da permiso. */
+  authUrl: string;
+  tokenUrl: string;
+  /** Vacía: la misma del token. */
+  refreshUrl: string;
+  clientId: string;
+  scope: string;
+  /** Dónde van el ID y el secreto: en `Authorization: Basic` o en el cuerpo. */
+  send: 'header' | 'body';
+  /** El navegador vuelve a `localhost` y no a `127.0.0.1`. */
+  localhost: boolean;
+  port: number;
+  /** Parámetros propios del servicio: `audience=…&prompt=…`. */
+  extra: string;
+  /** Flux puede pedir otro token sin la persona. */
+  renews: boolean;
+  /** Ya no da permiso: hay que conectarlo otra vez. */
+  expired: boolean;
+}
+
+export interface NewOauthAccess extends OauthAccess {
+  /** Vacío deja el que había. */
+  secret: string;
+  /** Sustituye al que ya se llama así. */
+  editing: boolean;
+}
+
 export interface AppConfig {
   isFirstTime: boolean;
   userName: string;
@@ -435,6 +500,7 @@ export interface AppConfig {
   ai: AiConfig;
   google: GoogleConfig;
   mcp: McpServer[];
+  oauth: OauthAccess[];
 }
 
 /**

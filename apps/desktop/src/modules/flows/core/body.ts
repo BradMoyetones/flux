@@ -60,8 +60,16 @@ const FORMATTERS: Record<string, (text: string) => string> = {
 
 export const canFormat = (lang: string) => lang in FORMATTERS;
 
+/** La extensión con la que se guarda un texto de ese lenguaje. */
+export const extensionOf = (lang: string) =>
+    LanguageDescription.matchLanguageName(languages, lang)?.extensions[0] ?? 'txt';
+
+/** Sangrar algo más largo que no sea JSON deja la ventana parada demasiado tiempo. */
+const LONG_MARKUP = 1_000_000;
+
 /** El texto bien sangrado. Si no se puede, tal cual. */
 export function pretty(text: string, lang: string): string {
+    if (text.length > LONG_MARKUP && !lang.startsWith('JSON')) return text;
     try {
         return FORMATTERS[lang]?.(text) ?? text;
     } catch {
@@ -81,13 +89,72 @@ export interface Response {
     url?: string;
     durationMs?: number;
     headers: Record<string, string>;
+    statusText?: string;
+    httpVersion?: string;
+    sizeBytes?: number;
+    timings?: { dnsMs: number; connectMs: number; waitMs: number; downloadMs: number };
     cookies?: unknown;
+    /** Las mismas cookies, con el sitio que envió cada una. */
+    cookieList?: { name: string; value: string; domain: string }[];
+    redirects?: {
+        statusCode: number;
+        method: string;
+        url: string;
+        headers: Record<string, string>;
+        durationMs: number;
+    }[];
+    /** Lo que se envió, con las claves tapadas. */
+    request?: {
+        method: string;
+        url: string;
+        headers: Record<string, string>;
+        certificate?: { file: string; subject: string; expiresAt: string };
+    };
     body: unknown;
+    /** `base64` si es un archivo: una imagen, un PDF… */
+    bodyEncoding?: string;
 }
+
+/** Con qué nombre se guarda el archivo que respondió: el de su dirección o, si no tiene, uno según su tipo. */
+export function fileNameOf({ url = '', headers }: Response): string {
+    const last = pathOf(url).split('/').pop() ?? '';
+    if (/\.\w+$/.test(last)) return decoded(last);
+    const subtype = headers['content-type']?.split(';')[0].split('/')[1]?.trim();
+    return `respuesta.${subtype && /^\w+$/.test(subtype) ? subtype : 'bin'}`;
+}
+
+const decoded = (text: string) => {
+    try {
+        return decodeURIComponent(text);
+    } catch {
+        return text;
+    }
+};
 
 export function asResponse(value: unknown): Response | null {
     if (!value || typeof value !== 'object' || !('body' in value) || !('headers' in value)) return null;
     return value.headers && typeof value.headers === 'object' ? (value as Response) : null;
+}
+
+export interface GraphqlError {
+    message: string;
+    /** Dónde falló: `pedidos.1.total`. */
+    path: string;
+    code: string;
+}
+
+/** Los errores de una respuesta GraphQL, que puede llegar con un 200. Se reconoce por la forma. */
+export function graphqlErrors({ body, request }: Response): GraphqlError[] {
+    if (!body || typeof body !== 'object' || !('errors' in body) || !Array.isArray(body.errors)) return [];
+    // Otras API también usan `errors`.
+    if (!('data' in body) && !request?.headers.accept?.includes('graphql')) return [];
+    const errors = body.errors as { message?: unknown; path?: unknown[]; extensions?: { code?: unknown } }[];
+    if (!errors.every((error) => typeof error?.message === 'string')) return [];
+    return errors.map(({ message, path, extensions }) => ({
+        message: String(message),
+        path: Array.isArray(path) ? path.join('.') : '',
+        code: String(extensions?.code ?? ''),
+    }));
 }
 
 /** Para que las rutas relativas de una página (estilos, imágenes) apunten a su sitio. */
@@ -97,8 +164,8 @@ export function withBase(html: string, url: string): string {
     return head ? html.replace(head[0], head[0] + base) : base + html;
 }
 
-export function bytes(text: string): string {
-    const size = new TextEncoder().encode(text).length;
+export function bytes(text: string | number): string {
+    const size = typeof text === 'number' ? text : new TextEncoder().encode(text).length;
     if (size < 1024) return `${size} B`;
     if (size < 1024 * 1024) return `${Math.round(size / 1024)} KB`;
     return `${(size / 1024 / 1024).toFixed(1).replace('.', ',')} MB`;

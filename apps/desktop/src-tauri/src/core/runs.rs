@@ -94,7 +94,15 @@ struct Reported {
 fn emit_node(app: &AppHandle, workflow_id: &str, run_id: Option<&str>, node_id: String, status: NodeStatus, report: NodeReport) {
     let NodeReport { input, output, error } = report;
     let (workflow_id, run_id) = (workflow_id.to_string(), run_id.map(String::from));
-    let _ = app.emit("workflow://node-status", NodeExecutionEvent { workflow_id, run_id, node_id, status, input, output, error });
+    let _ = app.emit("workflow://node-status", NodeExecutionEvent {
+        workflow_id,
+        run_id,
+        node_id,
+        status,
+        input: input.map(|i| i.value),
+        output: output.map(|o| o.value),
+        error,
+    });
 }
 
 /// Lleva lo que cuenta el motor al historial, a la interfaz y a las notificaciones.
@@ -115,24 +123,28 @@ fn report(app: &AppHandle, state: Arc<AppState>, workflow: &Workflow, run: Repor
         };
         let saved = match event {
             RunEvent::Started => {
+                state.wholes.forget(Some(&id));
                 let saved = state.db.run_started(&run_id, &id, &name, path.as_deref(), trigger.as_str(), &nodes);
                 tracing::info!("{name}: empieza ({})", trigger.label());
                 status_changed(NodeStatus::Running);
                 saved
             }
             RunEvent::Node { node_id, round, status, report } => {
-                let saved = if round.is_empty() {
-                    state.db.node_status(&run_id, &node_id, status.as_str(), &report)
-                } else if rounds().keeps(&node_id, &round, &status) {
-                    state.db.round_status(&run_id, &node_id, &round, status.as_str(), &report)
-                } else {
-                    Ok(())
+                let keeps = rounds().keeps(&node_id, &round, &status);
+                let shows = rounds().shows(&round);
+                if keeps {
+                    state.wholes.keep(&id, &node_id, (Some(run_id.clone()), round.clone()), &status, &report, shows);
+                }
+                let saved = match (round.is_empty(), keeps) {
+                    (true, _) => state.db.node_status(&run_id, &node_id, status.as_str(), &report),
+                    (false, true) => state.db.round_status(&run_id, &node_id, &round, status.as_str(), &report),
+                    _ => Ok(()),
                 };
                 if let Some(error) = &report.error {
                     let label = nodes.iter().find(|(id, _)| *id == node_id).map_or("", |(_, label)| label);
                     tracing::error!("{label}: {error}");
                 }
-                if rounds().shows(&round) {
+                if shows {
                     emit_node(&app, &id, Some(&run_id), node_id, status, report);
                 }
                 saved
@@ -217,8 +229,10 @@ pub async fn test_node(app: &AppHandle, workflow: Workflow, node_id: &str, given
     let _ = resolve_inputs(&workflow.inputs, given, &ctx);
 
     let (registry, handle, id) = (Arc::clone(&state.registry), app.clone(), workflow.id.clone());
+    let kept = Arc::clone(&state);
     let sink: Sink = Arc::new(move |event| {
-        if let RunEvent::Node { node_id, status, report, .. } = event {
+        if let RunEvent::Node { node_id, round, status, report } = event {
+            kept.wholes.keep(&id, &node_id, (None, round), &status, &report, true);
             emit_node(&handle, &id, None, node_id, status, report);
         }
     });

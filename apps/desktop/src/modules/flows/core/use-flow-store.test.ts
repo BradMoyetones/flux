@@ -101,6 +101,20 @@ describe('store de flujo por tab', () => {
         expect(flow.isFlowTabDirty(tabId)).toBe(false);
     });
 
+    it('mover un nodo no cambia su contenido; configurarlo sí', async () => {
+        const { store, flow } = await setup();
+        await store.getState().loadWorkflow(FILE);
+        const before = store.getState().nodes;
+
+        store.getState().onNodesChange(new NodeChangeset([{ id: 'n1', type: 'position', position: { x: 90, y: 90 } }]));
+        const moved = store.getState().nodes;
+        expect(moved).not.toBe(before);
+        expect(flow.sameContent(before, moved)).toBe(true);
+
+        store.getState().updateNode('n1', { config: { url: 'https://b.test' } });
+        expect(flow.sameContent(moved, store.getState().nodes)).toBe(false);
+    });
+
     it('los cambios sin guardar sobreviven a un reinicio (borrador) si el archivo no cambió', async () => {
         vi.useFakeTimers();
         const first = await setup();

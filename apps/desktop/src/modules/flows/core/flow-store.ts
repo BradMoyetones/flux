@@ -83,6 +83,9 @@ onTabClosed((tabId) => {
     flowStores.delete(tabId);
 });
 
+/** El tab en el que está abierto ese flujo. */
+export const tabOf = (store: FlowStoreApi) => [...flowStores].find(([, entry]) => entry.store === store)?.[0];
+
 /** El documento tiene cambios sin guardar. */
 export const isDirty = (s: FlowState) => s.loaded && snapshotOf(s) !== s.savedSnapshot;
 

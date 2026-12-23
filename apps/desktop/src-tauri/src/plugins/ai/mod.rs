@@ -109,7 +109,7 @@ mod tests {
         let mut ai = AiConfig::default();
         let pick = |ai: &AiConfig, config: Value| chosen(ai, &config).map(|m| (m.provider, m.name, m.effort));
         // Sin haber elegido nada, el primero que ofrece el asistente.
-        assert_eq!(pick(&ai, json!({})).unwrap(), (Provider::Anthropic, "claude-opus-5-5".into(), None));
+        assert_eq!(pick(&ai, json!({})).unwrap(), (Provider::Anthropic, "claude-opus-5-6".into(), None));
 
         ai.models.insert(Provider::Anthropic, "claude-haiku-5-5".into());
         ai.effort.insert(Provider::Anthropic, Effort::Low);

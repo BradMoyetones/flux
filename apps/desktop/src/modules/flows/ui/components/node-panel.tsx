@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Play, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@flux/api';
@@ -14,30 +14,36 @@ import { shortcutText, useShortcuts } from '@/shared/shortcuts';
 import { isTyping } from '@/shared/utils/platform';
 import { duration } from '@/shared/utils/time';
 import { isAutomatic, MANUAL } from '../../core/triggers';
+import type { AppNodeData } from '../../core/flow-document';
 import { useFlowStore } from '../../core/use-flow-store';
 import { ConfigForm, REQUIRED } from '../../plugins/config-form';
 import { EditingNodeProvider } from '../../plugins/expression/use-expression-scope';
+import { NODE_FORMS } from '../../plugins/node-forms';
 import { fieldOfError, missingFields, nodeIcon, useNodeSpec } from '../../plugins/specs';
 import { useEditor, useEditorLayout, type NodeTab } from '../use-editor';
 import { FlowInputs, TriggerInputs } from './flow-inputs';
 import { ImportDialog } from './import-dialog';
 import { NodeRunView } from './node-run-view';
+import { NodeWide, Waiting } from './node-wide';
 import { LINE_TAB, LINE_TABS, PanelHeader, PanelScroll } from './panel';
 
 /** La configuración de un nodo y su último resultado. */
 export function NodePanel({ id, tab }: { id: string; tab: NodeTab }) {
-    const node = useFlowStore((s) => s.nodes.find((n) => n.id === id));
+    // Sin su posición: arrastrarlo con el panel abierto no redibuja el formulario.
+    const type = useFlowStore((s) => s.nodes.find((n) => n.id === id)?.type);
+    const data = useFlowStore((s) => s.nodes.find((n) => n.id === id)?.data);
     const renameNode = useFlowStore((s) => s.renameNode);
     const { openNode, configure, test, execute, arrange, askAi } = useEditor();
-    const spec = useNodeSpec(node?.type);
+    const spec = useNodeSpec(type);
     const isExecuting = useFlowStore((s) => s.isExecuting);
+    const workflowId = useFlowStore((s) => s.workflowId);
     useCloseOnEscape(() => arrange({ right: null }));
     const { invalid } = useEditorLayout();
     const marked = invalid?.node === id ? invalid : undefined;
-    const form = useFocusFirstInvalid(marked);
-    if (!node) return null;
+    const [wide, setWide] = useState(false);
+    const [formTab, setFormTab] = useState<string>();
+    if (!data) return null;
 
-    const { data } = node;
     const problems: Record<string, string> = {};
     if (marked && spec) {
         for (const field of missingFields(spec.fields, data.config)) problems[field.key] = REQUIRED;
@@ -45,10 +51,101 @@ export function NodePanel({ id, tab }: { id: string; tab: NodeTab }) {
     }
     const culprit = spec && data.error ? fieldOfError(spec.fields, data.config, data.error) : undefined;
     const Icon = nodeIcon(spec?.icon);
+    const title = data.label || spec?.label || type || '';
+    const hasForm = !!spec && spec.type in NODE_FORMS;
     const rename = (text: string) => {
         const error = renameNode(id, plain(text).replace(/[^a-z0-9_]/g, '_'));
         if (error) toast.error(error);
     };
+
+    const runButton = (size: 'sm' | 'wide') =>
+        data.testing ? (
+            <Button variant="destructive" size="sm" onClick={() => api.execution.stopTest(id).catch(console.error)}>
+                <Spinner aria-hidden />
+                Detener
+            </Button>
+        ) : (
+            spec && (
+                <Tip
+                    text={
+                        spec.trigger
+                            ? 'Ejecuta ahora lo que cuelga de este nodo'
+                            : 'Ejecuta solo este nodo, con los datos que dejaron los anteriores'
+                    }
+                >
+                    <Button
+                        variant={size === 'wide' ? 'default' : 'outline'}
+                        size="sm"
+                        disabled={spec.trigger ? isExecuting : data.status === 'running'}
+                        onClick={run}
+                    >
+                        <Play />
+                        {spec.trigger ? 'Ejecutar' : 'Probar'}
+                        {size === 'wide' && <span className="opacity-70">{shortcutText('testWide')}</span>}
+                    </Button>
+                </Tip>
+            )
+        );
+    const run = () => (spec?.trigger ? execute(id) : test(id));
+    const form = (onExpand?: () => void) => (
+        <NodeForm
+            id={id}
+            type={type}
+            data={data}
+            problems={problems}
+            marked={marked}
+            tab={formTab}
+            onTab={setFormTab}
+            onExpand={onExpand}
+        />
+    );
+    const result = (onExpand?: () => void) => (
+        <NodeRunView
+            input={data.input}
+            output={data.output}
+            error={data.error}
+            readWhole={() => api.runs.whole(workflowId, id)}
+            status={
+                data.status ? (
+                    <p
+                        role="status"
+                        className="flex shrink-0 items-center gap-1.5 px-3 pt-3 pb-1 text-xs text-muted-foreground"
+                    >
+                        <StatusIcon status={data.status} />
+                        {statusText(data.status)}
+                        {data.status === 'success' && data.ms !== undefined && ` en ${duration(data.ms)}`}
+                    </p>
+                ) : (
+                    <p className="p-3 text-xs text-muted-foreground">
+                        Prueba el nodo o ejecuta el flujo para ver su resultado.
+                    </p>
+                )
+            }
+            onExpand={onExpand}
+            onExplain={() => {
+                setWide(false);
+                askAi(id);
+            }}
+            onSettings={
+                hasForm
+                    ? () => {
+                          setFormTab('Ajustes');
+                          arrange({ right: { kind: 'node', id, tab: 'config' } });
+                      }
+                    : undefined
+            }
+            fix={
+                culprit && {
+                    label: culprit.label,
+                    go: () =>
+                        arrange({
+                            right: { kind: 'node', id, tab: 'config' },
+                            invalid: { node: id, field: culprit.key },
+                        }),
+                }
+            }
+        />
+    );
 
     return (
         <Tabs
@@ -59,7 +156,7 @@ export function NodePanel({ id, tab }: { id: string; tab: NodeTab }) {
             <PanelHeader>
                 <Icon className="size-4 shrink-0" style={{ color: spec?.color }} />
                 <InlineEdit
-                    value={data.label || spec?.label || node.type || ''}
+                    value={title}
                     label="Cambiar el nombre"
                     onChange={(label) => configure(id, { label })}
                     className="font-medium"
@@ -70,36 +167,7 @@ export function NodePanel({ id, tab }: { id: string; tab: NodeTab }) {
                         <Sparkles className="text-primary" />
                     </Button>
                 </Tip>
-                {data.testing ? (
-                    <Button
-                        variant="destructive"
-                        size="sm"
-                        onClick={() => api.execution.stopTest(id).catch(console.error)}
-                    >
-                        <Spinner aria-hidden />
-                        Detener
-                    </Button>
-                ) : (
-                    spec && (
-                        <Tip
-                            text={
-                                spec.trigger
-                                    ? 'Ejecuta ahora lo que cuelga de este nodo'
-                                    : 'Ejecuta solo este nodo, con los datos que dejaron los anteriores'
-                            }
-                        >
-                            <Button
-                                variant="outline"
-                                size="sm"
-                                disabled={spec.trigger ? isExecuting : data.status === 'running'}
-                                onClick={() => (spec.trigger ? execute(id) : test(id))}
-                            >
-                                <Play />
-                                {spec.trigger ? 'Ejecutar' : 'Probar'}
-                            </Button>
-                        </Tip>
-                    )
-                )}
+                {runButton('sm')}
             </PanelHeader>
             <div className="flex h-9 shrink-0 border-b">
                 <ScrollRow className="justify-between gap-2 px-2">
@@ -128,85 +196,118 @@ export function NodePanel({ id, tab }: { id: string; tab: NodeTab }) {
                 </ScrollRow>
             </div>
 
-            <TabsContent value="config" className="min-h-0" ref={form}>
-                <EditingNodeProvider value={id}>
-                <PanelScroll>
-                    {spec ? (
-                        <>
-                            {spec.import && (
-                                <div className="px-3 pt-3">
-                                    <ImportDialog spec={spec} onImport={(config) => configure(id, { config })} />
-                                </div>
-                            )}
-                            {!spec.fields.length && (
-                                <p className="p-3 text-xs text-muted-foreground">{spec.description}</p>
-                            )}
-                            <ConfigForm
-                                fields={spec.fields}
-                                config={data.config}
-                                problems={problems}
-                                onChange={(config) => {
-                                    configure(id, { config });
-                                    // Lo que dijo la última prueba ya no vale para lo que se está escribiendo.
-                                    if (marked?.field) arrange({ invalid: undefined });
-                                }}
-                            />
-                            {spec.type === MANUAL && (
-                                <div className="border-t p-3">
-                                    <FlowInputs />
-                                </div>
-                            )}
-                            {isAutomatic(spec) && <TriggerInputs id={id} />}
-                            <ConfigForm
-                                fields={spec.settings}
-                                config={data.settings ?? {}}
-                                onChange={(settings) => configure(id, { settings })}
-                            />
-                        </>
-                    ) : (
-                        <p className="p-3 text-xs text-muted-foreground">
-                            Esta versión de Flux no tiene el nodo «{node.type}». Se conserva en el flujo, pero no se
-                            puede ejecutar.
-                        </p>
-                    )}
-                </PanelScroll>
-                </EditingNodeProvider>
+            <TabsContent value="config" className="min-h-0">
+                {/* Ampliado, aquí se quita: dos formularios del mismo nodo se pisarían el cursor. */}
+                {!wide && form(() => setWide(true))}
             </TabsContent>
 
             <TabsContent value="result" className="flex min-h-0 flex-col">
-                {data.status ? (
-                    <p
-                        role="status"
-                        className="flex shrink-0 items-center gap-1.5 px-3 pt-3 pb-1 text-xs text-muted-foreground"
-                    >
-                        <StatusIcon status={data.status} />
-                        {statusText(data.status)}
-                        {data.status === 'success' && data.ms !== undefined && ` en ${duration(data.ms)}`}
-                    </p>
-                ) : (
-                    <p className="p-3 text-xs text-muted-foreground">
-                        Prueba el nodo o ejecuta el flujo para ver su resultado.
-                    </p>
-                )}
-                <NodeRunView
-                    input={data.input}
-                    output={data.output}
-                    error={data.error}
-                    onExpand={() => arrange({ bottom: true, run: null, node: id })}
-                    onExplain={() => askAi(id)}
-                    fix={
-                        culprit && {
-                            label: culprit.label,
-                            go: () =>
-                                arrange({
-                                    right: { kind: 'node', id, tab: 'config' },
-                                    invalid: { node: id, field: culprit.key },
-                                }),
-                        }
+                {!wide && result(hasForm ? () => setWide(true) : () => arrange({ bottom: true, run: null, node: id }))}
+            </TabsContent>
+
+            {wide && (
+                <NodeWide
+                    title={
+                        <>
+                            <Icon className="size-4 shrink-0" style={{ color: spec?.color }} />
+                            {title}
+                        </>
+                    }
+                    name={data.name}
+                    run={runButton('wide')}
+                    onRun={run}
+                    onClose={() => setWide(false)}
+                    form={form()}
+                    result={
+                        data.output == null && !data.error ? (
+                            <Waiting running={data.status === 'running' || !!data.testing} />
+                        ) : (
+                            result()
+                        )
                     }
                 />
-            </TabsContent>
+            )}
         </Tabs>
+    );
+}
+
+/** El formulario de un nodo: el suyo, si lo tiene, o el que sale de su descripción. */
+function NodeForm({
+    id,
+    type,
+    data,
+    problems,
+    marked,
+    tab,
+    onTab,
+    onExpand,
+}: {
+    id: string;
+    type: string | undefined;
+    data: AppNodeData;
+    problems: Record<string, string>;
+    marked: { field?: string } | undefined;
+    tab: string | undefined;
+    onTab: (tab: string) => void;
+    onExpand?: () => void;
+}) {
+    const spec = useNodeSpec(type);
+    const { configure, arrange } = useEditor();
+    const form = useFocusFirstInvalid(marked);
+    const Form = spec && NODE_FORMS[spec.type];
+    const change = (config: Record<string, unknown>) => {
+        configure(id, { config });
+        // Lo que dijo la última prueba ya no vale para lo que se está escribiendo.
+        if (marked?.field) arrange({ invalid: undefined });
+    };
+    const changeSettings = (settings: Record<string, unknown>) => configure(id, { settings });
+
+    return (
+        <EditingNodeProvider value={id}>
+            <div ref={form} className="h-full min-h-0">
+                {!spec ? (
+                    <p className="p-3 text-xs text-muted-foreground">
+                        Esta versión de Flux no tiene el nodo «{type}». Se conserva en el flujo, pero no se puede
+                        ejecutar.
+                    </p>
+                ) : Form ? (
+                    <Form
+                        spec={spec}
+                        config={data.config}
+                        settings={{ fields: spec.settings, config: data.settings ?? {}, onChange: changeSettings }}
+                        output={data.output}
+                        problems={problems}
+                        tab={tab}
+                        onTab={onTab}
+                        onChange={change}
+                        onExpand={onExpand}
+                    />
+                ) : (
+                    <PanelScroll>
+                        {spec.import && (
+                            <div className="px-3 pt-3">
+                                <ImportDialog spec={spec} onImport={(config) => configure(id, { config })}>
+                                    <Button variant="outline" size="sm">
+                                        {spec.import.label}
+                                    </Button>
+                                </ImportDialog>
+                            </div>
+                        )}
+                        {!spec.fields.length && (
+                            <p className="p-3 text-xs text-muted-foreground">{spec.description}</p>
+                        )}
+                        <ConfigForm fields={spec.fields} config={data.config} problems={problems} onChange={change} />
+                        {spec.type === MANUAL && (
+                            <div className="border-t p-3">
+                                <FlowInputs />
+                            </div>
+                        )}
+                        {isAutomatic(spec) && <TriggerInputs id={id} />}
+                        <ConfigForm fields={spec.settings} config={data.settings ?? {}} onChange={changeSettings} />
+                    </PanelScroll>
+                )}
+            </div>
+        </EditingNodeProvider>
     );
 }
 

@@ -61,8 +61,21 @@ fn create_window(app: &tauri::App, label: &str, effect: bool) -> tauri::Result<W
         .build()
 }
 
+/// macOS cambia al escribir las comillas rectas y los guiones dobles por los tipográficos. Aquí se
+/// escriben comandos, JSON y código, que dejan de valer.
+#[cfg(target_os = "macos")]
+fn keep_what_is_typed() {
+    use objc2_foundation::{ns_string, NSUserDefaults};
+    let settings = NSUserDefaults::standardUserDefaults();
+    settings.setBool_forKey(false, ns_string!("WebAutomaticQuoteSubstitutionEnabled"));
+    settings.setBool_forKey(false, ns_string!("WebAutomaticDashSubstitutionEnabled"));
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(target_os = "macos")]
+    keep_what_is_typed();
+
     // La app se relanza con este argumento desde el inicio automático del sistema:
     // en ese caso arranca oculta (System Tray) en vez de abrir la ventana.
     let start_minimized = std::env::args().any(|a| a == autostart::MINIMIZED_ARG);
@@ -167,6 +180,7 @@ pub fn run() {
             let google = Arc::new(services::google::Google::new(app.handle().clone(), Arc::clone(&config), google_secrets));
 
             let mcp = Arc::new(services::mcp::connections::Connections::new(app.handle().clone(), Arc::clone(&config)));
+            let oauth = Arc::new(services::oauth::Oauth::new(app.handle().clone(), Arc::clone(&config)));
             let webhooks = Arc::new(services::webhooks::Webhooks::default());
 
             let app_state = Arc::new(crate::state::AppState {
@@ -179,12 +193,14 @@ pub fn run() {
                 library: storage::library::Library::new(Arc::clone(&db)),
                 db,
                 scheduler: Arc::new(scheduler),
-                registry: Arc::new(crate::plugins::build_registry(app.handle(), &wa_manager, &google, &mcp, &webhooks)),
+                registry: Arc::new(crate::plugins::build_registry(app.handle(), &wa_manager, &google, &mcp, &oauth, &webhooks)),
                 google,
                 mcp,
+                oauth,
                 webhooks,
                 turns: Default::default(),
                 last_contexts: Default::default(),
+                wholes: Default::default(),
                 tests: Default::default(),
             });
             let scheduler_for_restore = Arc::clone(&app_state.scheduler);

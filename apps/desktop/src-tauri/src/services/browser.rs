@@ -6,6 +6,9 @@ use std::future::Future;
 use std::sync::Mutex;
 use std::time::Duration;
 
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::Engine;
+use sha2::{Digest, Sha256};
 use tauri::AppHandle;
 use tauri_plugin_opener::OpenerExt;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -52,15 +55,40 @@ pub fn open(app: &AppHandle, url: &str) -> Result<(), String> {
     app.opener().open_url(url, None::<&str>).map_err(|e| format!("No se pudo abrir el navegador: {e}"))
 }
 
+/// Lo que prueba que quien canjea el código es quien lo pidió (PKCE, RFC 7636).
+pub struct Proof {
+    pub state: String,
+    pub verifier: String,
+}
+
+impl Proof {
+    pub fn new() -> Self {
+        let random = || uuid::Uuid::new_v4().simple().to_string();
+        Self { state: random(), verifier: random() + &random() }
+    }
+
+    pub fn challenge(&self) -> String {
+        URL_SAFE_NO_PAD.encode(Sha256::digest(&self.verifier))
+    }
+}
+
 pub struct Loopback {
     listener: TcpListener,
     pub url: String,
 }
 
 impl Loopback {
+    /// En un puerto libre cualquiera.
     pub async fn open() -> Result<Self, String> {
-        let fail = |e: std::io::Error| format!("No se pudo esperar la respuesta del navegador: {e}");
-        let listener = TcpListener::bind("127.0.0.1:0").await.map_err(fail)?;
+        Self::at(0).await
+    }
+
+    pub async fn at(port: u16) -> Result<Self, String> {
+        let fail = |e: std::io::Error| match e.kind() {
+            std::io::ErrorKind::AddrInUse => format!("Otro programa usa el puerto {port}: ciérralo o elige otro puerto"),
+            _ => format!("No se pudo esperar la respuesta del navegador: {e}"),
+        };
+        let listener = TcpListener::bind(("127.0.0.1", port)).await.map_err(fail)?;
         let url = format!("http://{}", listener.local_addr().map_err(fail)?);
         Ok(Self { listener, url })
     }
@@ -104,6 +132,14 @@ async fn reply(socket: &mut TcpStream, status: &str, text: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_challenge_is_the_one_of_the_standard() {
+        // El par de ejemplo de la RFC 7636.
+        let proof = Proof { state: "s".into(), verifier: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk".into() };
+        assert_eq!(proof.challenge(), "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
+        assert!((43..=128).contains(&Proof::new().verifier.len()));
+    }
 
     #[tokio::test]
     async fn only_the_answer_to_this_request_counts() {

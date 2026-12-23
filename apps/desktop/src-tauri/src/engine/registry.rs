@@ -1,4 +1,4 @@
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use super::context::ExecutionContext;
 use super::spec::{settings_for, NodeSpec};
@@ -95,6 +95,12 @@ pub trait NodePlugin: Send + Sync {
     /// Configuración a partir de un texto pegado, si `spec().import` lo ofrece.
     fn import(&self, _text: &str) -> Result<Value, String> {
         Err("Este nodo no se puede importar".into())
+    }
+
+    /// Lo contrario de `import`: el nodo como texto, con las `{{ }}` sin resolver. Recibe solo los
+    /// campos que se aplican, con su valor inicial si faltan.
+    fn export(&self, _config: &Map<String, Value>) -> Result<String, String> {
+        Err("Este nodo no se puede copiar como texto".into())
     }
 }
 

@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use tauri::{command, State};
 
+use crate::core::wholes::Whole;
 use crate::errors::AppError;
 use crate::state::AppState;
 use crate::storage::db::{NodeRoundRecord, RunDetail, RunRecord};
@@ -27,8 +28,23 @@ pub async fn cmd_node_rounds(state: State<'_, Arc<AppState>>, run_id: String, no
     state.db.node_rounds(&run_id, &node_id)
 }
 
+/// Lo que recibió y devolvió un nodo, entero, si se enseña recortado y aún se conserva: sin
+/// `run_id`, lo último que hizo; con él, lo de esa ejecución y esa vuelta.
+#[command]
+pub async fn cmd_whole_result(
+    state: State<'_, Arc<AppState>>,
+    workflow_id: String,
+    node_id: String,
+    run_id: Option<String>,
+    round: Option<Vec<usize>>,
+) -> Result<Option<Whole>, AppError> {
+    let moment = run_id.map(|run| (Some(run), round.unwrap_or_default()));
+    Ok(state.wholes.get(&workflow_id, &node_id, moment))
+}
+
 /// Borra el historial (los runs en curso se conservan). Devuelve cuántos se borraron.
 #[command]
 pub async fn cmd_clear_runs(state: State<'_, Arc<AppState>>, workflow_id: Option<String>) -> Result<usize, AppError> {
+    state.wholes.forget(workflow_id.as_deref());
     state.db.clear_runs(workflow_id.as_deref())
 }

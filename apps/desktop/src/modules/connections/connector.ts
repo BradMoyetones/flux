@@ -33,7 +33,8 @@ export function wordsFor({ one, many, masculine }: Noun = { one: 'cuenta', many:
     return {
         many,
         Many: many[0].toUpperCase() + many.slice(1),
-        several: `Puedes tener vari${o}s y elegir un${masculine ? '' : 'a'} en cada nodo.`,
+        several: `Puedes tener vari${o}s y elegir un${o} en cada nodo.`,
+        shared: `L${o}s comparten todos los flujos. También están en Ajustes › Conexiones.`,
         connect: `Conectar ${masculine ? 'un' : 'una'} ${one}`,
         choose: `Elegir ${one}`,
         unset: `Sin ${one}`,
@@ -56,11 +57,15 @@ export interface Connector {
     noun?: Noun;
     /** Lo que hay que saber antes de conectarlo. */
     notice?: string;
+    /** Dónde se elige en el nodo, si no es lo primero que se ve. */
+    where?: string;
     /** Sus cuentas: como hook, y una vez. */
     useAccounts: () => ConnectedAccount[];
     accounts: () => ConnectedAccount[];
     /** Si ya se sabe qué cuentas hay. Sin él, se saben desde el principio. */
     loaded?: () => boolean;
+    /** Vuelve a pedir permiso para una que dejó de darlo. */
+    reconnect?: (account: string) => void;
     /** Añadir, revisar y quitar cuentas. */
     Accounts: ComponentType;
 }

@@ -8,7 +8,7 @@ import { Switch } from '@flux/ui/switch';
 import { Textarea } from '@flux/ui/textarea';
 import { useTabId } from '@/shared/state/tab-context';
 import { isAutomatic, runsAlone, triggersOf } from '../../core/triggers';
-import { useFlowDirty, useFlowStore } from '../../core/use-flow-store';
+import { useFlowDirty, useFlowStore, useNodesContent } from '../../core/use-flow-store';
 import { activeFields, nodeIcon, useNodeSpecs } from '../../plugins/specs';
 import { useEditor } from '../use-editor';
 import { FlowInputs } from './flow-inputs';
@@ -52,7 +52,7 @@ export function FlowPanel() {
 /** Los disparadores del flujo: un clic abre el suyo. */
 function Triggers() {
     const specs = useNodeSpecs();
-    const nodes = useFlowStore((s) => s.nodes);
+    const nodes = useNodesContent();
     const { add, openNode } = useEditor();
     const triggers = triggersOf(nodes, specs);
 

@@ -7,6 +7,7 @@ pub mod google;
 pub mod mcp;
 pub mod messages;
 pub mod notifications;
+pub mod oauth;
 pub mod scheduler;
 pub mod scripts;
 pub mod whatsapp_manager;

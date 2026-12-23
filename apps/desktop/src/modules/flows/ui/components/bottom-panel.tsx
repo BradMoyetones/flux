@@ -31,7 +31,7 @@ import { useMinute } from '@/shared/hooks/use-minute';
 import { errorMessage } from '@/shared/utils/error-message';
 import { shortcutText } from '@/shared/shortcuts';
 import { ago, between, clock, duration } from '@/shared/utils/time';
-import { useFlowStore } from '../../core/use-flow-store';
+import { useFlowStore, useNodesContent } from '../../core/use-flow-store';
 import { useEditor, useEditorLayout } from '../use-editor';
 import { Console } from './console';
 import { NodeRunView } from './node-run-view';
@@ -201,7 +201,7 @@ function Runs() {
     const { arrange } = useEditor();
     const { run: chosen, node: picked } = useEditorLayout();
     const runs = useFlowStore((s) => s.runs);
-    const nodes = useFlowStore((s) => s.nodes);
+    const nodes = useNodesContent();
     const isExecuting = useFlowStore((s) => s.isExecuting);
     const tested = useFlowStore((s) => s.tested);
 
@@ -313,6 +313,9 @@ function NodeResult({ runId, entry }: { runId: string | null; entry: Entry }) {
             0
         );
     const { status, input, output, error } = rounds[picked] ?? entry;
+    const workflowId = useFlowStore((s) => s.workflowId);
+    const readWhole = () =>
+        api.runs.whole(workflowId, entry.id, runId ? { id: runId, round: rounds[picked]?.round } : undefined);
     return (
         <>
             {rounds.length > 0 && <RoundPicker rounds={rounds} picked={picked} onPick={setChosen} />}
@@ -320,7 +323,7 @@ function NodeResult({ runId, entry }: { runId: string | null; entry: Entry }) {
                 <p className="p-2 text-xs text-muted-foreground">{NOT_RUN[status]}</p>
             ) : (
                 <div className="min-h-0 flex-1">
-                    <NodeRunView input={input} output={output} error={error} />
+                    <NodeRunView input={input} output={output} error={error} readWhole={readWhole} />
                 </div>
             )}
         </>

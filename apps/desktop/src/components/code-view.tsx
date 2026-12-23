@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { closeCompletion } from '@codemirror/autocomplete';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import {
     bracketMatching,
@@ -7,13 +8,12 @@ import {
     foldKeymap,
     HighlightStyle,
     indentOnInput,
-    LanguageDescription,
     syntaxHighlighting,
 } from '@codemirror/language';
-import { languages } from '@codemirror/language-data';
-import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search';
-import { Compartment, EditorState } from '@codemirror/state';
+import { closeSearchPanel, highlightSelectionMatches, search, searchKeymap } from '@codemirror/search';
+import { Compartment, EditorState, StateEffect, StateField } from '@codemirror/state';
 import {
+    Decoration,
     drawSelection,
     EditorView,
     highlightActiveLine,
@@ -24,6 +24,7 @@ import {
 } from '@codemirror/view';
 import { tags as t } from '@lezer/highlight';
 import { cn } from 'cn';
+import { loadLanguage } from './languages';
 
 // Los colores de github-light y github-dark, los mismos de las notas de versión (Shiki).
 // `light-dark()` sigue al tema de la app, que fija `color-scheme`.
@@ -86,7 +87,7 @@ const theme = EditorView.theme({
         border: 'none',
         color: 'var(--muted-foreground)',
     },
-    '.cm-lineNumbers .cm-gutterElement': { minWidth: '32px', padding: '0 4px 0 12px', opacity: '0.6' },
+    '.cm-lineNumbers .cm-gutterElement': { minWidth: '26px', padding: '0 4px 0 8px', opacity: '0.6' },
     '.cm-activeLineGutter': { backgroundColor: 'transparent' },
     '.cm-activeLine': { backgroundColor: 'transparent' },
     '&.cm-focused .cm-activeLine': { backgroundColor: 'color-mix(in oklab, var(--muted) 60%, transparent)' },
@@ -182,6 +183,11 @@ const PHRASES = EditorState.phrases.of({
     regexp: 'Regex',
     'by word': 'Palabra completa',
     close: 'Cerrar',
+    Replace: 'Reemplazar por',
+    replace: 'Reemplazar',
+    'replace all': 'Reemplazar todas',
+    'replaced $ matches': '$ reemplazadas',
+    'replaced match on line $': 'reemplazada en la línea $',
     'current match': 'coincidencia actual',
     'on line': 'en la línea',
     'Fold line': 'Plegar',
@@ -196,7 +202,8 @@ const CHEVRON =
 /** Lo que comparten el visor y el editor. */
 const DISPLAY = [
     PHRASES,
-    lineNumbers(),
+    // El editor reserva sitio para el número más largo (99999 si hay 35000 líneas). Vacío, ocupa lo que pidan los que se ven.
+    lineNumbers({ formatNumber: (n, { doc }) => (n > doc.lines ? '' : String(n)) }),
     highlightActiveLineGutter(),
     codeFolding(),
     foldGutter({
@@ -220,7 +227,7 @@ const DISPLAY = [
 const BASE = [EditorState.readOnly.of(true), DISPLAY, keymap.of(defaultKeymap)];
 
 /** Tab sangra; Esc y luego Tab sale del editor, como recomienda CodeMirror para el teclado. */
-const EDITING = [
+export const EDITING = [
     DISPLAY,
     history(),
     indentOnInput(),
@@ -229,18 +236,63 @@ const EDITING = [
 ];
 
 /**
+ * Para el `onEscapeKeyDown` de un diálogo con editores: Escape cierra antes las sugerencias o la búsqueda.
+ * El diálogo oye la tecla primero, y el editor no atiende una que ya está cancelada: se cierran aquí.
+ */
+export function escapeEditor(event: KeyboardEvent) {
+    const dom = (event.target as Element).closest<HTMLElement>('.cm-editor');
+    const editor = dom && EditorView.findFromDOM(dom);
+    if (editor && (closeCompletion(editor) || closeSearchPanel(editor))) event.preventDefault();
+}
+
+/** Dónde aparece un texto, sin distinguir mayúsculas. */
+export function matchesOf(text: string, query: string): number[] {
+    if (!query) return [];
+    // Con una expresión y no con `toLowerCase`, que cambia el largo de algunas letras.
+    const found = text.matchAll(new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'));
+    return Array.from(found, (m) => m.index);
+}
+
+/** Lo que se busca y la posición de la vez que se está enseñando. */
+const find = StateEffect.define<{ query: string; at?: number }>();
+const FOUND = StateField.define({
+    create: () => Decoration.none,
+    update(marks, { effects, state }) {
+        const next = effects.find((effect) => effect.is(find))?.value;
+        if (!next) return marks;
+        // shortcut: marca las primeras 5.000 veces; si hace falta más, marcar solo lo visible.
+        return Decoration.set(
+            matchesOf(state.doc.toString(), next.query)
+                .slice(0, 5000)
+                .map((at) =>
+                    Decoration.mark({
+                        class: at === next.at ? 'rounded-xs bg-warning/80 text-background [&_*]:text-background!' : 'rounded-xs bg-warning/35',
+                    }).range(at, at + next.query.length)
+                )
+        );
+    },
+    provide: (field) => EditorView.decorations.from(field),
+});
+
+/**
  * Un texto de solo lectura, coloreado, con plegado y búsqueda (⌘F). Ocupa el alto de su padre y tiene su scroll.
- * `lang`: un nombre o alias de `@codemirror/language-data`; el lenguaje se carga la primera vez que hace falta.
+ * `lang`: un nombre o alias de `components/languages.ts`.
  */
 export function CodeView({
     value,
     lang,
     wrap = false,
+    query = '',
+    match = 0,
     className,
 }: {
     value: string;
     lang: string;
     wrap?: boolean;
+    /** Lo que se busca desde fuera: se marca donde aparezca. */
+    query?: string;
+    /** Cuál de las veces que aparece se enseña. */
+    match?: number;
     className?: string;
 }) {
     const host = useRef<HTMLDivElement>(null);
@@ -259,18 +311,29 @@ export function CodeView({
         editor.setState(
             EditorState.create({
                 doc: value,
-                extensions: [BASE, wrap ? EditorView.lineWrapping : [], language.of([])],
+                extensions: [BASE, FOUND, wrap ? EditorView.lineWrapping : [], language.of([])],
             })
         );
         let current = true;
-        LanguageDescription.matchLanguageName(languages, lang)
-            ?.load()
-            .then((support) => current && editor.dispatch({ effects: language.reconfigure(support) }))
+        loadLanguage(lang)
+            ?.then((support) => current && editor.dispatch({ effects: language.reconfigure(support) }))
             .catch(console.error);
         return () => {
             current = false;
         };
     }, [value, lang, wrap]);
+
+    useEffect(() => {
+        const editor = view.current;
+        if (!editor) return;
+        const at = matchesOf(editor.state.doc.toString(), query)[match];
+        editor.dispatch({
+            effects: [
+                find.of({ query, at }),
+                ...(at === undefined ? [] : [EditorView.scrollIntoView(at, { y: 'center' })]),
+            ],
+        });
+    }, [value, lang, wrap, query, match]);
 
     return <div ref={host} className={cn('h-full min-h-0 overflow-hidden select-text', className)} />;
 }
@@ -335,9 +398,8 @@ export function CodeEditor({
 
     useEffect(() => {
         let current = true;
-        LanguageDescription.matchLanguageName(languages, lang)
-            ?.load()
-            .then((support) => current && view.current?.dispatch({ effects: language.current.reconfigure(support) }))
+        loadLanguage(lang)
+            ?.then((support) => current && view.current?.dispatch({ effects: language.current.reconfigure(support) }))
             .catch(console.error);
         return () => {
             current = false;

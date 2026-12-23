@@ -1,12 +1,14 @@
-import { api, type AiConfig, type NodeSpec } from '@flux/api';
+import { api, type AiConfig, type AiMode, type NodeSpec } from '@flux/api';
 import { arrangeNodes } from '@/modules/flows/core/layout';
+import { regroup } from '@/modules/flows/core/notes';
 import { snapshotOf, type AppNode } from '@/modules/flows/core/flow-document';
-import type { FlowStoreApi } from '@/modules/flows/core/use-flow-store';
+import type { FlowState, FlowStoreApi } from '@/modules/flows/core/use-flow-store';
 import { useUserStore } from '@/shared/stores/user-store';
 import { errorMessage } from '@/shared/utils/error-message';
 import type { AgentEvent, PermissionRequest } from '../core/agent';
 import { createConversation, type Conversation } from '../core/conversation';
 import type { FailureKind } from '../core/model/errors';
+import { asksFor, grantOf } from '../core/permissions';
 import { systemPrompt } from '../core/prompt';
 import { alternativeModel, chosenEffort, chosenModel, effortLevels, providerInfo } from '../core/providers';
 import { askTitle, fallbackTitle } from '../core/title';
@@ -31,6 +33,8 @@ export interface ChatEnv {
     flow: FlowStoreApi;
     specs: NodeSpec[];
     reveal: ToolContext['reveal'];
+    show: ToolContext['show'];
+    appearance: ToolContext['appearance'];
 }
 
 /** Lo que se escribe al preguntar por un nodo que falló. Nunca se envía solo. */
@@ -66,7 +70,13 @@ export async function send(tabId: string, env: ChatEnv, say?: string): Promise<v
     // Solo con Claude a la vez: los locales atienden de una en una y los gratis cuentan cada petición.
     const titleNow = first && (config.provider === 'anthropic' || config.provider === 'claudeCode');
     if (titleNow) nameChat(chat, config, model, text, workflowId);
-    const answered = await converse(chat, env, conversation, model, recap + withMentions(text, nodes, specs));
+    const answered = await converse(
+        chat,
+        env,
+        conversation,
+        model,
+        recap + withContext(text, flow.getState().workflowName, nodes, specs)
+    );
     if (first && !titleNow && answered) nameChat(chat, config, model, text, workflowId);
 }
 
@@ -120,29 +130,46 @@ export function alternative(tabId: string, reason?: FailureKind) {
  */
 async function converse(
     chat: Chat,
-    { flow, specs, reveal }: ChatEnv,
+    { flow, specs, reveal, show: showPlace, appearance }: ChatEnv,
     conversation: Conversation,
     model: string,
     prompt: string | undefined
 ): Promise<boolean> {
     chat.store.setState({ running: true });
-    clearMarks(flow);
     const controller = new AbortController();
     chat.runtime.controller = controller;
-    const endStep = flow.getState().beginStep();
-    const before = snapshotOf(flow.getState());
+    // Los flujos en los que trabaja en esta vuelta: el de la pestaña y los que abra. Cada uno se deshace aparte.
+    const works: { flow: FlowStoreApi; before: string; endStep: () => void }[] = [];
+    const work = (target: FlowStoreApi) => {
+        ctx.flow = target;
+        if (works.some((w) => w.flow === target)) return;
+        clearMarks(target);
+        const endStep = target.getState().beginStep();
+        works.push({ flow: target, before: snapshotOf(target.getState()), endStep });
+    };
+    const ctx: ToolContext = {
+        flow,
+        home: flow,
+        work,
+        isBusy: (path) => works.some((w) => w.flow.getState().workflowPath === path),
+        specs,
+        placed: new Set(),
+        // Lo de otro flujo no se ve en esta pestaña.
+        reveal: (id, tab) => ctx.flow === flow && reveal(id, tab),
+        show: (place) => (place.what === 'settings' || ctx.flow === flow) && showPlace(place),
+        appearance,
+        variables: api.config.listVariables,
+        workflows: api.workflows.choices,
+        signal: controller.signal,
+    };
+    work(flow);
+    const [{ before }] = works;
     const changes = changeLog(flow, before);
     let failure: ChatItem | undefined;
     try {
         await conversation.turn(prompt, {
             tools: FLOW_TOOLS,
-            ctx: {
-                flow,
-                specs,
-                reveal,
-                variables: api.config.listVariables,
-                workflows: api.workflows.choices,
-            },
+            ctx,
             approve: (request) => approve(chat, request),
             emit: (event) => {
                 changes.see(event);
@@ -158,13 +185,21 @@ async function converse(
         }
     } finally {
         // Lo que añadió en esta vuelta se ordena ya con todas sus conexiones, en el mismo paso de deshacer.
-        const added = flow.getState().nodes.filter((n) => n.data.ai === 'new');
-        arrangeNodes(
-            flow,
-            added.map((n) => n.id),
-            specs
-        );
-        endStep();
+        for (const { flow, endStep } of works) {
+            const { nodes, notes, setNotes } = flow.getState();
+            const loose = nodes.filter((n) => n.data.ai === 'new' && !ctx.placed.has(n.id));
+            arrangeNodes(
+                flow,
+                loose.map((n) => n.id),
+                specs
+            );
+            if (loose.length && notes.length) setNotes(regroup(notes, nodes, flow.getState().nodes));
+            endStep();
+        }
+        const others = works
+            .slice(1)
+            .filter((w) => snapshotOf(w.flow.getState()) !== w.before)
+            .map((w) => `«${w.flow.getState().workflowName}»`);
         chat.runtime.controller = undefined;
         const after = snapshotOf(flow.getState());
         chat.store.setState((s) => ({
@@ -174,6 +209,9 @@ async function converse(
                 ...endTurn(s.items),
                 ...(controller.signal.aborted ? [noticeItem('info', 'Detenido.')] : []),
                 ...(after !== before ? [checkpointItem(before, after, changes.list)] : []),
+                ...(others.length
+                    ? [noticeItem('info', `También cambió ${others.join(', ')}. Se deshace en su propia pestaña.`)]
+                    : []),
                 // Lo último: lleva los botones para seguir.
                 ...(failure ? [failure] : []),
             ],
@@ -194,8 +232,15 @@ export function answer(tabId: string, choice: 'allow' | 'always' | 'deny') {
     const chat = chatOf(tabId);
     const pending = chat.runtime.pending;
     if (!pending) return;
-    if (choice === 'always') chat.store.setState((s) => ({ allowed: [...s.allowed, pending.approval] }));
+    if (choice === 'always') chat.store.setState((s) => ({ allowed: [...s.allowed, grantOf(pending.request)] }));
     pending.resolve(choice !== 'deny');
+}
+
+/** Cambia cuánto permiso pide el asistente. Lo que estaba preguntando sigue solo si ya no hace falta. */
+export function setMode(tabId: string, mode: AiMode) {
+    void useUserStore.getState().updateAiConfig({ mode });
+    const { pending } = chatOf(tabId).runtime;
+    if (pending && !asksFor(mode, pending.request.approval.kind)) pending.resolve(true);
 }
 
 /**
@@ -313,11 +358,25 @@ function nameChat(chat: Chat, config: AiConfig, model: string, text: string, wor
         });
 }
 
+type Checkpoint = Extract<ChatItem, { kind: 'checkpoint' }>;
+
+/** Qué se puede hacer con lo que cambió una vuelta: quitarlo o, si ya se quitó, volver a ponerlo. */
+export function checkpointMove(state: FlowState, { before, after }: Checkpoint): 'undo' | 'redo' | undefined {
+    if (!before || !after) return undefined;
+    const current = snapshotOf(state);
+    if (current === after && state.past.includes(before)) return 'undo';
+    if (current === before && state.future.includes(after)) return 'redo';
+    return undefined;
+}
+
 /** Quita o vuelve a poner lo que hizo una vuelta, si el lienzo sigue como lo dejó. */
-export function toggleCheckpoint(flow: FlowStoreApi, item: Extract<ChatItem, { kind: 'checkpoint' }>) {
-    const current = snapshotOf(flow.getState());
-    if (current === item.after) flow.getState().undo();
-    else if (current === item.before) flow.getState().redo();
+export function toggleCheckpoint(flow: FlowStoreApi, item: Checkpoint) {
+    const move = checkpointMove(flow.getState(), item);
+    if (!move) return;
+    // Casi siempre es un paso; son más si el asistente también deshizo o descartó.
+    const target = move === 'undo' ? item.before : item.after;
+    do flow.getState()[move]();
+    while (snapshotOf(flow.getState()) !== target);
 }
 
 /** La conversación del modelo. Cambiar de proveedor o de modelo empieza otra, que recibe en `recap` lo hablado. */
@@ -339,19 +398,15 @@ function conversationFor(
         const notice = noticeItem('info', `Sigue ${labelOf(config, model)}, con un resumen de lo hablado.`);
         chat.store.setState((s) => ({ items: [...s.items, notice] }));
     }
+    const info = () => modelsOf(config).find((m) => m.id === model);
     runtime.conversation = createConversation(config, {
         model,
         history: memory?.key === key ? memory.history : undefined,
         system: systemPrompt(specs),
         tools: toolSpecs(FLOW_TOOLS),
         // Se lee en cada petición: cambiarlo no empieza otra conversación.
-        effort: () => {
-            const ai = useUserStore.getState().ai;
-            return chosenEffort(
-                ai,
-                modelsOf(ai).find((m) => m.id === model)
-            );
-        },
+        effort: () => chosenEffort(useUserStore.getState().ai, info()),
+        fallback: () => !!info()?.fallback,
     });
     runtime.conversationKey = key;
     return { conversation: runtime.conversation, recap: recap && `${recap}\n\n` };
@@ -360,15 +415,16 @@ function conversationFor(
 const labelOf = (config: AiConfig, model: string) =>
     [...providerInfo(config.provider).suggested, ...modelsOf(config)].find((m) => m.id === model)?.label ?? model;
 
-function approve(chat: Chat, { id, approval }: PermissionRequest): Promise<boolean> {
-    const { confirmRuns, confirmEdits } = useUserStore.getState().ai;
-    const asks = approval === 'run' ? confirmRuns : confirmEdits;
-    if (!asks || chat.store.getState().allowed.includes(approval)) return Promise.resolve(true);
+function approve(chat: Chat, request: PermissionRequest): Promise<boolean> {
+    const { id, approval } = request;
+    const { mode } = useUserStore.getState().ai;
+    if (!asksFor(mode, approval.kind) || chat.store.getState().allowed.includes(grantOf(request)))
+        return Promise.resolve(true);
 
     chat.store.setState((s) => ({ items: patchTool(s.items, id, { state: 'approval', approval }) }));
     return new Promise((resolve) => {
         chat.runtime.pending = {
-            approval,
+            request,
             resolve: (allowed) => {
                 chat.runtime.pending = undefined;
                 chat.store.setState((s) => ({
@@ -403,16 +459,17 @@ function changeLog(flow: FlowStoreApi, before: string) {
     };
 }
 
-/** El estado de los nodos mencionados va con el mensaje, para que no tenga que buscarlos. */
-function withMentions(text: string, nodes: AppNode[], specs: NodeSpec[]): string {
-    if (!nodes.length) return text;
+/** Con el mensaje van el flujo en el que está, que en la vuelta anterior pudo ser otro, y el estado de los nodos mencionados. */
+function withContext(text: string, flowName: string, nodes: AppNode[], specs: NodeSpec[]): string {
+    const where = `${text}\n\n<open_flow>${flowName}</open_flow>`;
+    if (!nodes.length) return where;
     const views = nodes.map((node) =>
         nodeView(
             node,
             specs.find((s) => s.type === node.type)
         )
     );
-    return `${text}\n\n<mentioned_nodes>\n${JSON.stringify(views, null, 2)}\n</mentioned_nodes>`;
+    return `${where}\n<mentioned_nodes>\n${JSON.stringify(views, null, 2)}\n</mentioned_nodes>`;
 }
 
 /** Las marcas «Nuevo» y «Cambiado» enseñan lo de la última vuelta. */

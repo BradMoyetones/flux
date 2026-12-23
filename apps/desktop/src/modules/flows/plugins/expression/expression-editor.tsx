@@ -1,21 +1,22 @@
 import { useEffect, useRef } from 'react';
 import { history, historyKeymap, defaultKeymap } from '@codemirror/commands';
-import { LanguageDescription, syntaxHighlighting } from '@codemirror/language';
-import { languages } from '@codemirror/language-data';
-import { Compartment, EditorState } from '@codemirror/state';
+import { Compartment, EditorState, Transaction } from '@codemirror/state';
 import { drawSelection, EditorView, keymap, placeholder as hint } from '@codemirror/view';
 import { cn } from 'cn';
-import { highlight } from '@/components/code-view';
+import { EDITING } from '@/components/code-view';
+import { loadLanguage } from '@/components/languages';
 import { expressionCompletion, expressionMarks, singleLine } from './expression-language';
 import type { ExpressionScope } from './scope';
 
 const PRIMARY = (amount: number) => `color-mix(in oklab, var(--primary) ${amount}%, transparent)`;
 
-/** Con la forma de los `Input` de la app; el menú de sugerencias, con la de los popover. */
+/** Con la forma de los `Input` de la app. */
 const theme = EditorView.theme({
     '&': { fontSize: 'inherit', color: 'var(--foreground)', backgroundColor: 'transparent' },
     '&.cm-focused': { outline: 'none' },
     '.cm-scroller': { fontFamily: 'inherit', lineHeight: '1.5', scrollbarWidth: 'thin' },
+    // En una sola línea la barra taparía el texto.
+    '.cm-scroller:has(> [aria-multiline=false])': { scrollbarWidth: 'none' },
     '.cm-content': { padding: '3px 0', caretColor: 'var(--primary)' },
     '.cm-line': { padding: '0 10px' },
     '.cm-cursor': { borderLeftColor: 'var(--primary)' },
@@ -23,6 +24,10 @@ const theme = EditorView.theme({
         backgroundColor: `${PRIMARY(22)} !important`,
     },
     '.cm-placeholder': { color: 'var(--muted-foreground)' },
+});
+
+/** Las `{{ }}`, y el menú de sugerencias con la forma de los popover. */
+const expressions = EditorView.theme({
     '.cm-expression': {
         color: 'var(--primary)',
         backgroundColor: PRIMARY(10),
@@ -30,6 +35,8 @@ const theme = EditorView.theme({
         fontFamily: 'var(--font-mono)',
         fontSize: '0.92em',
     },
+    // En código, los colores del lenguaje van por dentro.
+    '.cm-expression span': { color: 'inherit' },
     '.cm-tooltip.cm-tooltip-autocomplete': {
         border: '1px solid var(--border)',
         borderRadius: '8px',
@@ -74,7 +81,7 @@ const PHRASES = EditorState.phrases.of({ Completions: 'Sugerencias' });
 
 /**
  * El editor de un campo que acepta `{{ }}`: resalta las expresiones y sugiere los datos al escribir `{{`.
- * `json` colorea el texto como JSON; `multiline` deja escribir varias líneas.
+ * `multiline` deja escribir varias líneas; con `lang` es un editor de código, como el de los scripts.
  */
 export function ExpressionEditor({
     id,
@@ -82,7 +89,7 @@ export function ExpressionEditor({
     onChange,
     scope,
     multiline = false,
-    json = false,
+    lang,
     placeholder,
     label,
     autoFocus = false,
@@ -94,7 +101,8 @@ export function ExpressionEditor({
     onChange: (value: string) => void;
     scope: () => ExpressionScope;
     multiline?: boolean;
-    json?: boolean;
+    /** Un nombre de `components/languages.ts`. */
+    lang?: string;
     placeholder?: string;
     label?: string;
     autoFocus?: boolean;
@@ -117,23 +125,24 @@ export function ExpressionEditor({
                 doc: value,
                 extensions: [
                     PHRASES,
-                    theme,
-                    history(),
-                    drawSelection(),
-                    multiline || json ? EditorView.lineWrapping : singleLine,
+                    expressions,
                     expressionMarks,
                     expressionCompletion(() => scoped.current()),
-                    syntaxHighlighting(highlight),
+                    lang
+                        ? EDITING
+                        : [theme, history(), drawSelection(), keymap.of([...historyKeymap, ...defaultKeymap])],
+                    multiline || lang ? EditorView.lineWrapping : singleLine,
                     language.current.of([]),
-                    keymap.of([...historyKeymap, ...defaultKeymap]),
                     placeholder ? hint(placeholder) : [],
                     EditorView.contentAttributes.of({
                         ...(id ? { id } : {}),
                         ...(label ? { 'aria-label': label } : {}),
-                        'aria-multiline': String(multiline || json),
+                        'aria-multiline': String(multiline || !!lang),
                     }),
                     EditorView.updateListener.of((update) => {
-                        if (update.docChanged) changed.current(update.state.doc.toString());
+                        // Lo que llega de fuera no lo ha escrito nadie aquí.
+                        const outside = update.transactions.some((tr) => tr.annotation(Transaction.remote));
+                        if (update.docChanged && !outside) changed.current(update.state.doc.toString());
                     }),
                 ],
             }),
@@ -155,21 +164,23 @@ export function ExpressionEditor({
     useEffect(() => {
         const editor = view.current;
         if (editor && editor.state.doc.toString() !== value) {
-            editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: value } });
+            editor.dispatch({
+                changes: { from: 0, to: editor.state.doc.length, insert: value },
+                annotations: Transaction.remote.of(true),
+            });
         }
     }, [value]);
 
     useEffect(() => {
-        if (!json) return;
+        if (!lang) return;
         let current = true;
-        LanguageDescription.matchLanguageName(languages, 'json')
-            ?.load()
-            .then((support) => current && view.current?.dispatch({ effects: language.current.reconfigure(support) }))
+        loadLanguage(lang)
+            ?.then((support) => current && view.current?.dispatch({ effects: language.current.reconfigure(support) }))
             .catch(console.error);
         return () => {
             current = false;
         };
-    }, [json]);
+    }, [lang]);
 
-    return <div ref={host} className={cn('min-w-0', json && 'font-mono text-xs', className)} />;
+    return <div ref={host} className={cn('min-w-0', lang && 'font-mono text-xs', className)} />;
 }

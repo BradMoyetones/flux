@@ -3,7 +3,7 @@ import { Maximize2 } from 'lucide-react';
 import { Button } from '@flux/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@flux/ui/dialog';
 import { Label } from '@flux/ui/label';
-import { CodeEditor } from '@/components/code-view';
+import { CodeEditor, escapeEditor } from '@/components/code-view';
 
 const LANGUAGES: Record<string, string> = { python: 'Python', typescript: 'TypeScript', javascript: 'JavaScript' };
 
@@ -44,7 +44,10 @@ export function CodeField({
             </div>
             {help}
             <Dialog open={wide} onOpenChange={setWide}>
-                <DialogContent className="grid h-[85vh] grid-rows-[auto_minmax(0,1fr)] sm:max-w-5xl">
+                <DialogContent
+                    className="grid h-[85vh] grid-rows-[auto_minmax(0,1fr)] sm:max-w-5xl"
+                    onEscapeKeyDown={escapeEditor}
+                >
                     <DialogHeader>
                         <DialogTitle>
                             {label} · {name}

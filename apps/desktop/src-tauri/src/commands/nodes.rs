@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use tauri::{command, State};
 
-use crate::engine::spec::NodeSpec;
+use crate::engine::spec::{with_defaults, NodeSpec};
 use crate::errors::AppError;
 use crate::state::AppState;
 use crate::storage::library::ConnectorUse;
@@ -29,4 +29,14 @@ pub fn cmd_import_node(state: State<'_, Arc<AppState>>, node_type: String, text:
         .get(&node_type)
         .ok_or_else(|| AppError::InvalidConfig(format!("No existe el nodo '{node_type}'")))?;
     plugin.import(&text).map_err(AppError::InvalidConfig)
+}
+
+/// El nodo como texto, para usarlo fuera de Flux: lo contrario de `cmd_import_node`.
+#[command]
+pub fn cmd_export_node(state: State<'_, Arc<AppState>>, node_type: String, config: serde_json::Map<String, serde_json::Value>) -> Result<String, AppError> {
+    let (spec, plugin) = state
+        .registry
+        .get(&node_type)
+        .ok_or_else(|| AppError::InvalidConfig(format!("No existe el nodo '{node_type}'")))?;
+    plugin.export(&with_defaults(&spec.fields, &config)).map_err(AppError::InvalidConfig)
 }

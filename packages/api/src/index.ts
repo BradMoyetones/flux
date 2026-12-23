@@ -15,6 +15,7 @@ import { ai } from './modules/ai';
 import { approvals } from './modules/approvals';
 import { google } from './modules/google';
 import { mcp } from './modules/mcp';
+import { oauth } from './modules/oauth';
 import { scripts } from './modules/scripts';
 
 export const api = {
@@ -36,6 +37,7 @@ export const api = {
   approvals,
   google,
   mcp,
+  oauth,
   scripts,
 };
 

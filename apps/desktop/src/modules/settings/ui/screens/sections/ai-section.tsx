@@ -9,6 +9,7 @@ import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '
 import { Spinner } from '@flux/ui/spinner';
 import { confirmAction } from '@/components/confirm-dialog';
 import { checkConnection } from '@/modules/ai/core/model';
+import { MODES } from '@/modules/ai/core/permissions';
 import { chosenModel, LOCAL_SERVERS, PROVIDERS, providerInfo } from '@/modules/ai/core/providers';
 import { isReady, useKeysStore } from '@/modules/ai/stores/keys-store';
 import { loadModels } from '@/modules/ai/stores/models-store';
@@ -18,7 +19,7 @@ import { useUserStore } from '@/shared/stores/user-store';
 import { errorMessage } from '@/shared/utils/error-message';
 import { shortcutText } from '@/shared/shortcuts';
 import { isMac } from '@/shared/utils/platform';
-import { SectionCard, ToggleRow } from '../../components/controls';
+import { SectionCard } from '../../components/controls';
 
 export function AiSection() {
     const ai = useUserStore((s) => s.ai);
@@ -47,29 +48,42 @@ export function AiSection() {
                     <ModelRow ai={ai} />
                 </div>
             </SectionCard>
-            <SectionCard title="Permisos" rows>
-                <ToggleRow
-                    title="Pedir permiso antes de probar nodos que actúan fuera de Flux"
-                    description="Como una petición HTTP o un mensaje de WhatsApp. Los demás se prueban sin preguntar."
-                    checked={ai.confirmRuns}
-                    onChange={(confirmRuns) => update({ confirmRuns })}
-                />
-                <ToggleRow
-                    title="Aplicar los cambios en el lienzo sin preguntar"
-                    description={`Lo que haga el asistente en una respuesta se deshace de una vez con ${shortcutText('undo')}.`}
-                    checked={!ai.confirmEdits}
-                    onChange={(apply) => update({ confirmEdits: !apply })}
-                />
+            <SectionCard
+                title="Permisos"
+                description={`Qué puede hacer el asistente sin preguntarte. También se cambia en el chat, con ${shortcutText('assistantMode')}. Leer el flujo y sus resultados nunca pide permiso.`}
+            >
+                <div role="radiogroup" aria-label="Permisos" className="grid gap-2 sm:grid-cols-3">
+                    {MODES.map(({ id, label, description }) => (
+                        <button
+                            key={id}
+                            type="button"
+                            role="radio"
+                            aria-checked={ai.mode === id}
+                            onClick={() => update({ mode: id })}
+                            className={choice(ai.mode === id)}
+                        >
+                            <span className="font-medium">{label}</span>
+                            <span className="text-xs text-muted-foreground">{description}</span>
+                        </button>
+                    ))}
+                </div>
             </SectionCard>
             <SectionCard title="Privacidad">
                 <p className="text-xs text-muted-foreground">
-                    El asistente envía al proveedor el flujo abierto y los resultados que lee. Nunca el valor de las
-                    variables secretas: solo su nombre.
+                    El asistente envía al proveedor lo que lee para ayudarte: tus flujos, los resultados de sus
+                    ejecuciones, la consola, los ajustes y los nombres de tus conexiones. De tus contactos de WhatsApp,
+                    solo los que busque. Nunca el valor de las variables secretas: solo su nombre.
                 </p>
             </SectionCard>
         </>
     );
 }
+
+const choice = (chosen: boolean) =>
+    cn(
+        'flex flex-col gap-1.5 rounded-lg border bg-background p-3 text-left outline-none transition-colors hover:border-muted-foreground/40 focus-visible:ring-2 focus-visible:ring-ring/50',
+        chosen && 'border-primary bg-primary/5 hover:border-primary'
+    );
 
 function ProviderChoice({ value, onChange }: { value: AiProvider; onChange: (provider: AiProvider) => void }) {
     const keys = useKeysStore();
@@ -82,10 +96,7 @@ function ProviderChoice({ value, onChange }: { value: AiProvider; onChange: (pro
                     role="radio"
                     aria-checked={value === p.id}
                     onClick={() => onChange(p.id)}
-                    className={cn(
-                        'flex flex-col gap-1.5 rounded-lg border bg-background p-3 text-left outline-none transition-colors hover:border-muted-foreground/40 focus-visible:ring-2 focus-visible:ring-ring/50',
-                        value === p.id && 'border-primary bg-primary/5 hover:border-primary'
-                    )}
+                    className={choice(value === p.id)}
                 >
                     <span className="flex items-center gap-2">
                         <ProviderLogo provider={p.id} className="size-5" />

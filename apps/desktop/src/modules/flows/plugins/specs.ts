@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { create } from 'zustand';
 import { Bot, Braces, BrainCircuit, CalendarDays, Clock, Cloud, Code, Database, FileCode, FolderSearch, GitBranch, Globe, Hand, HardDrive, Mail, MessageCircle, MessageSquare, Plug, Puzzle, Repeat, Sheet, Signpost, Split, SquareTerminal, Tags, TextSearch, Timer, Webhook, Workflow, type LucideIcon } from 'lucide-react';
-import { api, type NodeField, type NodeSpec } from '@flux/api';
+import { api, type FieldCondition, type NodeField, type NodeSpec } from '@flux/api';
 import { accountsOf, CONNECTORS } from '@/modules/connections/connectors';
 import { newToken } from './webhook-field';
 
@@ -45,8 +45,9 @@ export function fieldValue(fields: NodeField[], key: string, config: Config): un
 
 /** Campos que existen con esta configuración. Igual que `active_fields` en `engine/spec.rs`. */
 export function activeFields(fields: NodeField[], config: Config): NodeField[] {
-    return fields.filter((field) =>
-        field.when.every((c) => c.values.includes(fieldValue(fields, c.key, config)) !== c.negate));
+    const holds = (c: FieldCondition): boolean =>
+        c.values.includes(fieldValue(fields, c.key, config)) !== c.negate || c.or.some(holds);
+    return fields.filter((field) => field.when.every(holds));
 }
 
 /** Los obligatorios vacíos: los mismos que `resolve_fields` rechaza al ejecutar con «Falta …». */
@@ -68,10 +69,14 @@ export function defaultConfig(spec: NodeSpec): Config {
     );
 }
 
-/** El servicio que usa el nodo y la cuenta con la que trabaja. */
+const usesAccount = (spec: NodeSpec, config: Config) =>
+    activeFields(spec.fields, config).some((f) => f.key === spec.connector?.account);
+
+/** El servicio que usa el nodo y la cuenta con la que trabaja. Nada si con esta configuración no usa ninguna. */
 export function accountOf(spec: NodeSpec | undefined, config: Config) {
     const connector = spec?.connector && CONNECTORS.find((c) => c.id === spec.connector!.id);
-    return connector && { connector, account: String(fieldValue(spec.fields, spec.connector!.account, config) ?? '') };
+    if (!connector || !usesAccount(spec, config)) return undefined;
+    return { connector, account: String(fieldValue(spec.fields, spec.connector!.account, config) ?? '') };
 }
 
 /** La configuración de un nodo recién añadido: con una cuenta puesta, si ya hay alguna conectada. */
@@ -83,7 +88,7 @@ export function newConfig(spec: NodeSpec): Config {
     return {
         ...defaultConfig(spec),
         // Sin ninguna conectada, que se vea que falta elegirla.
-        ...(spec.connector && { [spec.connector.account]: account?.id ?? '' }),
+        ...(spec.connector && usesAccount(spec, {}) && { [spec.connector.account]: account?.id ?? '' }),
         ...(hook && { [hook.key]: newToken() }),
     };
 }
@@ -91,6 +96,7 @@ export function newConfig(spec: NodeSpec): Config {
 /** Opciones de un selector. Una que ya no se ofrece sigue visible en los nodos que la usan. */
 export function fieldChoices(field: NodeField & { kind: 'select' }, value: string) {
     if (field.options.some((o) => o.value === value)) return field.options;
+    if (field.open) return [...field.options, { value, label: value }];
     const label = field.retired.find((o) => o.value === value)?.label ?? `${value} (ya no disponible)`;
     return [...field.options, { value, label }];
 }

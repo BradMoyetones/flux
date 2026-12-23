@@ -78,7 +78,7 @@ graph LR
 | `engine/` | The engine: runs a workflow, resolves `{{ }}` and defines how a node is described. It knows nothing about Tauri |
 | `core/` | Runs in progress, console and system tray |
 | `plugins/` | One node per file or folder; each one implements `NodePlugin` |
-| `services/` | Scheduler, WhatsApp accounts, variables, notifications and autostart |
+| `services/` | Scheduler, WhatsApp accounts, OAuth 2.0 accesses, variables, notifications and autostart |
 | `storage/` | Settings, secrets in the system keychain, `.flux` files and history in SQLite |
 | `models/` | The `.flux` format, with its version and migrations |
 
@@ -103,6 +103,7 @@ The assistant builds and fixes workflows from the chat column in the editor. It 
 
 - **Keys** are stored in the system keychain and never reach the interface: requests go out through a Rust proxy (`services/ai/proxy.rs`) that adds the key of each provider.
 - **Tools** are the same for every provider and live in `src/modules/ai/core/tools/`. They change the flow through its store, so a whole reply is one undo step.
+- **Permissions:** Manual (the default) asks before changing or running anything, Accept edits only asks to run, save or delete, and Autonomous asks for nothing (`src/modules/ai/core/permissions.ts`).
 - **Claude Code** runs as `claude -p` with its own tools turned off. Flux's tools reach it through an MCP server on `127.0.0.1` that only Flux's bridge process can use (`services/ai/claude_code/`).
 - **Conversations** are saved per workflow in SQLite (`ai_chats`), with what the model needs to continue them.
 - Everything the model reads (system prompt, tool descriptions and results) is in English; the interface is in Spanish.

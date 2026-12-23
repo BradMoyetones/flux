@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PLAIN, asResponse, asText, bytes, canFormat, languageOf, pretty, withBase } from './body';
+import { PLAIN, asResponse, asText, bytes, canFormat, graphqlErrors, languageOf, pretty, withBase } from './body';
 
 describe('languageOf', () => {
     it('trusts the content type first', () => {
@@ -65,5 +65,27 @@ describe('asText and asResponse', () => {
     it('measures bytes, not characters', () => {
         expect(bytes('ñ')).toBe('2 B');
         expect(bytes('a'.repeat(2048))).toBe('2 KB');
+    });
+});
+
+describe('graphqlErrors', () => {
+    const response = (body: unknown, accept = '*/*') => ({
+        headers: {},
+        body,
+        request: { method: 'POST', url: '', headers: { accept } },
+    });
+
+    it('dice qué falló y dónde, aunque lleguen datos', () => {
+        const errors = [{ message: 'Sin permiso', path: ['pedidos', 1], extensions: { code: 'FORBIDDEN' } }];
+        const expected = [{ message: 'Sin permiso', path: 'pedidos.1', code: 'FORBIDDEN' }];
+        expect(graphqlErrors(response({ data: null, errors }))).toEqual(expected);
+        expect(graphqlErrors(response({ errors }, 'application/graphql-response+json'))).toEqual(expected);
+    });
+
+    it('no confunde los errores de otras API', () => {
+        expect(graphqlErrors(response({ errors: [{ message: 'x' }] }))).toEqual([]);
+        expect(graphqlErrors(response({ data: 1, errors: [{ title: 'x' }] }))).toEqual([]);
+        expect(graphqlErrors(response({ data: 1, errors: { email: ['x'] } }))).toEqual([]);
+        expect(graphqlErrors(response('texto'))).toEqual([]);
     });
 });

@@ -10,6 +10,7 @@ pub mod profile;
 pub mod config;
 pub mod scheduler;
 pub mod notifications;
+pub mod oauth;
 pub mod runs;
 pub mod nodes;
 pub mod scripts;
@@ -49,6 +50,7 @@ pub fn get_handlers() -> impl Fn(tauri::ipc::Invoke) -> bool {
         execution::cmd_stop_test,
         nodes::cmd_list_nodes,
         nodes::cmd_import_node,
+        nodes::cmd_export_node,
         nodes::cmd_connector_users,
         scripts::cmd_script_allowed,
         scripts::cmd_script_allow,
@@ -56,6 +58,7 @@ pub fn get_handlers() -> impl Fn(tauri::ipc::Invoke) -> bool {
         runs::cmd_list_runs,
         runs::cmd_get_run,
         runs::cmd_node_rounds,
+        runs::cmd_whole_result,
         runs::cmd_clear_runs,
         whatsapp::cmd_wa_list_accounts,
         whatsapp::cmd_wa_start,
@@ -72,11 +75,15 @@ pub fn get_handlers() -> impl Fn(tauri::ipc::Invoke) -> bool {
         mcp::cmd_mcp_remove,
         mcp::cmd_mcp_tools,
         mcp::cmd_mcp_allow,
+        oauth::cmd_oauth_connect,
+        oauth::cmd_oauth_cancel,
+        oauth::cmd_oauth_remove,
         scheduler::cmd_schedule_workflow,
         scheduler::cmd_unschedule_workflow,
         scheduler::cmd_next_run,
         window::cmd_get_terminal_history,
         window::cmd_preview_html,
+        window::cmd_save_file,
         notifications::cmd_test_notification,
         approvals::cmd_list_approvals,
         approvals::cmd_answer_approval,
@@ -86,6 +93,7 @@ pub fn get_handlers() -> impl Fn(tauri::ipc::Invoke) -> bool {
         ai::cmd_ai_fetch,
         ai::cmd_ai_abort,
         ai::cmd_claude_code_status,
+        ai::cmd_claude_code_models,
         ai::cmd_claude_code_run,
         ai::cmd_claude_code_tool_result,
         ai::cmd_claude_code_stop,

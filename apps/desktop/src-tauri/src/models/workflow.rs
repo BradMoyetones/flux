@@ -613,13 +613,14 @@ mod tests {
     #[test]
     fn every_node_is_saved_with_the_version_of_its_type() {
         let (mut flow, _) = Workflow::from_saved(old_file()).unwrap();
-        assert!(flow.nodes.iter().all(|n| n.version == Some(1)));
+        assert!(flow.nodes.iter().all(|n| n.version == Some(node_versions::current(&n.node_type))));
 
         // Uno recién añadido en el editor llega sin versión: es de la actual.
         let new: Node = serde_json::from_value(json!({ "id": "c", "type": "wait" })).unwrap();
         flow.nodes.push(new);
         let saved = flow.to_saved(None).unwrap();
-        assert!(saved["nodes"].as_array().unwrap().iter().all(|n| n["version"] == 1), "{saved}");
+        let current = |n: &Value| json!(node_versions::current(n["type"].as_str().unwrap()));
+        assert!(saved["nodes"].as_array().unwrap().iter().all(|n| n["version"] == current(n)), "{saved}");
     }
 
     #[test]

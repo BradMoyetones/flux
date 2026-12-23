@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Settings } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { RotateCcw, Settings } from 'lucide-react';
 import { cn } from 'cn';
 import { Button } from '@flux/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@flux/ui/select';
@@ -22,6 +22,16 @@ export function AccountField({
     const account = accounts.find((a) => a.id === value);
     const [managing, setManaging] = useState(false);
     const words = wordsFor(connector.noun);
+
+    // La que se conecta desde aquí es para este nodo, si no tenía ninguna.
+    const ready = accounts.filter((a) => a.tone === 'success').map((a) => a.id);
+    const before = useRef(ready);
+    useEffect(() => {
+        const added = ready.find((a) => !before.current.includes(a));
+        before.current = ready;
+        if (managing && !account && added) onChange(added);
+    });
+
     const manage = accounts.length ? `Gestionar ${words.many}` : words.connect;
 
     return (
@@ -75,6 +85,20 @@ export function AccountField({
                       ? words.missing
                       : words.pick(connector.name)}
             </div>
+            {account?.tone === 'danger' && connector.reconnect && (
+                <Button
+                    variant="outline"
+                    size="sm"
+                    className="self-start"
+                    onClick={() => {
+                        setManaging(true);
+                        connector.reconnect!(account.id);
+                    }}
+                >
+                    <RotateCcw />
+                    Conectar de nuevo
+                </Button>
+            )}
         </>
     );
 }

@@ -1,12 +1,23 @@
-import { api, type ClaudeCodeEvent } from '@flux/api';
+import { api, type ClaudeCodeEvent, type ClaudeCodeModel } from '@flux/api';
 import { runCall, type AgentEvent, type TurnOptions } from './agent';
-import type { SessionOptions, ToolOutcome } from './model/types';
+import type { ModelOption, SessionOptions, ToolOutcome } from './model/types';
 
 /**
  * Claude Code como modelo: cada mensaje es un `claude -p` y el bucle de herramientas lo lleva
  * Claude Code. Las de Flux le llegan por MCP (ver `claude_code` en Rust) y se ejecutan aquí,
  * con los mismos permisos y avisos que con cualquier otro proveedor.
  */
+
+/** Los modelos del plan, como los enseña Claude Code: los que él deja aparte no se destacan. */
+export const claudeCodeModels = async () => (await api.ai.claudeCode.models()).map(toOption);
+
+export const toOption = (model: ClaudeCodeModel): ModelOption => ({
+    id: model.value,
+    label: model.displayName,
+    description: model.description,
+    recommended: !model.overflow,
+    efforts: model.supportedEffortLevels ?? [],
+});
 
 /** Claude Code nombra así las herramientas de un servidor MCP. */
 const PREFIX = 'mcp__flux__';

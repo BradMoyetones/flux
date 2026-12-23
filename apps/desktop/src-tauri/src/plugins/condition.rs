@@ -63,7 +63,7 @@ impl NodePlugin for ConditionPlugin {
                 return Err(Failure::permanent("«Ha cambiado» no se puede usar dentro de una repetición: compara con la ejecución anterior, que pudo tener otra lista"));
             }
             "changed" => {
-                let now = ctx.for_display(&output(true));
+                let now = ctx.for_display(&output(true)).value;
                 let text = |output: &Value| to_text(&output["value"]);
                 ctx.previous(node_id).is_none_or(|before| !equal(&text(&before), &text(&now)))
             }

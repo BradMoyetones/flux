@@ -77,7 +77,7 @@ function coerce(field: NodeField, raw: unknown): { value: unknown } | { problem:
         }
         case 'select': {
             const valid = field.options.map((o) => o.value);
-            return typeof raw === 'string' && valid.includes(raw)
+            return typeof raw === 'string' && (valid.includes(raw) || (field.open && raw.trim()))
                 ? { value: raw }
                 : { problem: `"${field.key}" must be one of: ${valid.join(', ')}` };
         }
@@ -134,7 +134,7 @@ function toShape(raw: unknown): ShapeRow[] | undefined {
 
 /** Acepta filas `{key, value}` o un objeto `{clave: valor}`. */
 function toRows(raw: unknown): KeyValueRow[] | undefined {
-    const entries: { key?: unknown; value?: unknown; enabled?: unknown; file?: unknown }[] | undefined = Array.isArray(raw)
+    const entries: { key?: unknown; value?: unknown; enabled?: unknown; file?: unknown; description?: unknown }[] | undefined = Array.isArray(raw)
         ? raw
         : raw && typeof raw === 'object'
           ? Object.entries(raw).map(([key, value]) => ({ key, value }))
@@ -145,5 +145,6 @@ function toRows(raw: unknown): KeyValueRow[] | undefined {
         value: typeof row.value === 'string' ? row.value : JSON.stringify(row.value ?? ''),
         enabled: row.enabled !== false,
         ...(row.file === true && { file: true }),
+        ...(typeof row.description === 'string' && row.description && { description: row.description }),
     }));
 }

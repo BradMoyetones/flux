@@ -43,7 +43,7 @@ impl Provider {
     /// El que se usa sin haber elegido ninguno. Como el primero de `PROVIDERS` en `ai/core/providers.ts`.
     pub fn default_model(self) -> Option<&'static str> {
         match self {
-            Provider::Anthropic => Some("claude-opus-5-5"),
+            Provider::Anthropic => Some("claude-opus-5-6"),
             Provider::Openrouter => Some("z-ai/glm-5.3:free"),
             Provider::Gemini => Some("gemini-4-hydrogen"),
             Provider::Local | Provider::ClaudeCode => None,

@@ -54,6 +54,12 @@ pub async fn cmd_claude_code_status(state: State<'_, Arc<AppState>>) -> Result<S
     Ok(state.claude_code.status().await)
 }
 
+/// Los modelos que ofrece Claude Code con la sesión de la persona.
+#[tauri::command]
+pub async fn cmd_claude_code_models(state: State<'_, Arc<AppState>>) -> Result<serde_json::Value, AppError> {
+    state.claude_code.models().await
+}
+
 /// Un mensaje a Claude Code. Termina cuando responde; lo que va diciendo llega por `events`.
 #[tauri::command]
 pub async fn cmd_claude_code_run(

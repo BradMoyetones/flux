@@ -414,7 +414,7 @@ impl Db {
                 started_at  = CASE WHEN ?3 = 'running' THEN ?5 ELSE started_at END,
                 finished_at = CASE WHEN ?6 THEN ?5 ELSE finished_at END
              WHERE run_id = ?1 AND node_id = ?2",
-            params![run_id, node_id, status, report.error, now(), is_terminal(status), report.input, report.output],
+            params![run_id, node_id, status, report.error, now(), is_terminal(status), report.input.as_ref().map(|i| &i.value), report.output.as_ref().map(|o| &o.value)],
         )?;
         Ok(())
     }
@@ -432,7 +432,7 @@ impl Db {
                 output      = COALESCE(excluded.output, output),
                 started_at  = COALESCE(excluded.started_at, started_at),
                 finished_at = excluded.finished_at",
-            params![run_id, node_id, round, status, report.error, now(), is_terminal(status), report.input, report.output],
+            params![run_id, node_id, round, status, report.error, now(), is_terminal(status), report.input.as_ref().map(|i| &i.value), report.output.as_ref().map(|o| &o.value)],
         )?;
         Ok(())
     }
@@ -725,8 +725,8 @@ mod tests {
         let db = Db::open_in_memory().unwrap();
         let nodes = [node("n1"), node("n2")];
         db.run_started("r1", "wf", "Ventas", Some("/ws/v.flux"), "manual", &nodes).unwrap();
-        db.node_status("r1", "n1", "running", &NodeReport { input: Some(json!({ "url": "x" })), ..Default::default() }).unwrap();
-        db.node_status("r1", "n1", "success", &NodeReport { output: Some(json!({ "total": 4 })), ..Default::default() }).unwrap();
+        db.node_status("r1", "n1", "running", &NodeReport { input: Some(json!({ "url": "x" }).into()), ..Default::default() }).unwrap();
+        db.node_status("r1", "n1", "success", &NodeReport { output: Some(json!({ "total": 4 }).into()), ..Default::default() }).unwrap();
         db.node_status("r1", "n2", "error", &NodeReport { error: Some("boom".into()), ..Default::default() }).unwrap();
         db.run_finished("r1", "error", Some("boom")).unwrap();
 
@@ -750,8 +750,8 @@ mod tests {
         let db = Db::open_in_memory().unwrap();
         db.run_started("r1", "wf", "Ventas", None, "manual", &[node("n1")]).unwrap();
         let status = |round: &[usize], status: &str, report: NodeReport| db.round_status("r1", "n1", &round.to_vec(), status, &report).unwrap();
-        status(&[10], "running", NodeReport { input: Some(json!({ "n": 10 })), ..Default::default() });
-        status(&[10], "success", NodeReport { output: Some(json!("diez")), ..Default::default() });
+        status(&[10], "running", NodeReport { input: Some(json!({ "n": 10 }).into()), ..Default::default() });
+        status(&[10], "success", NodeReport { output: Some(json!("diez").into()), ..Default::default() });
         status(&[2, 1], "error", NodeReport { error: Some("boom".into()), ..Default::default() });
 
         let rounds = db.node_rounds("r1", "n1").unwrap();
@@ -771,7 +771,7 @@ mod tests {
         let db = Db::open_in_memory().unwrap();
         for (run, value, status) in [("r1", 1, "success"), ("r2", 2, "success"), ("r3", 3, "error")] {
             db.run_started(run, "wf", "W", None, "cron", &[node("n1")]).unwrap();
-            db.node_status(run, "n1", "success", &NodeReport { output: Some(json!({ "v": value })), ..Default::default() }).unwrap();
+            db.node_status(run, "n1", "success", &NodeReport { output: Some(json!({ "v": value }).into()), ..Default::default() }).unwrap();
             db.run_finished(run, status, None).unwrap();
             std::thread::sleep(std::time::Duration::from_millis(2)); // started_at distinto
         }

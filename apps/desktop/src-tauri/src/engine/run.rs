@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use tokio::sync::watch;
 use tokio::task::JoinSet;
 
-use super::context::ExecutionContext;
+use super::context::{ExecutionContext, Shown};
 use super::interpolate::{resolve_fields, resolve_inputs};
 use super::plan::Plan;
 use super::registry::{Call, Failure, NodePlugin, Output, PluginRegistry};
@@ -23,8 +23,8 @@ use crate::models::workflow::{Given, Node, Workflow};
 /// Cómo va un nodo. `input` y `output` ya vienen sin secretos y recortados.
 #[derive(Default)]
 pub struct NodeReport {
-    pub input: Option<Value>,
-    pub output: Option<Value>,
+    pub input: Option<Shown>,
+    pub output: Option<Shown>,
     pub error: Option<String>,
 }
 
@@ -91,7 +91,7 @@ pub(super) struct Run {
 pub(super) struct State {
     pub status: NodeStatus,
     pub error: Option<String>,
-    pub output: Option<Value>,
+    pub output: Option<Shown>,
 }
 
 /// Una pasada por un grupo de nodos: el flujo entero o una vuelta de una repetición.
@@ -634,9 +634,9 @@ mod tests {
                 RunEvent::Node { node_id, round, status, report } => {
                     assert!(log.finished.is_empty(), "un nodo cambió después de terminar");
                     if round.is_empty() {
-                        log.nodes.insert(node_id, (status, report.output));
+                        log.nodes.insert(node_id, (status, report.output.map(|o| o.value)));
                     } else {
-                        log.rounds.insert((node_id, round), (status, report.output));
+                        log.rounds.insert((node_id, round), (status, report.output.map(|o| o.value)));
                     }
                 }
                 RunEvent::Finished { status, error, node_id } => {
