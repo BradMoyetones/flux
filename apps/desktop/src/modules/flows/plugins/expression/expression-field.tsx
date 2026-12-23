@@ -9,6 +9,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Label } from '@flux/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@flux/ui/popover';
 import { ScrollArea } from '@flux/ui/scroll-area';
+import { escapeEditor } from '@/components/code-view';
 import { formatJsonText, isJsonText } from '../../core/json-text';
 import { DataTree } from './data-tree';
 import { ExpressionEditor } from './expression-editor';
@@ -179,7 +180,10 @@ export function ExpressionField({
             <PreviewLine result={result} />
             {help}
             <Dialog open={wide} onOpenChange={setWide}>
-                <DialogContent className="grid h-[85vh] grid-rows-[auto_minmax(0,1fr)] sm:max-w-5xl">
+                <DialogContent
+                    className="grid h-[85vh] grid-rows-[auto_minmax(0,1fr)] sm:max-w-5xl"
+                    onEscapeKeyDown={escapeEditor}
+                >
                     <DialogHeader>
                         <DialogTitle>{label}</DialogTitle>
                         <DialogDescription>

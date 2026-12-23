@@ -4,6 +4,7 @@ import { Button } from '@flux/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@flux/ui/dialog';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@flux/ui/resizable';
 import { Spinner } from '@flux/ui/spinner';
+import { escapeEditor } from '@/components/code-view';
 import { Tip } from '@/components/tip';
 
 /** Un nodo en grande: lo que se le pide a la izquierda y lo que devuelve a la derecha. Escape vuelve al panel. */
@@ -32,10 +33,7 @@ export function NodeWide({
                 showCloseButton={false}
                 aria-describedby={undefined}
                 className="flex h-[min(800px,calc(100vh-48px))] w-[min(1240px,calc(100vw-48px))] max-w-none flex-col gap-0 overflow-hidden bg-background p-0 sm:max-w-none"
-                // Con una lista de sugerencias abierta, Escape la cierra a ella.
-                onEscapeKeyDown={(event) => {
-                    if (document.querySelector('.cm-tooltip-autocomplete')) event.preventDefault();
-                }}
+                onEscapeKeyDown={escapeEditor}
                 // Los paneles cancelan el toque en su separador, y el diálogo lo toma por uno de fuera.
                 onPointerDownOutside={(event) => {
                     if ((event.target as Element).closest('[data-slot=dialog-content]')) event.preventDefault();

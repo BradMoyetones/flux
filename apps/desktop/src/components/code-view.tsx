@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { closeCompletion } from '@codemirror/autocomplete';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import {
     bracketMatching,
@@ -9,7 +10,7 @@ import {
     indentOnInput,
     syntaxHighlighting,
 } from '@codemirror/language';
-import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search';
+import { closeSearchPanel, highlightSelectionMatches, search, searchKeymap } from '@codemirror/search';
 import { Compartment, EditorState, StateEffect, StateField } from '@codemirror/state';
 import {
     Decoration,
@@ -182,6 +183,11 @@ const PHRASES = EditorState.phrases.of({
     regexp: 'Regex',
     'by word': 'Palabra completa',
     close: 'Cerrar',
+    Replace: 'Reemplazar por',
+    replace: 'Reemplazar',
+    'replace all': 'Reemplazar todas',
+    'replaced $ matches': '$ reemplazadas',
+    'replaced match on line $': 'reemplazada en la línea $',
     'current match': 'coincidencia actual',
     'on line': 'en la línea',
     'Fold line': 'Plegar',
@@ -228,6 +234,16 @@ export const EDITING = [
     highlightActiveLine(),
     keymap.of([indentWithTab, ...historyKeymap, ...defaultKeymap]),
 ];
+
+/**
+ * Para el `onEscapeKeyDown` de un diálogo con editores: Escape cierra antes las sugerencias o la búsqueda.
+ * El diálogo oye la tecla primero, y el editor no atiende una que ya está cancelada: se cierran aquí.
+ */
+export function escapeEditor(event: KeyboardEvent) {
+    const dom = (event.target as Element).closest<HTMLElement>('.cm-editor');
+    const editor = dom && EditorView.findFromDOM(dom);
+    if (editor && (closeCompletion(editor) || closeSearchPanel(editor))) event.preventDefault();
+}
 
 /** Dónde aparece un texto, sin distinguir mayúsculas. */
 export function matchesOf(text: string, query: string): number[] {
