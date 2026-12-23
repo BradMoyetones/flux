@@ -16,10 +16,12 @@ use reqwest::header::{
     REFERER, SET_COOKIE, USER_AGENT, WWW_AUTHENTICATE,
 };
 use reqwest::{multipart, redirect, Client, Method, Proxy, Request, RequestBuilder, Response, StatusCode, Url};
+use rustls::AlertDescription;
 use serde::Serialize;
 use serde_json::{json, Value};
 use tower::util::MapFutureLayer;
 
+use super::certificate::{self, Certificate};
 use super::graphql;
 use super::plugin::{headers_of, Config, Row, FORM, JSON};
 use crate::engine::context::ExecutionContext;
@@ -91,8 +93,10 @@ pub struct Exchange {
 
 pub async fn send(config: &Config, ctx: &ExecutionContext, tokens: &dyn Tokens) -> Result<Exchange, Failure> {
     let clock = Clock::default();
-    let mut client = client_for(config, false, &clock).map_err(Failure::permanent)?;
     let first = first_url(config).map_err(Failure::permanent)?;
+    let certificate = certificate::load(config).await.map_err(Failure::permanent)?;
+    let mut shown = certificate.as_ref();
+    let mut client = client_for(config, false, shown, &clock).map_err(Failure::permanent)?;
     let mut method = Method::from_bytes(config.method.trim().as_bytes())
         .map_err(|_| Failure::permanent(format!("«{}» no es un método válido", config.method)))?;
     let mut url = first.clone();
@@ -109,6 +113,12 @@ pub async fn send(config: &Config, ctx: &ExecutionContext, tokens: &dyn Tokens) 
     loop {
         // Al cambiar de sitio, las claves del primero no van con la petición.
         let own = same_site(&first, &url);
+        // Ni el certificado, que va con la conexión.
+        if shown.is_some() != (own && certificate.is_some()) {
+            shown = certificate.as_ref().filter(|_| own);
+            client = client_for(config, false, shown, &clock).map_err(Failure::permanent)?;
+            refused = None;
+        }
         let mut headers = headers_for(config, own, keeps_body, token.as_deref()).map_err(Failure::permanent)?;
         if let Some(cookie) = cookies_for(config, own, session, &url, &received, &headers).map_err(Failure::permanent)? {
             headers.insert(COOKIE, cookie);
@@ -125,19 +135,20 @@ pub async fn send(config: &Config, ctx: &ExecutionContext, tokens: &dyn Tokens) 
         if let Some(limit) = limit {
             request = request.timeout(limit.saturating_sub(started.elapsed()));
         }
-        let request = request.build().map_err(|e| explain(&e, config, ctx))?;
-        let sent = describe(&request, config);
+        let request = request.build().map_err(|e| explain(&e, config, shown, ctx))?;
+        let sent = describe(&request, config, shown);
 
         let step = Instant::now();
         let response = match client.execute(request).await {
             Ok(response) => response,
             // El servidor solo admite cifrados más antiguos. No llegó a recibir nada: se prueba con el TLS del sistema.
-            Err(error) if refused.is_none() && refused_tls(&error) => {
-                refused = Some(explain(&error, config, ctx));
-                client = client_for(config, true, &clock).map_err(Failure::permanent)?;
+            // shortcut: con certificado no, porque ese TLS no lo abre como rustls; si hace falta, darle un .p12.
+            Err(error) if refused.is_none() && shown.is_none() && refused_tls(&error) => {
+                refused = Some(explain(&error, config, shown, ctx));
+                client = client_for(config, true, None, &clock).map_err(Failure::permanent)?;
                 continue;
             }
-            Err(error) => return Err(refused.unwrap_or_else(|| explain(&error, config, ctx))),
+            Err(error) => return Err(refused.unwrap_or_else(|| explain(&error, config, shown, ctx))),
         };
         keep_cookies(&response, &url, session, &mut received);
 
@@ -206,7 +217,7 @@ pub async fn send(config: &Config, ctx: &ExecutionContext, tokens: &dyn Tokens) 
 
 /// `system`: con el TLS del sistema, que en macOS no llega a la versión 1.3 pero acepta cifrados
 /// antiguos que rustls ya no admite.
-fn client_for(config: &Config, system: bool, clock: &Clock) -> Result<Client, String> {
+fn client_for(config: &Config, system: bool, certificate: Option<&Certificate>, clock: &Clock) -> Result<Client, String> {
     // Solo hace algo la primera vez.
     let _ = rustls::crypto::ring::default_provider().install_default();
     let connections = Arc::clone(clock);
@@ -228,7 +239,11 @@ fn client_for(config: &Config, system: bool, clock: &Clock) -> Result<Client, St
     if !config.send_accept_encoding && !config.headers.iter().any(|h| h.key.eq_ignore_ascii_case(ACCEPT_ENCODING.as_str())) {
         client = client.no_gzip().no_brotli().no_deflate();
     }
-    client = if system { client.tls_backend_native() } else { client.tls_backend_rustls() };
+    client = match certificate {
+        Some(certificate) => client.tls_backend_preconfigured(certificate.tls(config)?),
+        None if system => client.tls_backend_native(),
+        None => client.tls_backend_rustls(),
+    };
     client = match config.http_version.as_str() {
         "http1" => client.http1_only(),
         "http2" => client.http2_prior_knowledge(),
@@ -387,7 +402,7 @@ async fn with_body(request: RequestBuilder, config: &Config) -> Result<RequestBu
 }
 
 /// shortcut: el archivo entero en memoria; si se envían de varios GB, leerlo a trozos.
-async fn read_file(path: &str) -> Result<Vec<u8>, String> {
+pub async fn read_file(path: &str) -> Result<Vec<u8>, String> {
     tokio::fs::read(path).await.map_err(|e| format!("No se pudo leer el archivo «{path}»: {e}"))
 }
 
@@ -437,7 +452,7 @@ fn referer_of(url: &Url, next: &Url) -> Option<HeaderValue> {
     HeaderValue::from_str(referer.as_str()).ok()
 }
 
-fn describe(request: &Request, config: &Config) -> Value {
+fn describe(request: &Request, config: &Config, certificate: Option<&Certificate>) -> Value {
     let mut headers = headers_of(request.headers());
     let key = if config.auth_type == "apiKey" { config.api_key_name.trim().to_ascii_lowercase() } else { String::new() };
     for (name, value) in &mut headers {
@@ -445,7 +460,11 @@ fn describe(request: &Request, config: &Config) -> Value {
             *value = HIDDEN.to_string();
         }
     }
-    json!({ "method": request.method().as_str(), "url": request.url().as_str(), "headers": headers })
+    let mut sent = json!({ "method": request.method().as_str(), "url": request.url().as_str(), "headers": headers });
+    if let Some(certificate) = certificate.filter(|_| request.url().scheme() == "https") {
+        sent["certificate"] = certificate.describe();
+    }
+    sent
 }
 
 /// El motivo de fondo: el primer nivel solo dice que falló la petición.
@@ -473,7 +492,20 @@ fn refused_tls(error: &reqwest::Error) -> bool {
     secure && error.is_connect() && any_cause(error, &|e| e.is::<rustls::Error>() || cut(e))
 }
 
-fn explain(error: &reqwest::Error, config: &Config, ctx: &ExecutionContext) -> Failure {
+/// Con lo que un servidor rechaza el certificado que se le presenta.
+const REFUSED: [AlertDescription; 9] = [
+    AlertDescription::CertificateRequired,
+    AlertDescription::BadCertificate,
+    AlertDescription::UnsupportedCertificate,
+    AlertDescription::CertificateRevoked,
+    AlertDescription::CertificateExpired,
+    AlertDescription::CertificateUnknown,
+    AlertDescription::UnknownCA,
+    AlertDescription::DecryptError,
+    AlertDescription::AccessDenied,
+];
+
+fn explain(error: &reqwest::Error, config: &Config, certificate: Option<&Certificate>, ctx: &ExecutionContext) -> Failure {
     let host = error.url().and_then(Url::host_str).unwrap_or(&config.url).to_string();
     let cause = ctx.redact(&cause(error));
     if error.is_builder() {
@@ -485,6 +517,19 @@ fn explain(error: &reqwest::Error, config: &Config, ctx: &ExecutionContext) -> F
     if any_cause(error, &|e| matches!(e.downcast_ref(), Some(rustls::Error::InvalidCertificate(_)))) {
         return format!("El certificado de {host} no es de confianza ({cause}). Si es un servidor tuyo, activa «Ignorar errores SSL»").into();
     }
-    let hint = if config.http_version == "http2" { ". Puede que no admita HTTP/2: prueba con la versión «Automática»" } else { "" };
+    let alerts = |all: &[AlertDescription]| any_cause(error, &|e| matches!(e.downcast_ref(), Some(rustls::Error::AlertReceived(a)) if all.contains(a)));
+    match certificate {
+        None if alerts(&[AlertDescription::CertificateRequired, AlertDescription::BadCertificate]) => {
+            return format!("{host} pide un certificado de cliente: elígelo en Ajustes › Certificado de cliente").into();
+        }
+        Some(certificate) if alerts(&REFUSED) => {
+            let expired = certificate.expired().map(|day| format!(". Caducó el {day}")).unwrap_or_default();
+            return format!("{host} no aceptó el certificado «{}» ({cause}){expired}", certificate.file).into();
+        }
+        _ => {}
+    }
+    let hint = if certificate.is_none() && alerts(&[AlertDescription::HandshakeFailure]) {
+        ". Puede que pida un certificado de cliente (Ajustes › Certificado de cliente)"
+    } else if config.http_version == "http2" { ". Puede que no admita HTTP/2: prueba con la versión «Automática»" } else { "" };
     format!("No se pudo conectar con {host}: {cause}{hint}").into()
 }

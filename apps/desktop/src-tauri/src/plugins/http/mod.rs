@@ -1,3 +1,4 @@
+mod certificate;
 mod curl;
 mod graphql;
 pub mod plugin;

@@ -27,8 +27,9 @@ import { Code, RowsTable, TableBar, TableRow, TableText } from '../../ui/compone
 import { TabBadge } from '../../ui/components/tab-badge';
 import { ConfigTabs } from '../config-tabs';
 import { ExpressionInput } from '../expression/expression-field';
+import { FieldRow } from '../config-form';
 import type { NodeFormProps } from '../node-forms';
-import { defaultConfig } from '../specs';
+import { activeFields, defaultConfig, fieldValue } from '../specs';
 import { automaticHeaders, READS, sendsBody, type AutomaticHeader } from './automatic-headers';
 import { methodColor } from './method-color';
 
@@ -55,6 +56,28 @@ export function RequestForm({
     const params = [...inUrl.queryParams, ...(full.queryParams as KeyValueRow[])];
     const agent = useAgent();
     const automatic = automaticHeaders(full, agent);
+    const form = useRef<HTMLDivElement>(null);
+    const goToCertificate = () => {
+        onTab('Ajustes');
+        requestAnimationFrame(() =>
+            form.current?.querySelector('[data-section="Certificado de cliente"]')?.scrollIntoView({ block: 'start' })
+        );
+    };
+    const [certificate, ...certificateDetails] = activeFields(spec.fields, config)
+        .filter((field) => field.key.startsWith('certificate'))
+        .map((field, i) => (
+            <FieldRow
+                key={`${field.key}:${field.label}`}
+                field={field}
+                value={fieldValue(spec.fields, field.key, config)}
+                config={full}
+                problem={problems?.[field.key]}
+                layout={i ? 'stacked' : 'inline'}
+                onReset={!i && full.certificate !== 'none' ? () => patch(NO_CERTIFICATE) : undefined}
+                resetLabel="Quitar"
+                onChange={patch}
+            />
+        ));
 
     const importText = async (text: string) => {
         try {
@@ -79,7 +102,7 @@ export function RequestForm({
             );
 
     return (
-        <div className="@container/form flex h-full min-h-0 flex-col">
+        <div ref={form} className="@container/form flex h-full min-h-0 flex-col">
             <div className="flex shrink-0 flex-col gap-2 px-3 pt-3 pb-2 @min-[560px]/form:px-4">
                 <AddressBar
                     methods={spec.fields.find((f) => f.key === 'method')}
@@ -128,6 +151,10 @@ export function RequestForm({
                         />
                     ),
                     graphqlOperation: <OperationField config={full} onChange={patch} />,
+                    certificate,
+                    certificateFile: certificateDetails,
+                    certificateKey: null,
+                    certificatePassword: null,
                 }}
                 extras={{
                     Parámetros: {
@@ -137,7 +164,21 @@ export function RequestForm({
                             </Note>
                         ),
                     },
-                    Autenticación: { after: AUTH_NOTES[String(full.authType)] },
+                    Autenticación: {
+                        after:
+                            full.authType === 'none' ? (
+                                <Note>
+                                    La petición sale sin identificarse. Si antes hay un nodo que inicia sesión, sus
+                                    cookies bastan. Si te dieron un certificado, va en{' '}
+                                    <button type="button" className={LINK} onClick={goToCertificate}>
+                                        Ajustes
+                                    </button>
+                                    .
+                                </Note>
+                            ) : (
+                                AUTH_NOTES[String(full.authType)]
+                            ),
+                    },
                     Cabeceras: {
                         badge:
                             (full.headers as KeyValueRow[]).filter(isUsed).length +
@@ -190,8 +231,12 @@ const Note = ({ children }: { children: ReactNode }) => (
     <p className="text-xs leading-[17px] text-muted-foreground">{children}</p>
 );
 
+const LINK = 'rounded-sm text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/50';
+
+/** Sin rastro del que hubiera, tampoco de su contraseña. */
+const NO_CERTIFICATE = { certificate: 'none', certificateFile: '', certificateKey: '', certificatePassword: '' };
+
 const AUTH_NOTES: Record<string, ReactNode> = {
-    none: <Note>La petición sale sin identificarse. Si antes hay un nodo que inicia sesión, sus cookies bastan.</Note>,
     oauth2: (
         <Note>
             Se envía como <Code>Authorization: Bearer …</Code>. El token está en el llavero, no en el flujo, y Flux pide

@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use base64::prelude::{Engine, BASE64_STANDARD};
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -463,4 +464,135 @@ async fn the_token_does_not_follow_a_redirect_to_another_site() {
     let url = serve_bytes(move |_| ("302 Found", format!("Location: {other}\r\n"), vec![])).await;
     let config = json!({ "url": url, "authType": "oauth2", "oauthAccess": "CRM" });
     assert_eq!(send(&ctx(), config).await.unwrap().value["body"], "false");
+}
+
+/// Un servidor seguro que pide certificado: responde quién se presentó, o lleva a `redirect`. Sin
+/// `needed`, también atiende a quien no trae ninguno.
+async fn serve_tls(ca: &rcgen::CertifiedIssuer<'static, rcgen::KeyPair>, needed: bool, versions: &[&'static rustls::SupportedProtocolVersion], redirect: Option<String>) -> String {
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let mut roots = rustls::RootCertStore::empty();
+    roots.add(ca.der().clone()).unwrap();
+    let verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(Arc::new(roots), provider.clone());
+    let verifier = if needed { verifier } else { verifier.allow_unauthenticated() }.build().unwrap();
+    let own = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
+    let key = rustls::pki_types::PrivatePkcs8KeyDer::from(own.signing_key.serialize_der()).into();
+    let config = rustls::ServerConfig::builder_with_provider(provider).with_protocol_versions(versions).unwrap();
+    let config = config.with_client_cert_verifier(verifier).with_single_cert(vec![own.cert.der().clone()], key).unwrap();
+    let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = format!("https://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        loop {
+            let (socket, _) = listener.accept().await.unwrap();
+            let Ok(mut socket) = acceptor.accept(socket).await else { continue };
+            let _ = socket.read(&mut [0; 4096]).await;
+            let body = format!("{} certificados", socket.get_ref().1.peer_certificates().map_or(0, |all| all.len()));
+            let (status, location) = redirect.as_ref().map_or(("200 OK", String::new()), |to| ("302 Found", format!("Location: {to}\r\n")));
+            let answer = format!("HTTP/1.1 {status}\r\nConnection: close\r\n{location}Content-Length: {}\r\n\r\n{body}", body.len());
+            let _ = socket.write_all(answer.as_bytes()).await;
+            let _ = socket.shutdown().await;
+        }
+    });
+    address
+}
+
+#[tokio::test]
+async fn a_client_certificate_is_shown_only_to_the_first_site() {
+    use p12_keystore::{Certificate, EncryptionAlgorithm, KeyStore, KeyStoreEntry, MacAlgorithm, PrivateKey, PrivateKeyChain};
+    use pkcs8::pkcs5::pbes2::Parameters;
+    use rcgen::{BasicConstraints, CertificateParams, CertifiedIssuer, DnType, IsCa, KeyPair};
+
+    let mut params = CertificateParams::new(vec![]).unwrap();
+    params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+    let ca = CertifiedIssuer::self_signed(params, KeyPair::generate().unwrap()).unwrap();
+    let key = KeyPair::generate().unwrap();
+    let mut params = CertificateParams::new(vec![]).unwrap();
+    params.distinguished_name.push(DnType::CommonName, "tienda.test");
+    params.not_after = rcgen::date_time_ymd(2090, 3, 14);
+    let cert = params.signed_by(&key, &ca).unwrap();
+
+    let folder = std::env::temp_dir().join(format!("flux-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir(&folder).unwrap();
+    let file = |name: &str, content: &[u8]| {
+        std::fs::write(folder.join(name), content).unwrap();
+        json!(folder.join(name))
+    };
+    let info = pkcs8::PrivateKeyInfoRef::try_from(key.serialized_der()).unwrap();
+    let locked = info.encrypt_with_params(Parameters::generate_pbkdf2_sha256_aes256cbc(1000, b"saltsalt", [7; 16]).unwrap(), "clave").unwrap();
+    let locked = format!("-----BEGIN ENCRYPTED PRIVATE KEY-----\n{}\n-----END ENCRYPTED PRIVATE KEY-----\n", BASE64_STANDARD.encode(locked.as_bytes()));
+    let mut store = KeyStore::new();
+    let chain = [cert.der(), ca.der()].map(|der| Certificate::from_der(der).unwrap());
+    store.add_entry("yo", KeyStoreEntry::PrivateKeyChain(PrivateKeyChain::new("1", PrivateKey::from_der(key.serialized_der()).unwrap(), chain)));
+    let old = store.writer("clave").encryption_algorithm(EncryptionAlgorithm::PbeWithShaAnd3KeyTripleDesCbc).mac_algorithm(MacAlgorithm::HmacSha1);
+    let (old, new) = (file("viejo.p12", &old.write().unwrap()), file("nuevo.p12", &store.writer("clave").write().unwrap()));
+    let both = file("junto.pem", (key.serialize_pem() + &cert.pem()).as_bytes());
+    let (alone, locked) = (file("solo.crt", cert.pem().as_bytes()), file("con-clave.key", locked.as_bytes()));
+    let other = file("otra.key", KeyPair::generate().unwrap().serialize_pem().as_bytes());
+
+    let run = |url: &str, more: Value| {
+        let mut config = json!({ "url": url, "ignoreSslErrors": true });
+        config.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        async move { send(&ctx(), config).await }
+    };
+    let p12 = |path: &Value, password: &str| json!({ "certificate": "p12", "certificateFile": path, "certificatePassword": password });
+    let pem = |path: &Value, key: &Value, password: &str| {
+        json!({ "certificate": "pem", "certificateFile": path, "certificateKey": key, "certificatePassword": password })
+    };
+
+    for version in [&rustls::version::TLS12, &rustls::version::TLS13] {
+        let url = serve_tls(&ca, true, &[version], None).await;
+        for (config, sent) in [(p12(&old, "clave"), 2), (p12(&new, "clave"), 2), (pem(&both, &json!(""), ""), 1), (pem(&alone, &locked, "clave"), 1)] {
+            let answer = run(&url, config.clone()).await.unwrap_or_else(|e| panic!("{config}: {}", e.message)).value;
+            assert_eq!(answer["body"], format!("{sent} certificados"), "{config}");
+            let shown = &answer["request"]["certificate"];
+            assert_eq!((&shown["subject"], &shown["expiresAt"]), (&json!("CN=tienda.test"), &json!("2090-03-14T00:00:00+00:00")));
+        }
+        let without = run(&url, json!({})).await.unwrap_err().message;
+        assert!(without.contains("certificado de cliente"), "{without}");
+    }
+
+    // Uno que firmó otro.
+    let stranger = rcgen::generate_simple_self_signed(vec!["x".into()]).unwrap();
+    let stranger = file("otro.pem", (stranger.signing_key.serialize_pem() + &stranger.cert.pem()).as_bytes());
+    let url = serve_tls(&ca, true, rustls::ALL_VERSIONS, None).await;
+    let refused = run(&url, pem(&stranger, &json!(""), "")).await.unwrap_err().message;
+    assert!(refused.contains("no aceptó el certificado «otro.pem»"), "{refused}");
+
+    // Un X.509 v1 (sin el campo de la versión) se presenta igual; este servidor no los admite, pero otros sí.
+    let mut params = CertificateParams::new(vec![]).unwrap();
+    params.distinguished_name.push(DnType::OrganizationName, "x".repeat(200));
+    let mut old = params.self_signed(&key).unwrap().der().to_vec();
+    assert_eq!((&old[..2], &old[4..6], &old[8..13]), (&[0x30, 0x82][..], &[0x30, 0x82][..], &[0xa0, 3, 2, 1, 2][..]));
+    old.drain(8..13);
+    for at in [2, 6] {
+        let length = u16::from_be_bytes([old[at], old[at + 1]]) - 5;
+        old[at..at + 2].copy_from_slice(&length.to_be_bytes());
+    }
+    let old = format!("{}-----BEGIN CERTIFICATE-----\n{}\n-----END CERTIFICATE-----\n", key.serialize_pem(), BASE64_STANDARD.encode(old));
+    let refused = run(&url, pem(&file("v1.pem", old.as_bytes()), &json!(""), "")).await.unwrap_err().message;
+    assert!(refused.contains("no aceptó el certificado «v1.pem»"), "{refused}");
+
+    // Al otro sitio no llega, aunque lo pida.
+    let elsewhere = serve_tls(&ca, false, rustls::ALL_VERSIONS, None).await;
+    let first = serve_tls(&ca, true, rustls::ALL_VERSIONS, Some(elsewhere)).await;
+    let mut config = p12(&new, "clave");
+    config["keepAuth"] = json!(true);
+    let answer = run(&first, config).await.unwrap().value;
+    assert_eq!((&answer["body"], &answer["request"]["certificate"]), (&json!("0 certificados"), &Value::Null));
+
+    for (config, reason) in [
+        (p12(&new, "mala"), "La contraseña de «nuevo.p12» no es correcta"),
+        (p12(&both, ""), "«junto.pem» no se pudo leer como .p12"),
+        (pem(&new, &json!(""), ""), "elige esa opción"),
+        (pem(&alone, &json!(""), ""), "no trae la clave privada"),
+        (pem(&alone, &other, ""), "no es la del certificado"),
+        (pem(&alone, &locked, ""), "tiene contraseña"),
+        (pem(&alone, &locked, "mala"), "no es correcta"),
+        (pem(&json!("/no/existe.pem"), &json!(""), ""), "No se pudo leer el archivo"),
+        (pem(&json!(""), &json!(""), ""), "Falta «Certificado»"),
+    ] {
+        let failure = run(&url, config).await.unwrap_err().message;
+        assert!(failure.contains(reason), "{reason}: {failure}");
+    }
+    std::fs::remove_dir_all(folder).unwrap();
 }

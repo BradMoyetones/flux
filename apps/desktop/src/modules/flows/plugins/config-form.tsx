@@ -128,6 +128,7 @@ interface FieldProps {
     layout?: 'stacked' | 'inline';
     /** Si se da, un botón para volver al valor inicial. */
     onReset?: () => void;
+    resetLabel?: string;
     onChange: (patch: Config) => void;
 }
 
@@ -141,7 +142,7 @@ const hintOf = (field: NodeField) =>
 const SHORT = ['toggle', 'select', 'number', 'dateTime'];
 
 export function FieldRow(props: FieldProps) {
-    const { field, value, config, problem, layout, onReset, onChange } = props;
+    const { field, value, config, problem, layout, onReset, resetLabel = 'Restablecer', onChange } = props;
     const invalid = problem !== undefined;
     const id = useId();
     const help = (
@@ -223,7 +224,7 @@ export function FieldRow(props: FieldProps) {
         );
     }
     const label = (
-        <span className="flex items-center gap-1.5">
+        <span className="flex flex-wrap items-center gap-x-1.5">
             <Label
                 htmlFor={id}
                 className={cn('text-[13px] font-normal', layout !== 'inline' && 'text-muted-foreground')}
@@ -237,7 +238,7 @@ export function FieldRow(props: FieldProps) {
                     onClick={onReset}
                     className="rounded-sm text-[11px] text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/50"
                 >
-                    Restablecer
+                    {resetLabel}
                 </button>
             )}
         </span>
@@ -314,10 +315,10 @@ function FieldControl({ id, field, value, config, layout, onChange }: FieldProps
         case 'secret':
             return layout === 'inline' ? (
                 <div className="w-44">
-                    <SecretField id={id} value={text} onChange={set} />
+                    <SecretField id={id} value={text} placeholder={placeholder} onChange={set} />
                 </div>
             ) : (
-                <SecretField id={id} value={text} onChange={set} />
+                <SecretField id={id} value={text} placeholder={placeholder} onChange={set} />
             );
         case 'text':
             return (

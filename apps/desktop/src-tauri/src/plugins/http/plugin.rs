@@ -29,6 +29,12 @@ pub const TIMEOUT_MS: i64 = 30_000;
 pub fn spec() -> NodeSpec {
     let body = |field: Field, kind: &'static str| field.when("bodyType", [kind]).unless("method", READS).or("sendBody", [true]);
     let auth = |field: Field, kind: &'static str| field.when("authType", [kind]);
+    let certificate = |field: Field, kind: &'static str| field.when("certificate", [kind]);
+    let password = |label: &'static str| {
+        Field::secret("certificatePassword", label)
+            .example("{{vars.CLAVE_CERTIFICADO}}")
+            .help("Solo se presenta al servidor de la dirección, no a otro al que lleve una redirección.")
+    };
 
     NodeSpec {
         node_type: "http",
@@ -148,6 +154,17 @@ pub fn spec() -> NodeSpec {
             Field::toggle("encodeParams", "Codificar los parámetros de la URL", true)
                 .help("Desactívalo si los valores ya vienen codificados (por ejemplo, con %20)."),
             Field::toggle("ignoreSslErrors", "Ignorar errores SSL", false).help("Solo para servidores tuyos: no comprueba con quién hablas."),
+            Field::select(
+                "certificate",
+                "Identificarse con uno",
+                &[("none", "No"), ("pem", "PEM"), ("p12", ".p12 o .pfx")],
+            )
+            .section("Certificado de cliente"),
+            certificate(Field::text("certificateFile", "Certificado").placeholder("Ruta del .pem o .crt").browse(Browse::File).required(), "pem"),
+            certificate(Field::text("certificateKey", "Clave privada").placeholder("Si no está en el mismo archivo").browse(Browse::File), "pem"),
+            certificate(password("Contraseña de la clave (si tiene)"), "pem"),
+            certificate(Field::text("certificateFile", "Archivo").placeholder("Ruta del .p12 o .pfx").browse(Browse::File).required(), "p12"),
+            certificate(password("Contraseña"), "p12"),
         ],
         ..Default::default()
     }
@@ -235,6 +252,13 @@ pub struct Config {
     pub proxy_password: String,
     pub encode_params: bool,
     pub ignore_ssl_errors: bool,
+    pub certificate: String,
+    #[serde(default)]
+    pub certificate_file: String,
+    #[serde(default)]
+    pub certificate_key: String,
+    #[serde(default)]
+    pub certificate_password: String,
     pub timeout_ms: u64,
 }
 

@@ -104,7 +104,12 @@ export interface Response {
         durationMs: number;
     }[];
     /** Lo que se envió, con las claves tapadas. */
-    request?: { method: string; url: string; headers: Record<string, string> };
+    request?: {
+        method: string;
+        url: string;
+        headers: Record<string, string>;
+        certificate?: { file: string; subject: string; expiresAt: string };
+    };
     body: unknown;
     /** `base64` si es un archivo: una imagen, un PDF… */
     bodyEncoding?: string;

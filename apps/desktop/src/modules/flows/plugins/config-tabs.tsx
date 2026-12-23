@@ -67,11 +67,6 @@ export function ConfigTabs({
         if (wrong) onTab(wrong);
     }, [wrong]);
 
-    const list = useRef<HTMLDivElement>(null);
-    useEffect(() => {
-        list.current?.querySelector('[data-state=active]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    }, [current?.title]);
-
     const isChanged = (all: NodeField[], values: Config) => (field: NodeField) =>
         JSON.stringify(fieldValue(all, field.key, values)) !== JSON.stringify(field.default);
     const common = activeFields(settings.fields, settings.config);
@@ -79,7 +74,9 @@ export function ConfigTabs({
     const badgeOf = ({ title, fields: own }: (typeof tabs)[number]): number | boolean => {
         const given = extras[title]?.badge;
         if (given !== undefined) return given;
-        const changed = own.filter(isChanged(fields, config)).length;
+        const touched = own.filter(isChanged(fields, config));
+        // Lo que solo existe por otro ajuste cuenta con él.
+        const changed = touched.filter((f) => !f.when.some((c) => touched.some((other) => other.key === c.key))).length;
         if (own.some((field) => field.section)) {
             return (
                 changed +
@@ -89,6 +86,12 @@ export function ConfigTabs({
         const table = own.find((field) => field.kind === 'keyValue' && !field.when.length);
         return table ? asRows(fieldValue(fields, table.key, config)).filter(isUsed).length : changed > 0;
     };
+
+    const list = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        list.current?.querySelector('[data-state=active]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        // Con el número que le salga, que la ensancha.
+    }, [current?.title, current && badgeOf(current)]);
 
     const rowOf = (
         field: NodeField,
@@ -180,7 +183,10 @@ export function ConfigTabs({
 
 function Group({ title, children }: { title: string | null; children: ReactNode }) {
     return (
-        <section className="mt-3 flex flex-col gap-2 border-t pt-3 first:mt-0 first:border-t-0 first:pt-0">
+        <section
+            data-section={title}
+            className="mt-3 flex flex-col gap-2 border-t pt-3 first:mt-0 first:border-t-0 first:pt-0"
+        >
             {title && <h4 className="font-medium">{title}</h4>}
             {children}
         </section>

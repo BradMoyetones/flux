@@ -50,7 +50,7 @@ pub fn import(command: &str) -> Result<Value, String> {
         let (option, mut attached) = match word.split_once('=') {
             Some((option, value)) if word.starts_with("--") => (option.to_string(), Some(value.to_string())),
             // -XPOST, -H'A: b'
-            _ if word.starts_with('-') && !word.starts_with("--") && word.chars().count() > 2 && "XHdFubAemxU".contains(&word[1..2]) => {
+            _ if word.starts_with('-') && !word.starts_with("--") && word.chars().count() > 2 && "XHdFubAemxUE".contains(&word[1..2]) => {
                 (word[..2].to_string(), Some(word[2..].to_string()))
             }
             _ => (word, None),
@@ -157,6 +157,23 @@ pub fn import(command: &str) -> Result<Value, String> {
                 config.insert("proxyUsername".into(), json!(name));
                 config.insert("proxyPassword".into(), json!(password));
             }
+            "-E" | "--cert" => {
+                let (path, password) = cert_and_password(&value()?);
+                config.insert("certificateFile".into(), json!(path));
+                config.entry("certificate").or_insert(json!(if is_p12(&path) { "p12" } else { "pem" }));
+                if let Some(password) = password {
+                    config.insert("certificatePassword".into(), json!(password));
+                }
+            }
+            "--cert-type" => {
+                let kind = value()?.to_lowercase();
+                if !["pem", "p12"].contains(&kind.as_str()) {
+                    return Err(format!("Flux no puede usar un certificado de tipo {kind}: solo PEM o P12"));
+                }
+                config.insert("certificate".into(), json!(kind));
+            }
+            "--key" => drop(config.insert("certificateKey".into(), json!(value()?))),
+            "--pass" => drop(config.insert("certificatePassword".into(), json!(value()?))),
             "-k" | "--insecure" => drop(config.insert("ignoreSslErrors".into(), json!(true))),
             "-m" | "--max-time" => {
                 let seconds: f64 = value()?.parse().map_err(|_| "El tiempo máximo no es un número".to_string())?;
@@ -217,6 +234,20 @@ pub fn import(command: &str) -> Result<Value, String> {
     config.insert("method".into(), json!(method));
     config.insert("headers".into(), json!(headers));
     Ok(Value::Object(config))
+}
+
+fn is_p12(path: &str) -> bool {
+    let path = path.to_lowercase();
+    path.ends_with(".p12") || path.ends_with(".pfx")
+}
+
+/// `archivo:contraseña`, con `\:` si los dos puntos son del nombre. Los de `C:\` no separan.
+fn cert_and_password(text: &str) -> (String, Option<String>) {
+    let drive = text.as_bytes().get(1) == Some(&b':') && text[2..].starts_with(['\\', '/']);
+    let from = if drive { 2 } else { 0 };
+    let cut = text[from..].match_indices(':').map(|(i, _)| from + i).find(|&i| !text[..i].ends_with('\\'));
+    let (path, password) = cut.map_or((text, None), |i| (&text[..i], Some(text[i + 1..].to_string())));
+    (path.replace("\\:", ":"), password)
 }
 
 /// Lo codifica para una URL, sin tocar las `{{ }}`.
@@ -355,6 +386,19 @@ pub fn export(config: &Map<String, Value>) -> String {
     }
     if on("ignoreSslErrors") {
         lines.push("-k".into());
+    }
+    let (certificate, path) = (text("certificate"), text("certificateFile"));
+    if certificate != "none" && !path.trim().is_empty() {
+        let (drive, rest) = if path.trim().get(1..3) == Some(":\\") { path.trim().split_at(2) } else { ("", path.trim()) };
+        lines.push(format!("--cert {}", quoted(&format!("{drive}{}", rest.replace(':', "\\:")))));
+        if certificate == "p12" {
+            lines.push("--cert-type P12".into());
+        } else if !text("certificateKey").trim().is_empty() {
+            lines.push(format!("--key {}", quoted(text("certificateKey").trim())));
+        }
+        if !text("certificatePassword").is_empty() {
+            lines.push(format!("--pass {}", quoted(&text("certificatePassword"))));
+        }
     }
     if let Some(ms) = config.get("timeoutMs").and_then(Value::as_f64).filter(|ms| *ms != TIMEOUT_MS as f64) {
         lines.push(format!("-m {}", ms / 1000.0));
@@ -532,6 +576,24 @@ mod tests {
         for body in [r#"{"query":"{ a }","extensions":{"x":1}}"#, r#"{"query":"zapatos"}"#, r#"[{"query":"{ a }"}]"#] {
             assert_eq!(import(&format!("curl a.test --json '{body}'")).unwrap()["body"], body);
         }
+    }
+
+    #[test]
+    fn a_client_certificate() {
+        let fields = crate::plugins::http::plugin::spec().fields;
+        for saved in [
+            json!({ "certificate": "p12", "certificateFile": r"C:\certs\a b.p12", "certificatePassword": "{{vars.CLAVE}}" }),
+            json!({ "certificate": "pem", "certificateFile": "/tmp/a:b.crt", "certificateKey": "/tmp/a.key" }),
+        ] {
+            let command = export(&crate::engine::spec::with_defaults(&fields, saved.as_object().unwrap())).replace("''", "'https://a.test'");
+            let back = import(&command).unwrap();
+            for (key, value) in saved.as_object().unwrap() {
+                assert_eq!(&back[key], value, "{command}");
+            }
+        }
+        let short = import("curl https://a.test -E ./yo.pfx:cl:ave").unwrap();
+        assert_eq!((&short["certificate"], &short["certificateFile"], &short["certificatePassword"]), (&json!("p12"), &json!("./yo.pfx"), &json!("cl:ave")));
+        assert!(import("curl https://a.test --cert a --cert-type DER").unwrap_err().contains("der"));
     }
 
     #[test]

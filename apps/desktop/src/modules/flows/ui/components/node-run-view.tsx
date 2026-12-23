@@ -26,6 +26,16 @@ const present = (value: unknown) => value !== null && value !== undefined;
 const pairsOf = (value: unknown): Pair[] =>
     value && typeof value === 'object' ? Object.entries(value).map(([k, v]) => [k, String(v)]) : [];
 
+function certificatePair({
+    file,
+    subject,
+    expiresAt,
+}: NonNullable<NonNullable<Response['request']>['certificate']>): Pair {
+    const day = new Date(expiresAt);
+    const text = day.toLocaleDateString('es', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    return ['Certificado', `${file} · ${subject} · ${day.getTime() < Date.now() ? 'caducó' : 'vence'} el ${text}`];
+}
+
 /** Una respuesta se ve como en las herramientas del navegador; cualquier otra salida, como JSON. */
 function viewsOf(input: unknown, output: unknown, response: Response | null): View[] {
     const views: View[] = [];
@@ -44,11 +54,16 @@ function viewsOf(input: unknown, output: unknown, response: Response | null): Vi
         if (cookies.length) views.push({ id: 'cookies', label: 'Cookies', count: cookies.length, pairs: cookies });
         if (hops) views.push({ id: 'hops', label: 'Recorrido', count: hops, hops: true });
         if (response.request) {
-            const { method, url, headers: sent } = response.request;
+            const { method, url, headers: sent, certificate } = response.request;
             views.push({
                 id: 'sent',
                 label: 'Lo enviado',
-                pairs: [['Dirección', url], ['Método', method], ...pairsOf(sent)],
+                pairs: [
+                    ['Dirección', url],
+                    ['Método', method],
+                    ...(certificate ? [certificatePair(certificate)] : []),
+                    ...pairsOf(sent),
+                ],
             });
         }
     } else if (present(output)) {
