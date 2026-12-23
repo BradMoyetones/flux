@@ -1,54 +1,98 @@
 ---
-title: Flux 4.0.1
-description: The editor no longer marks valid expressions as errors, and suggests data in the fields that were missing it.
-version: v4.0.1
-date: "2026-12-21"
+title: Flux 4.1
+description: The HTTP node becomes a full API client, the assistant can handle the whole app with the permissions you choose, and the editor stays fluid with everything open.
+version: v4.1.0
+date: "2026-12-23"
 highlights:
-  - title: Valid expressions are no longer errors
-    text: timeEmoji and other data the editor did not recognize show their value again.
-    to: valid-expressions-marked-as-errors
-  - title: Suggestions where they were missing
-    text: Phone numbers, cases, input data and the values you pass to another workflow.
-    to: suggestions-where-they-were-missing
+  - title: A full API client in the HTTP node
+    text: Tabs, GraphQL, OAuth 2.0, client certificates, and everything the server answered.
+    to: the-http-node
+  - title: An assistant that can do the work
+    text: It runs, reads, saves and fixes workflows, and you decide what it has to ask first.
+    to: the-assistant
+  - title: Long results, whole
+    text: See, search, copy and save the complete result of the last run.
+    to: long-results
+  - title: A fluid editor
+    text: Dragging and typing no longer slow down with the panels and the chat open.
+    to: speed
 ---
 
-In 4.0 the editor started showing the value each field will have. In several cases it got it wrong: it said that
-something didn't exist when the workflow could read it without trouble. Your workflows ran as they should; the mistake
-was in what the editor told you.
+Trying an API used to mean opening another program, getting the request right there and copying it into Flux. This
+version is about not needing that other program. The assistant and the editor's speed got the rest of the work.
 
-## Valid expressions marked as errors
+## Before you update
 
-- **`{{global.timeEmoji}}`**, the clock emoji, was missing from the editor's list. It is back in the suggestions and in
-  the preview, with the other eight date and time variables.
-- **`{{node.error}}`**, the reason a node failed when the workflow goes on, now shows that reason, or nothing if it
-  didn't fail.
-- **`{{node.item}}`** inside a **Repetir por cada** (Repeat for each) turned red once the workflow had run. Now it says
-  which node to test to see it. The same goes for the results of the loop after testing it on its own.
-- What an **agent** fills in when it uses a tool is no longer reported as missing.
-- A result too long to show in the app is no longer taken for one without data. When it runs, the workflow uses all
-  of it.
+- **Your workflows open as before.** Cookies written by hand in an HTTP node become a table. Nothing is written until
+  you save.
+- **A saved workflow with an HTTP node doesn't go back.** Once saved in 4.1, version 4.0.1 and earlier can't open it. If
+  you share workflows, update Flux on every computer, or keep a copy.
+- **The assistant starts in Manual mode**: it asks before it changes or runs anything. You can change it under the chat.
 
-## Suggestions where they were missing
+## The HTTP node
 
-- Typing `{{` now suggests data in the phone number of a WhatsApp message, in the cases of a node that chooses a path,
-  in the values you pass to another workflow and in default values.
-- The workflow's own input data, `{{input.name}}`, appears among the suggestions and under **Datos** (Data). If you
-  misspell one, the editor tells you before you run it.
-- A number or date field that holds an expression shows it. It used to look empty.
-- **Ctrl+K** also finds what is in the menu of the open workflow: its settings, discarding changes, showing it in its
-  folder and deleting it.
-- The AI assistant knows all the date and time variables. It only knew five.
+The method and the address share one bar, and the rest is in tabs that show what each one has set: **Parámetros**
+(Parameters), **Autenticación** (Authentication), **Cabeceras** (Headers), **Cuerpo** (Body), **Cookies** and
+**Ajustes** (Settings). **Ampliar** (Enlarge) opens it wide, with the request and the response side by side.
 
-Coming from 3.1? The big changes are in
-[what's new in 4.0](https://github.com/BradMoyetones/flux/releases/tag/v4.0.0). Read "Before you update" there: once
-you save a workflow in 4.0, version 3.1.1 can't open it.
+- **What came back**: status, time spent in each step, size, headers, cookies, redirects and what was really sent.
+- **GraphQL**: the query, its variables and which operation to run. If the answer brings errors, the node fails even
+  when the server says 200. You can turn that off.
+- **OAuth 2.0**: create an access in **Ajustes → Conexiones** (Settings → Connections), with your account or from server
+  to server, and use it in any HTTP node. Flux renews the permission when the service allows it.
+- **Client certificates**, for servers that ask for one: PEM files, or a `.p12` or `.pfx`. Flux only shows it to the
+  server in the address, never to another site it redirects to.
+- **cURL both ways**: paste a command to fill in the node, or copy the node as a command.
+- **Also new**: Digest authentication, any method, sending a file as the body, a proxy, choosing the HTTP version, and
+  editing any table as text.
+
+JSON and GraphQL are written in the same editor as scripts, with line numbers, folding and search.
+
+Some sites that rejected Flux now answer: it speaks HTTP/2 and accepts compressed responses, as browsers do.
+
+## The assistant
+
+It could edit the canvas and test nodes. Now it can also run the whole workflow and wait for it, read past runs and the
+console, save, activate or pause, work on your other workflows, and manage variables, connections and settings. All its
+changes to a workflow in one reply are undone in one step.
+
+You choose how much it asks, under the chat or with **Shift+Tab**:
+
+- **Manual**: asks before changing or running anything.
+- **Aceptar cambios** (Accept changes): changes the canvas without asking. It still asks to run, save or delete.
+- **Autónomo** (Autonomous): asks for nothing. It can run code on your computer, send messages and delete workflows.
+
+Before it runs code on your computer, the request shows you all of it.
+
+In the chat, every message and block of code can be copied, long messages fold, and the box where you write grows and can
+be enlarged. The list of models comes from each provider, so new ones appear without updating Flux.
+
+## Long results
+
+The history shows long results cut. Flux now keeps the whole result of the last run of each workflow while it is open:
+you can see it, search it, copy it and save it as a file. Expressions always used the whole result, and still do.
+
+## Speed
+
+With a script and a long conversation open, dragging a node was slow and typing lagged. Both stay fluid now, and the
+assistant opens at the end of the conversation without loading all of it.
+
+## Fixed
+
+- The next run of a schedule showed the one that had just started.
+- An HTTP 419 is explained, instead of appearing as an unknown code.
+- **Escape** closes the editor's search or suggestions first, not the window they are in.
+- The backdrop behind windows is darker, so they stand out in the dark theme.
 
 ## Technical notes
 
-The editor calculates the preview in TypeScript, and the engine resolves expressions in Rust. The list of global
-variables was written by hand on both sides, and nothing compared them. Both test suites now read the same file,
-`globals.json`, with the value of each variable at three moments. If a variable is missing on one side or gives a
-different value, the build fails.
-
-The preview also reads each node's result the way the engine hands it over, which depends on where the reading node
-hangs: inside a loop, after it, or as a tool of an agent.
+- Redirects are followed by Flux, one at a time. That is what makes it possible to show each step, and to drop the
+  credentials and the certificate when the site changes. **Ajustes** can keep the credentials, but never the
+  certificate.
+- With a client certificate, the connection always uses rustls. Without one, a server that rustls can't talk to gets a
+  second try with the system's TLS.
+- Private keys in the old encrypted PEM format (`Proc-Type: 4,ENCRYPTED`) aren't supported. The error gives the
+  `openssl` command that converts them.
+- Whole results are kept in memory, without secrets, and are gone when Flux closes.
+- Each access of OAuth 2.0 keeps its secrets in the system keychain. The sign-in happens in your browser and comes back
+  to an address on your own computer, with PKCE.
