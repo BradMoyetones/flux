@@ -181,7 +181,7 @@ function Messages({ following, onFollow }: { following: boolean; onFollow: (foll
     const items = useDeferredValue(live, OPENING);
     const running = useChat((s) => s.running);
     const scroller = useRef<HTMLDivElement>(null);
-    const lastTop = useRef(0);
+    const last = useRef({ scrollTop: 0, scrollHeight: 0, clientHeight: 0 });
     const { shown, more } = useTail(items, scroller);
 
     const toEnd = () => scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
@@ -210,10 +210,13 @@ function Messages({ following, onFollow }: { following: boolean; onFollow: (foll
                     className: items.length ? '[overflow-anchor:none]' : '[&>div]:h-full',
                     onScroll: (e) => {
                         const { scrollHeight, scrollTop, clientHeight } = e.currentTarget;
-                        // Lejos del final también se queda al crecer algo de golpe: solo cuenta si se subió.
+                        const { current: before } = last;
+                        // Lejos del final también se queda al crecer algo de golpe: solo cuenta si se subió. Y si
+                        // algo cambió de alto (se cierra un permiso, se abre el panel de abajo), no subió la persona.
+                        const resized = scrollHeight !== before.scrollHeight || clientHeight !== before.clientHeight;
                         if (scrollHeight - scrollTop - clientHeight < 40) onFollow(true);
-                        else if (scrollTop < lastTop.current) onFollow(false);
-                        lastTop.current = scrollTop;
+                        else if (!resized && scrollTop < before.scrollTop) onFollow(false);
+                        last.current = { scrollTop, scrollHeight, clientHeight };
                     },
                 }}
             >
