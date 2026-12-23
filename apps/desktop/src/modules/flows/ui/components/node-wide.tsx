@@ -36,6 +36,10 @@ export function NodeWide({
                 onEscapeKeyDown={(event) => {
                     if (document.querySelector('.cm-tooltip-autocomplete')) event.preventDefault();
                 }}
+                // Los paneles cancelan el toque en su separador, y el diálogo lo toma por uno de fuera.
+                onPointerDownOutside={(event) => {
+                    if ((event.target as Element).closest('[data-slot=dialog-content]')) event.preventDefault();
+                }}
                 // El editor de código usa la misma tecla para añadir una línea.
                 onKeyDownCapture={(event) => {
                     if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey)) return;
