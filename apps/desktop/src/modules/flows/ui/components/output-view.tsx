@@ -22,6 +22,7 @@ export function OutputView({
     text,
     lang,
     name,
+    file,
     page,
     actions,
 }: {
@@ -29,6 +30,8 @@ export function OutputView({
     lang: string;
     /** Cómo se llamará el archivo, sin extensión. */
     name: string;
+    /** El texto es un archivo en base64: se guarda el archivo, con este nombre. */
+    file?: string;
     /** Se puede ver como la página que es. `url`: de dónde salió. */
     page?: { url?: string };
     /** Más botones, al final de la barra. */
@@ -45,7 +48,10 @@ export function OutputView({
     const isPage = !!page && asPage;
 
     const save = () =>
-        api.system.saveText(`${name}.${extensionOf(lang)}`, shown).then(
+        (file
+            ? api.system.saveFile(file, text, true)
+            : api.system.saveFile(`${name}.${extensionOf(lang)}`, shown)
+        ).then(
             (saved) => saved && toast.success('Guardado'),
             (e) => toast.error('No se pudo guardar', { description: errorMessage(e) })
         );

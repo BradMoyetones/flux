@@ -6,6 +6,7 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 use tokio::task::JoinSet;
 
+use super::context::Shown;
 use super::registry::{Failure, Output};
 use super::run::{run_level, NodeReport, Pass, State};
 use super::spec::DONE;
@@ -94,7 +95,7 @@ struct Total {
     succeeded: bool,
     failures: usize,
     first_error: Option<String>,
-    last_output: Option<Value>,
+    last_output: Option<Shown>,
 }
 
 impl Tally {

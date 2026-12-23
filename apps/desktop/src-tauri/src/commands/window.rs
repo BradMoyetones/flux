@@ -82,16 +82,21 @@ pub fn cmd_get_terminal_history() -> Vec<crate::core::terminal_logger::LogLine> 
     crate::core::terminal_logger::get_log_history()
 }
 
-/// Guarda un texto en el archivo que la persona elija. `false` si cierra el diálogo sin elegir.
+/// Guarda un texto en el archivo que la persona elija, o lo que hay codificado en él si es base64. `false` si cierra el diálogo sin elegir.
 #[tauri::command]
-pub async fn cmd_save_text(app: tauri::AppHandle, name: String, text: String) -> Result<bool, AppError> {
+pub async fn cmd_save_file(app: tauri::AppHandle, name: String, content: String, base64: bool) -> Result<bool, AppError> {
+    use base64::prelude::{Engine, BASE64_STANDARD};
     use tauri_plugin_dialog::DialogExt;
+    let content = match base64 {
+        true => BASE64_STANDARD.decode(content).map_err(|e| AppError::Internal(format!("El archivo no se pudo leer: {e}")))?,
+        false => content.into_bytes(),
+    };
     // El diálogo se abre aquí y no en la interfaz: así nada de lo que se ve en ella puede escribir donde quiera.
     let (chosen, answer) = tokio::sync::oneshot::channel();
     app.dialog().file().set_file_name(name).save_file(move |path| drop(chosen.send(path)));
     let Some(path) = answer.await.ok().flatten() else { return Ok(false) };
     let path = path.into_path().map_err(|e| AppError::Internal(e.to_string()))?;
-    tokio::fs::write(&path, text).await.map_err(|e| AppError::Internal(format!("No se pudo escribir «{}»: {e}", path.display())))?;
+    tokio::fs::write(&path, content).await.map_err(|e| AppError::Internal(format!("No se pudo escribir «{}»: {e}", path.display())))?;
     Ok(true)
 }
 

@@ -313,6 +313,9 @@ function NodeResult({ runId, entry }: { runId: string | null; entry: Entry }) {
             0
         );
     const { status, input, output, error } = rounds[picked] ?? entry;
+    const workflowId = useFlowStore((s) => s.workflowId);
+    const readWhole = () =>
+        api.runs.whole(workflowId, entry.id, runId ? { id: runId, round: rounds[picked]?.round } : undefined);
     return (
         <>
             {rounds.length > 0 && <RoundPicker rounds={rounds} picked={picked} onPick={setChosen} />}
@@ -320,7 +323,7 @@ function NodeResult({ runId, entry }: { runId: string | null; entry: Entry }) {
                 <p className="p-2 text-xs text-muted-foreground">{NOT_RUN[status]}</p>
             ) : (
                 <div className="min-h-0 flex-1">
-                    <NodeRunView input={input} output={output} error={error} />
+                    <NodeRunView input={input} output={output} error={error} readWhole={readWhole} />
                 </div>
             )}
         </>

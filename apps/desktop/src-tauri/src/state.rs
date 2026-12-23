@@ -253,6 +253,8 @@ pub struct AppState {
     pub turns: Arc<crate::core::turns::Turns>,
     /// Resultados y cookies de la última ejecución de cada flujo, para probar un nodo suelto.
     pub last_contexts: Mutex<HashMap<String, Arc<ExecutionContext>>>,
+    /// Lo que se recorta para enseñarlo, entero.
+    pub wholes: crate::core::wholes::Wholes,
     /// Pruebas de un nodo en curso, por id de nodo.
     pub tests: Mutex<HashMap<String, tokio::task::AbortHandle>>,
 }

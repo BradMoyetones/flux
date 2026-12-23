@@ -251,7 +251,7 @@ impl NodePlugin for HttpPlugin {
         let reading = Instant::now();
         let bytes = response.bytes().await.map_err(|e| format!("La respuesta se cortó a medias: {}", cause(&e)))?;
         let (download, size) = (reading.elapsed(), bytes.len());
-        let body = read_body(bytes.into(), headers.get(CONTENT_TYPE), &config.response_type).await?;
+        let (body, is_file) = read_body(bytes.into(), headers.get(CONTENT_TYPE), &config.response_type).await?;
 
         let ms = |time: Duration| time.as_millis() as u64;
         let value = json!({
@@ -269,6 +269,7 @@ impl NodePlugin for HttpPlugin {
             "redirects": redirects,
             "request": request,
             "body": body,
+            "bodyEncoding": if is_file { "base64" } else { "text" },
         });
         let worth_repeating = status.is_server_error() || matches!(status, StatusCode::REQUEST_TIMEOUT | StatusCode::TOO_MANY_REQUESTS);
         let failed = status.is_client_error() || status.is_server_error();
@@ -306,23 +307,25 @@ fn version_name(version: Version) -> &'static str {
     }
 }
 
-async fn read_body(bytes: Vec<u8>, content_type: Option<&HeaderValue>, kind: &str) -> Result<Value, Failure> {
+/// El cuerpo, y si es un archivo en base64.
+async fn read_body(bytes: Vec<u8>, content_type: Option<&HeaderValue>, kind: &str) -> Result<(Value, bool), Failure> {
     let declared = content_type.and_then(|t| t.to_str().ok()).unwrap_or_default().to_ascii_lowercase();
     let is_file = ["image/", "audio/", "video/", "font/", "application/"].iter().any(|of| declared.starts_with(of));
     if kind == "binary" || kind == "auto" && is_file && !declared.contains("charset") && std::str::from_utf8(&bytes).is_err() {
-        return Ok(Value::String(BASE64_STANDARD.encode(bytes)));
+        return Ok((Value::String(BASE64_STANDARD.encode(bytes)), true));
     }
     // Con sus cabeceras, para que se lea con el juego de caracteres que declara.
     let mut response = hyper::Response::new(bytes);
     response.headers_mut().extend(content_type.map(|t| (CONTENT_TYPE, t.clone())));
     let text = reqwest::Response::from(response).text().await.map_err(|e| cause(&e))?;
-    match kind {
-        "json" if text.trim().is_empty() => Ok(Value::Null),
+    let body = match kind {
+        "json" if text.trim().is_empty() => Value::Null,
         "json" => serde_json::from_str(&text).map_err(|e| Failure {
             output: Some(json!({ "body": text })),
             ..Failure::permanent(format!("La respuesta no es JSON: {e}"))
-        }),
-        "auto" if declared.contains("json") => Ok(serde_json::from_str(&text).unwrap_or(Value::String(text))),
-        _ => Ok(Value::String(text)),
-    }
+        })?,
+        "auto" if declared.contains("json") => serde_json::from_str(&text).unwrap_or(Value::String(text)),
+        _ => Value::String(text),
+    };
+    Ok((body, false))
 }

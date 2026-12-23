@@ -64,8 +64,12 @@ export const canFormat = (lang: string) => lang in FORMATTERS;
 export const extensionOf = (lang: string) =>
     LanguageDescription.matchLanguageName(languages, lang)?.extensions[0] ?? 'txt';
 
+/** Sangrar algo más largo que no sea JSON deja la ventana parada demasiado tiempo. */
+const LONG_MARKUP = 1_000_000;
+
 /** El texto bien sangrado. Si no se puede, tal cual. */
 export function pretty(text: string, lang: string): string {
+    if (text.length > LONG_MARKUP && !lang.startsWith('JSON')) return text;
     try {
         return FORMATTERS[lang]?.(text) ?? text;
     } catch {
@@ -102,7 +106,25 @@ export interface Response {
     /** Lo que se envió, con las claves tapadas. */
     request?: { method: string; url: string; headers: Record<string, string> };
     body: unknown;
+    /** `base64` si es un archivo: una imagen, un PDF… */
+    bodyEncoding?: string;
 }
+
+/** Con qué nombre se guarda el archivo que respondió: el de su dirección o, si no tiene, uno según su tipo. */
+export function fileNameOf({ url = '', headers }: Response): string {
+    const last = pathOf(url).split('/').pop() ?? '';
+    if (/\.\w+$/.test(last)) return decoded(last);
+    const subtype = headers['content-type']?.split(';')[0].split('/')[1]?.trim();
+    return `respuesta.${subtype && /^\w+$/.test(subtype) ? subtype : 'bin'}`;
+}
+
+const decoded = (text: string) => {
+    try {
+        return decodeURIComponent(text);
+    } catch {
+        return text;
+    }
+};
 
 export function asResponse(value: unknown): Response | null {
     if (!value || typeof value !== 'object' || !('body' in value) || !('headers' in value)) return null;

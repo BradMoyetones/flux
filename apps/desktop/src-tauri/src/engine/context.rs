@@ -17,6 +17,20 @@ pub type Previous = Arc<dyn Fn(&str) -> Option<Value> + Send + Sync>;
 const LONG_TEXT: usize = 20_000;
 const LONG_VALUE: usize = 64_000;
 
+/// Un valor como se enseña y se guarda en el historial: sin secretos y de tamaño razonable.
+#[derive(Clone, Default, Debug)]
+pub struct Shown {
+    pub value: Value,
+    /// Entero, como JSON, si se recortó. También sin secretos.
+    pub whole: Option<Arc<str>>,
+}
+
+impl From<Value> for Shown {
+    fn from(value: Value) -> Self {
+        Self { value, whole: None }
+    }
+}
+
 /// Por id de nodo.
 type Results = Arc<RwLock<HashMap<String, Value>>>;
 
@@ -164,19 +178,39 @@ impl ExecutionContext {
     }
 
     /// Copia de un valor para guardarla o mostrarla: sin secretos y de tamaño razonable.
-    pub fn for_display(&self, value: &Value) -> Value {
-        let value = self.redact_value(value);
+    pub fn for_display(&self, value: &Value) -> Shown {
+        let mut value = self.redact_value(value);
         let text = value.to_string();
-        if text.len() > LONG_VALUE { Value::String(shorten(&text, LONG_VALUE)) } else { value }
+        let mut cut = false;
+        shorten_texts(&mut value, &mut cut);
+        if !cut && text.len() <= LONG_VALUE {
+            return value.into();
+        }
+        let short = value.to_string();
+        let value = if short.len() > LONG_VALUE { Value::String(shorten(&short, LONG_VALUE)) } else { value };
+        Shown { value, whole: Some(text.into()) }
     }
 
     fn redact_value(&self, value: &Value) -> Value {
         match value {
-            Value::String(text) => Value::String(shorten(&self.redact(text), LONG_TEXT)),
+            Value::String(text) => Value::String(self.redact(text)),
             Value::Array(items) => items.iter().map(|v| self.redact_value(v)).collect(),
             Value::Object(map) => map.iter().map(|(k, v)| (k.clone(), self.redact_value(v))).collect(),
             other => other.clone(),
         }
+    }
+}
+
+/// Recorta los textos largos que haya dentro, y apunta en `cut` si había alguno.
+fn shorten_texts(value: &mut Value, cut: &mut bool) {
+    match value {
+        Value::String(text) if text.chars().nth(LONG_TEXT).is_some() => {
+            *text = shorten(text, LONG_TEXT);
+            *cut = true;
+        }
+        Value::Array(items) => items.iter_mut().for_each(|item| shorten_texts(item, cut)),
+        Value::Object(map) => map.values_mut().for_each(|item| shorten_texts(item, cut)),
+        _ => {}
     }
 }
 
@@ -199,11 +233,16 @@ mod tests {
         ctx.hide("clave \"1\"");
         ctx.hide("ab");
         let shown = ctx.for_display(&json!({ "lista": ["es clave \"1\" y ab"], "url": "http://a.test/?k=clave+%221%22&b=2", "n": 5 }));
-        assert_eq!(shown, json!({ "lista": ["es •••• y ab"], "url": "http://a.test/?k=••••&b=2", "n": 5 }));
+        assert_eq!(shown.value, json!({ "lista": ["es •••• y ab"], "url": "http://a.test/?k=••••&b=2", "n": 5 }));
+        assert!(shown.whole.is_none());
 
-        let page = ctx.for_display(&json!({ "body": "ñ".repeat(50_000) }));
-        assert!(page["body"].as_str().unwrap().ends_with("(recortado: 50000 caracteres en total)"));
+        let page = ctx.for_display(&json!({ "body": "ñ".repeat(50_000) + "clave \"1\"" }));
+        assert!(page.value["body"].as_str().unwrap().ends_with("(recortado: 50004 caracteres en total)"));
+        // Entero también va sin secretos.
+        let whole: Value = serde_json::from_str(&page.whole.unwrap()).unwrap();
+        assert_eq!(whole, json!({ "body": "ñ".repeat(50_000) + "••••" }));
         let many = ctx.for_display(&json!(vec!["x".repeat(1_000); 200]));
-        assert!(many.as_str().unwrap().chars().count() < 65_000);
+        assert!(many.value.as_str().unwrap().chars().count() < 65_000);
+        assert_eq!(serde_json::from_str::<Vec<String>>(&many.whole.unwrap()).unwrap().len(), 200);
     }
 }

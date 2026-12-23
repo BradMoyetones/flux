@@ -185,6 +185,7 @@ pub fn run() {
                 webhooks,
                 turns: Default::default(),
                 last_contexts: Default::default(),
+                wholes: Default::default(),
                 tests: Default::default(),
             });
             let scheduler_for_restore = Arc::clone(&app_state.scheduler);

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { api, type NodeRunRecord } from '@flux/api';
+import { completed, isCut } from '@/modules/flows/core/whole';
 import { navigate } from '@/modules/flows/plugins/expression/scope';
 import { errorMessage } from '@/shared/utils/error-message';
 import { brief, findNode } from './shared';
@@ -75,7 +76,7 @@ export const getNodeResult = defineTool({
     title: ({ node, search }) =>
         search ? `Buscar «${search}» en el resultado de ${node}` : `Ver el resultado de ${node}`,
     run: async ({ node, part, run, round, ...where }, ctx) => {
-        const data = run ? await resultInRun(ctx, run, node, round) : lastResult(ctx, node);
+        const data = run ? await resultInRun(ctx, run, node, round) : await lastResult(ctx, node);
         const sliced = where.path || where.search || where.offset !== undefined;
         if (!sliced && !part) return { content: summary(data) };
         const { input, output, ...rest } = data;
@@ -92,9 +93,21 @@ interface NodeResult {
     rounds?: unknown;
 }
 
-function lastResult(ctx: ToolContext, ref: string): NodeResult {
-    const { status, ms, input, output, error } = findNode(ctx, ref).data;
-    return { status, ms, input, output, error };
+async function lastResult(ctx: ToolContext, ref: string): Promise<NodeResult> {
+    const { id, data } = findNode(ctx, ref);
+    const { status, ms, input, output, error } = data;
+    return whole(ctx, id, { status, ms, input, output, error });
+}
+
+/** Con lo que llegó recortado, entero si aún se conserva. */
+async function whole<T extends NodeResult>(
+    ctx: ToolContext,
+    id: string,
+    data: T,
+    run?: { id: string; round?: number[] }
+) {
+    if (!isCut(data.input) && !isCut(data.output)) return data;
+    return completed(data, await api.runs.whole(ctx.flow.getState().workflowId, id, run));
 }
 
 /** Lo que hizo un nodo, recortado para entenderlo de un vistazo. */
@@ -110,7 +123,7 @@ function summary({ status, ms, input, output, error, rounds }: NodeResult) {
     };
 }
 
-export const resultOf = (ctx: ToolContext, ref: string) => summary(lastResult(ctx, ref));
+export const resultOf = async (ctx: ToolContext, ref: string) => summary(await lastResult(ctx, ref));
 
 async function resultInRun(ctx: ToolContext, run: string, ref: string, round?: string): Promise<NodeResult> {
     const detail = await runDetail(run);
@@ -125,7 +138,7 @@ async function resultInRun(ctx: ToolContext, run: string, ref: string, round?: s
     if (!round) {
         const failed = rounds.filter((r) => r.status === 'error').map((r) => name(r.round));
         return {
-            ...node,
+            ...(await whole(ctx, node.nodeId, node, { id: run })),
             ms: took(node),
             ...(rounds.length && { rounds: { kept: rounds.length, ...(failed.length && { failed }) } }),
         };
@@ -135,7 +148,8 @@ async function resultInRun(ctx: ToolContext, run: string, ref: string, round?: s
         throw new ToolError(
             `There is no round ${round} kept. ${rounds.length ? `The first is ${name(rounds[0].round)} and the last ${name(rounds.at(-1)!.round)}` : 'This node did not repeat'}`
         );
-    return { ...chosen, ms: took(chosen), rounds: undefined };
+    const { input, output } = await whole(ctx, node.nodeId, chosen, { id: run, round: chosen.round });
+    return { ...chosen, input, output, ms: took(chosen), rounds: undefined };
 }
 
 const took = ({ startedAt, finishedAt }: Pick<NodeRunRecord, 'startedAt' | 'finishedAt'>) =>

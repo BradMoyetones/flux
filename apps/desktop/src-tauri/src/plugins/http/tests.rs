@@ -244,8 +244,10 @@ async fn the_answer_is_read_as_what_it_is() {
     let zipped = read("/gzip").await;
     assert_eq!((&zipped["body"], &zipped["sizeBytes"], &zipped["httpVersion"]), (&json!({ "a": 1 }), &json!(8), &json!("HTTP/1.1")));
     assert!(zipped["timings"]["connectMs"].is_u64());
-    assert_eq!(read("/foto").await["body"], "iVD/");
-    assert_eq!(read("/").await["body"], "año");
+    let photo = read("/foto").await;
+    assert_eq!((&photo["body"], &photo["bodyEncoding"]), (&json!("iVD/"), &json!("base64")));
+    let page = read("/").await;
+    assert_eq!((&page["body"], &page["bodyEncoding"]), (&json!("año"), &json!("text")));
 }
 
 #[tokio::test]

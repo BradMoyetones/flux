@@ -161,7 +161,7 @@ impl Toolbox {
         let pass = Pass::round(Arc::clone(&self.pass), index, ctx, &branch, given);
         let result = run_level(&pass, Some(&self.id), Some(&branch)).await;
         self.used().1.add(pass.take_states());
-        result.map(|value| self.pass.ctx.for_display(&value))
+        result.map(|value| self.pass.ctx.for_display(&value).value)
     }
 
     /// Cuenta en el lienzo por dónde va.

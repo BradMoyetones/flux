@@ -27,7 +27,7 @@ export const runNode = defineTool({
         const settled = () => ctx.flow.getState().nodes.find((n) => n.id === node.id)?.data.status !== 'running';
         // El estado llega por un evento aparte: puede llegar justo después de que termine la prueba.
         await until(ctx, settled, EVENT_GRACE_MS);
-        return { content: resultOf(ctx, node.id) };
+        return { content: await resultOf(ctx, node.id) };
     },
 });
 

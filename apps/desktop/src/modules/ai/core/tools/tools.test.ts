@@ -19,7 +19,7 @@ const nextRun = vi.hoisted(() => vi.fn());
 const importText = vi.hoisted(() => vi.fn());
 const scripts = vi.hoisted(() => ({ allowed: vi.fn(), allow: vi.fn() }));
 const execution = vi.hoisted(() => ({ executeWorkflow: vi.fn(), testNode: vi.fn() }));
-const runs = vi.hoisted(() => ({ get: vi.fn(), rounds: vi.fn(async (): Promise<unknown[]> => []) }));
+const runs = vi.hoisted(() => ({ get: vi.fn(), rounds: vi.fn(async (): Promise<unknown[]> => []), whole: vi.fn() }));
 const saveVariable = vi.hoisted(() => vi.fn(async () => []));
 vi.mock('@flux/api', () => ({
     api: {
@@ -360,6 +360,15 @@ describe('herramientas del asistente sobre el flujo', () => {
         const { nextOffset, text } = (await read({ offset: 0 })).output;
         expect(text).toHaveLength(nextOffset);
         await expect(read({ path: 'items.0.nada' })).rejects.toThrow('no tiene «nada»');
+
+        // Lo que a la app le llega recortado se lee entero, si aún se conserva.
+        const cut = '{"items": [… (recortado: 90000 caracteres en total)';
+        flow.getState().updateNodeStatus({ node_id: 'a', status: 'success', output: cut });
+        runs.whole.mockResolvedValueOnce({ input: undefined, output });
+        expect((await read({ path: 'items.850.name' })).output).toBe('cliente 850');
+        expect(runs.whole).toHaveBeenCalledWith(flow.getState().workflowId, 'a', undefined);
+        runs.whole.mockResolvedValueOnce(null);
+        expect((await read({})).output).toBe(cut);
     });
 
     it('trabaja en otro flujo y vuelve, y no toca el que no es', async () => {

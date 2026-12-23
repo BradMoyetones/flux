@@ -37,6 +37,7 @@ export function NodePanel({ id, tab }: { id: string; tab: NodeTab }) {
     const { openNode, configure, test, execute, arrange, askAi } = useEditor();
     const spec = useNodeSpec(type);
     const isExecuting = useFlowStore((s) => s.isExecuting);
+    const workflowId = useFlowStore((s) => s.workflowId);
     useCloseOnEscape(() => arrange({ right: null }));
     const { invalid } = useEditorLayout();
     const marked = invalid?.node === id ? invalid : undefined;
@@ -104,6 +105,7 @@ export function NodePanel({ id, tab }: { id: string; tab: NodeTab }) {
             input={data.input}
             output={data.output}
             error={data.error}
+            readWhole={() => api.runs.whole(workflowId, id)}
             onExpand={onExpand}
             onExplain={() => {
                 setWide(false);

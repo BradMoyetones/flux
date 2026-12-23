@@ -1,14 +1,17 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ChevronRight, Copy, Maximize2, Pencil, Sparkles } from 'lucide-react';
+import { toast } from 'sonner';
 import { cn } from 'cn';
-import type { NodeRunData } from '@flux/api';
+import { api, type NodeRunData } from '@flux/api';
 import { Button } from '@flux/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@flux/ui/popover';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@flux/ui/tabs';
 import { ScrollRow } from '@/components/scroll-row';
 import { Tip } from '@/components/tip';
 import { duration } from '@/shared/utils/time';
-import { asResponse, asText, bytes, type Response } from '../../core/body';
+import { errorMessage } from '@/shared/utils/error-message';
+import { asResponse, asText, bytes, fileNameOf, type Response } from '../../core/body';
+import { completed, isCut } from '../../core/whole';
 import { methodColor } from '../../plugins/http/method-color';
 import { copyText, OutputView } from './output-view';
 import { LINE_TAB, LINE_TABS } from './panel';
@@ -16,7 +19,7 @@ import { TabBadge } from './tab-badge';
 
 type Pair = [name: string, value: string, note?: string];
 type View = { id: string; label: string; count?: number } & (
-    { text: string; lang: string } | { pairs: Pair[] } | { hops: true }
+    { text: string; lang: string; file?: string } | { pairs: Pair[] } | { hops: true }
 );
 
 const present = (value: unknown) => value !== null && value !== undefined;
@@ -35,6 +38,7 @@ function viewsOf(input: unknown, output: unknown, response: Response | null): Vi
             id: 'body',
             label: 'Respuesta',
             ...asText(response.body ?? '', response.headers['content-type'], response.url),
+            ...(response.bodyEncoding === 'base64' && { file: fileNameOf(response) }),
         });
         views.push({ id: 'headers', label: 'Cabeceras', count: headers.length, pairs: headers });
         if (cookies.length) views.push({ id: 'cookies', label: 'Cookies', count: cookies.length, pairs: cookies });
@@ -54,15 +58,45 @@ function viewsOf(input: unknown, output: unknown, response: Response | null): Vi
     return views;
 }
 
+/** Lo recortado, entero: se pide al ir a verlo. `gone`: ya no se conserva. */
+function useWhole(data: Pick<Partial<NodeRunData>, 'input' | 'output'>, read: () => Promise<Whole>) {
+    const { input, output } = data;
+    const cut = useMemo(() => isCut(input) || isCut(output), [input, output]);
+    const [found, setFound] = useState<{ of: unknown[]; whole: Whole }>();
+    useEffect(() => {
+        if (!cut) return;
+        let current = true;
+        read().then(
+            (whole) => current && setFound({ of: [input, output], whole }),
+            (error) => toast.error('No se pudo leer el resultado entero', { description: errorMessage(error) })
+        );
+        return () => {
+            current = false;
+        };
+        // `read` cambia en cada dibujado; lo que pide solo cambia con los datos.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [cut, input, output]);
+    return useMemo(() => {
+        // Lo de un resultado anterior no vale para este.
+        const known = cut && found && found.of[0] === input && found.of[1] === output ? found.whole : undefined;
+        const whole = completed({ input, output }, known ?? null);
+        return { ...whole, gone: known !== undefined && (isCut(whole.input) || isCut(whole.output)) };
+    }, [cut, found, input, output]);
+}
+
+type Whole = Awaited<ReturnType<typeof api.runs.whole>>;
+
 /** Qué recibió y qué devolvió un nodo. Ocupa el alto de su padre; el texto tiene su propio scroll. */
 export function NodeRunView({
-    input,
-    output,
     error,
+    readWhole,
     onExpand,
     onExplain,
     fix,
+    ...data
 }: Partial<NodeRunData> & {
+    /** Lee entero lo que llega recortado. */
+    readWhole: () => Promise<Whole>;
     /** Si se da, un botón para verlo en grande. */
     onExpand?: () => void;
     /** Si se da, un botón para preguntar a la IA por el error. */
@@ -70,8 +104,9 @@ export function NodeRunView({
     /** Si el error es de un campo, cuál y cómo llegar a él: no hace falta la IA para eso. */
     fix?: { label: string; go: () => void };
 }) {
-    const response = asResponse(output);
-    const views = viewsOf(input, output, response);
+    const { input, output, gone } = useWhole(data, readWhole);
+    const response = useMemo(() => asResponse(output), [output]);
+    const views = useMemo(() => viewsOf(input, output, response), [input, output, response]);
     const [picked, setPicked] = useState<string>();
     const view = views.find((v) => v.id === picked) ?? views[0];
 
@@ -109,6 +144,12 @@ export function NodeRunView({
                 </div>
             )}
             {response && <Summary response={response} lang={views[0] && 'lang' in views[0] ? views[0].lang : ''} />}
+            {gone && (
+                <p className="shrink-0 px-3 py-2 text-xs text-muted-foreground">
+                    Aquí solo queda el principio. Los resultados largos se conservan enteros en la última ejecución,
+                    mientras Flux siga abierto.
+                </p>
+            )}
             {view && (
                 <Tabs value={view.id} onValueChange={setPicked} className="min-h-0 flex-1 gap-0">
                     <div className="flex h-8 shrink-0 border-b">
@@ -130,6 +171,7 @@ export function NodeRunView({
                                     text={v.text}
                                     lang={v.lang}
                                     name={v.label.toLowerCase()}
+                                    file={v.file}
                                     page={v.id === 'body' && v.lang === 'HTML' ? { url: response?.url } : undefined}
                                     actions={expand}
                                 />
