@@ -275,12 +275,20 @@ impl NodePlugin for HttpPlugin {
         let failed = status.is_client_error() || status.is_server_error();
         if failed && config.fail_on_status {
             return Err(Failure {
-                message: format!("El servidor respondió {status}"),
+                message: format!("El servidor respondió {} {}", status.as_u16(), reason(status)).trim_end().into(),
                 output: Some(value),
                 permanent: !worth_repeating,
             });
         }
         Ok(Output { provisional: worth_repeating, ..value.into() })
+    }
+}
+
+/// Lo que acompaña al código en el error. El 419 no es estándar: es de Laravel, y no trae nombre.
+fn reason(status: StatusCode) -> &'static str {
+    match status.as_u16() {
+        419 => "Page Expired: falta el token CSRF del formulario o ya caducó",
+        _ => status.canonical_reason().unwrap_or_default(),
     }
 }
 

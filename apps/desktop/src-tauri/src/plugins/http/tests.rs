@@ -96,7 +96,17 @@ async fn the_session_of_a_login_that_redirects_reaches_the_next_node() {
 
 #[tokio::test]
 async fn an_error_status_fails_unless_the_node_accepts_it() {
-    let url = serve(|r| if r.contains("/roto") { ("500 Internal Server Error", "", "ups".into()) } else { site(r) }).await;
+    let url = serve(|r| match r {
+        r if r.contains("/roto") => ("500 Internal Server Error", "", "ups".into()),
+        r if r.contains("/caducada") => ("419 unknown", "", String::new()),
+        r if r.contains("/rara") => ("499 unknown", "", String::new()),
+        r => site(r),
+    })
+    .await;
+    let caducada = send(&ctx(), json!({ "url": format!("{url}/caducada") })).await.unwrap_err();
+    assert!(caducada.message.contains("419 Page Expired: falta el token CSRF"), "{}", caducada.message);
+    let rara = send(&ctx(), json!({ "url": format!("{url}/rara") })).await.unwrap_err();
+    assert_eq!(rara.message, "El servidor respondió 499");
     let failure = send(&ctx(), json!({ "url": format!("{url}/total") })).await.unwrap_err();
     assert_eq!(failure.message, "El servidor respondió 401 Unauthorized");
     assert_eq!(failure.output.unwrap()["body"], "Falta la sesión");
