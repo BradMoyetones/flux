@@ -8,7 +8,7 @@ import { errorMessage } from '@/shared/utils/error-message';
 import type { AgentEvent, PermissionRequest } from '../core/agent';
 import { createConversation, type Conversation } from '../core/conversation';
 import type { FailureKind } from '../core/model/errors';
-import { asksFor } from '../core/permissions';
+import { asksFor, grantOf } from '../core/permissions';
 import { systemPrompt } from '../core/prompt';
 import { alternativeModel, chosenEffort, chosenModel, effortLevels, providerInfo } from '../core/providers';
 import { askTitle, fallbackTitle } from '../core/title';
@@ -232,7 +232,7 @@ export function answer(tabId: string, choice: 'allow' | 'always' | 'deny') {
     const chat = chatOf(tabId);
     const pending = chat.runtime.pending;
     if (!pending) return;
-    if (choice === 'always') chat.store.setState((s) => ({ allowed: [...s.allowed, pending.approval.kind] }));
+    if (choice === 'always') chat.store.setState((s) => ({ allowed: [...s.allowed, grantOf(pending.request)] }));
     pending.resolve(choice !== 'deny');
 }
 
@@ -240,7 +240,7 @@ export function answer(tabId: string, choice: 'allow' | 'always' | 'deny') {
 export function setMode(tabId: string, mode: AiMode) {
     void useUserStore.getState().updateAiConfig({ mode });
     const { pending } = chatOf(tabId).runtime;
-    if (pending && !asksFor(mode, pending.approval.kind)) pending.resolve(true);
+    if (pending && !asksFor(mode, pending.request.approval.kind)) pending.resolve(true);
 }
 
 /**
@@ -415,15 +415,16 @@ function conversationFor(
 const labelOf = (config: AiConfig, model: string) =>
     [...providerInfo(config.provider).suggested, ...modelsOf(config)].find((m) => m.id === model)?.label ?? model;
 
-function approve(chat: Chat, { id, approval }: PermissionRequest): Promise<boolean> {
+function approve(chat: Chat, request: PermissionRequest): Promise<boolean> {
+    const { id, approval } = request;
     const { mode } = useUserStore.getState().ai;
-    if (!asksFor(mode, approval.kind) || chat.store.getState().allowed.includes(approval.kind))
+    if (!asksFor(mode, approval.kind) || chat.store.getState().allowed.includes(grantOf(request)))
         return Promise.resolve(true);
 
     chat.store.setState((s) => ({ items: patchTool(s.items, id, { state: 'approval', approval }) }));
     return new Promise((resolve) => {
         chat.runtime.pending = {
-            approval,
+            request,
             resolve: (allowed) => {
                 chat.runtime.pending = undefined;
                 chat.store.setState((s) => ({

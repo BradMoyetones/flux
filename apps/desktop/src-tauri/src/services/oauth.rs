@@ -106,6 +106,8 @@ impl Oauth {
         let grant = grant.map_err(|refused| AppError::Connection(refused.reason))?;
 
         access.renews = access.flow == OauthFlow::Server || grant.refresh.is_some();
+        // Antes de tocar el llavero: una renovación a medias guardaría encima lo del permiso anterior.
+        let mut tokens = self.tokens.lock().await;
         secrets.update(|all| {
             all.clear();
             if !secret.is_empty() {
@@ -119,7 +121,7 @@ impl Oauth {
             }
             Ok(())
         })?;
-        self.tokens.lock().await.insert(access.name.clone(), grant.live);
+        tokens.insert(access.name.clone(), grant.live);
         self.change(|all| {
             all.retain(|a| a.name != access.name);
             all.push(access);
@@ -146,8 +148,9 @@ impl Oauth {
     }
 
     pub async fn remove(&self, name: &str) -> Result<(), AppError> {
+        let mut tokens = self.tokens.lock().await;
         self.secrets(name).wipe()?;
-        self.tokens.lock().await.remove(name);
+        tokens.remove(name);
         self.change(|all| all.retain(|a| a.name != name))
     }
 
@@ -258,10 +261,10 @@ fn checked(mut access: OauthAccess) -> Result<OauthAccess, String> {
     }
     let web = |text: &str| Url::parse(text).is_ok_and(|url| ["http", "https"].contains(&url.scheme()));
     if access.flow == OauthFlow::User && !web(&access.auth_url) {
-        return Err("«Página para dar permiso» debe empezar por https://".into());
+        return Err("«Página para dar permiso» debe empezar por https:// o http://".into());
     }
     if !web(&access.token_url) || !access.refresh_url.is_empty() && !web(&access.refresh_url) {
-        return Err("La dirección del token debe empezar por https://".into());
+        return Err("La dirección del token debe empezar por https:// o http://".into());
     }
     if access.client_id.is_empty() {
         return Err("Escribe el ID de cliente".into());

@@ -219,6 +219,8 @@ async fn a_redirect_is_followed_like_a_browser_does() {
     // A otro servidor no llegan ni la clave ni las cookies, salvo que se pida.
     let text = sent("/fuera", json!({})).await["body"].to_string();
     assert!(text.contains("POST / ") && !text.contains("s3creta") && !text.contains("Cookie"), "{text}");
+    // Ni la dirección entera, que puede llevar una.
+    assert!(text.contains(&format!("Referer: {url}/\\r\\n")), "{text}");
     assert!(sent("/fuera", json!({ "keepAuth": true })).await["body"].to_string().contains("Bearer s3creta"));
 
     let stopped = send(&ctx(), json!({ "url": format!("{url}/visto"), "followRedirects": false })).await.unwrap().value;
@@ -440,6 +442,20 @@ async fn graphql_errors_fail_the_node_even_with_a_200() {
     assert!(broken.message.starts_with("El servidor respondió 400 Bad Request. ") && broken.message.contains("Sin permiso"), "{}", broken.message);
     assert_eq!(run(json!({ "failOnGraphqlErrors": false })).await.unwrap().value["statusCode"], 200);
     assert!(run(json!({ "bodyType": "json", "body": "{}" })).await.is_ok(), "solo si el cuerpo es GraphQL");
+}
+
+#[tokio::test]
+async fn what_the_server_repeats_of_a_credential_can_be_hidden() {
+    let url = serve(echo).await;
+    for (auth, private) in [
+        (json!({ "authType": "oauth2", "oauthAccess": "CRM" }), "Bearer viejo"),
+        (json!({ "authType": "basic", "username": "ana", "password": "clave" }), "YW5hOmNsYXZl"),
+    ] {
+        let (ctx, mut config) = (ctx(), json!({ "url": url }));
+        config.as_object_mut().unwrap().extend(auth.as_object().unwrap().clone());
+        let body = send(&ctx, config).await.unwrap().value["body"].to_string();
+        assert!(body.contains(private) && !ctx.redact(&body).contains(private), "{body}");
+    }
 }
 
 #[tokio::test]

@@ -107,6 +107,11 @@ pub async fn send(config: &Config, ctx: &ExecutionContext, tokens: &dyn Tokens) 
     let mut refused: Option<Failure> = None;
     let access = config.oauth_access.trim();
     let mut token = if config.auth_type == "oauth2" { Some(tokens.token(access, None).await?) } else { None };
+    // Hay servidores que devuelven lo que recibieron: que no quede en el historial ni lo lea el modelo.
+    token.iter().for_each(|token| ctx.hide(token));
+    if config.auth_type == "basic" {
+        ctx.hide(&basic(config));
+    }
     let mut renewed = false;
     let (mut redirects, mut received) = (Vec::new(), Vec::new());
     let started = Instant::now();
@@ -166,6 +171,7 @@ pub async fn send(config: &Config, ctx: &ExecutionContext, tokens: &dyn Tokens) 
             renewed = true;
             let new = tokens.token(access, Some(old)).await?;
             if new != *old {
+                ctx.hide(&new);
                 token = Some(new);
                 let _ = response.bytes().await;
                 continue;
@@ -285,10 +291,15 @@ fn first_url(config: &Config) -> Result<Url, String> {
     Ok(url)
 }
 
-/// El mismo servidor, o el mismo tras pasar de http a https.
+/// El mismo servidor, o el mismo tras pasar de http a https. De https a http, no: las claves irían a la vista.
 fn same_site(first: &Url, url: &Url) -> bool {
     let upgraded = first.port_or_known_default() == Some(80) && url.scheme() == "https" && url.port_or_known_default() == Some(443);
-    first.host_str() == url.host_str() && (first.port_or_known_default() == url.port_or_known_default() || upgraded)
+    let exposed = first.scheme() == "https" && url.scheme() == "http";
+    first.host_str() == url.host_str() && !exposed && (first.port_or_known_default() == url.port_or_known_default() || upgraded)
+}
+
+fn basic(config: &Config) -> String {
+    BASE64_STANDARD.encode(format!("{}:{}", config.username, config.password))
 }
 
 fn headers_for(config: &Config, own: bool, keeps_body: bool, token: Option<&str>) -> Result<HeaderMap, String> {
@@ -316,8 +327,7 @@ fn headers_for(config: &Config, own: bool, keeps_body: bool, token: Option<&str>
     if own || config.keep_auth {
         match config.auth_type.as_str() {
             "basic" => {
-                let credentials = BASE64_STANDARD.encode(format!("{}:{}", config.username, config.password));
-                headers.insert(AUTHORIZATION, value("Authorization", &format!("Basic {credentials}"))?);
+                headers.insert(AUTHORIZATION, value("Authorization", &format!("Basic {}", basic(config)))?);
             }
             "bearer" | "oauth2" => {
                 let token = token.unwrap_or(&config.token).trim();
@@ -440,10 +450,14 @@ fn next_url(response: &Response, url: &Url) -> Option<Url> {
     url.join(&location).ok().filter(|next| ["http", "https"].contains(&next.scheme()))
 }
 
-/// De una página segura a otra que no lo es no se cuenta de dónde se viene.
+/// Como los navegadores: a otro sitio solo se le dice de cuál se viene, porque la dirección puede llevar una
+/// clave; y de una página segura a otra que no lo es, nada.
 fn referer_of(url: &Url, next: &Url) -> Option<HeaderValue> {
     if url.scheme() == "https" && next.scheme() == "http" {
         return None;
+    }
+    if url.origin() != next.origin() {
+        return HeaderValue::from_str(&format!("{}/", url.origin().ascii_serialization())).ok();
     }
     let mut referer = url.clone();
     let _ = referer.set_username("");
@@ -532,4 +546,17 @@ fn explain(error: &reqwest::Error, config: &Config, certificate: Option<&Certifi
         ". Puede que pida un certificado de cliente (Ajustes › Certificado de cliente)"
     } else if config.http_version == "http2" { ". Puede que no admita HTTP/2: prueba con la versión «Automática»" } else { "" };
     format!("No se pudo conectar con {host}: {cause}{hint}").into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn credentials_stay_in_the_same_site_and_never_lose_their_encryption() {
+        let same = |a: &str, b: &str| same_site(&Url::parse(a).unwrap(), &Url::parse(b).unwrap());
+        assert!(same("https://a.co/x", "https://a.co/y") && same("http://a.co", "https://a.co"));
+        assert!(!same("https://a.co", "https://b.co") && !same("https://a.co", "https://a.co:8443"));
+        assert!(!same("https://a.co:8443", "http://a.co:8443"));
+    }
 }

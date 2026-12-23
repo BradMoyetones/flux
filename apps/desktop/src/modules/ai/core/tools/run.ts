@@ -129,16 +129,20 @@ async function runApproval(ctx: ToolContext, nodes: AppNode[]): Promise<Approval
     );
     const allowed = await Promise.all(code.map((c) => api.scripts.allowed(c.type, c.config)));
     const blocked = code.filter((_, i) => !allowed[i]);
+    const external = nodes.filter((n) => specOf(ctx, n.type).external);
+    const outside = (list: AppNode[]) => `Actúan fuera de Flux: ${list.map((n) => n.data.label).join(', ')}.`;
     if (blocked.length) {
+        const others = external.filter((n) => !blocked.some((c) => c.name === n.data.name));
         return {
             kind: 'code',
+            // Al permitir el código también se ejecuta el resto.
+            ...(others.length > 0 && { detail: `Al permitirlo se ejecuta todo. ${outside(others)}` }),
             blocks: blocked.map(({ type, name, config }) => ({ title: name, ...CODE[type](config) })),
             grant: async () => void (await Promise.all(blocked.map((c) => api.scripts.allow(c.type, c.config)))),
         };
     }
-    const external = nodes.filter((n) => specOf(ctx, n.type).external).map((n) => n.data.label);
     return external.length
-        ? { kind: 'run', ...(nodes.length > 1 && { detail: `Actúan fuera de Flux: ${external.join(', ')}.` }) }
+        ? { kind: 'run', ...(nodes.length > 1 && { detail: outside(external) }) }
         : { kind: 'edit', detail: 'No sale de Flux: solo calcula su resultado.' };
 }
 

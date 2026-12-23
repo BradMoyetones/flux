@@ -239,7 +239,11 @@ function ToolCard({ item }: { item: ToolItem }) {
             {ask && (
                 <div className="px-2.5 pb-2.5">
                     <p className="font-medium text-foreground">{ask.title}</p>
-                    <p className="mb-2 text-pretty text-muted-foreground">{approval.detail ?? ask.detail}</p>
+                    <p className="mb-2 text-pretty text-muted-foreground">
+                        {/* Lo que puede hacer un código se avisa siempre. */}
+                        {approval.kind === 'code' && `${ask.detail} `}
+                        {approval.detail ?? (approval.kind !== 'code' && ask.detail)}
+                    </p>
                     <div className="flex flex-wrap gap-1.5">
                         <Button size="xs" onClick={() => answer(tabId, 'allow')} autoFocus>
                             Permitir

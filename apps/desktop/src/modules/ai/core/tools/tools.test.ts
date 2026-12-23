@@ -324,6 +324,8 @@ describe('herramientas del asistente sobre el flujo', () => {
         scripts.allowed.mockResolvedValue(false);
         const asked = await asks('run_node', { node: name });
         expect(asked).toMatchObject({ kind: 'code', blocks: [{ title: name, text: code }] });
+        expect(asked!.detail).toBeUndefined();
+        expect(await asks('run_flow', {})).toMatchObject({ kind: 'code', detail: expect.stringContaining('Actúan fuera de Flux: ') });
         // Si cambia mientras se pregunta, lo permitido sigue siendo lo que se enseñó.
         await call('update_node', { node: name, config: { code: 'otra cosa' } });
         await asked!.grant!();

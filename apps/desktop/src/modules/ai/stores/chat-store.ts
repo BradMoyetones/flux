@@ -1,9 +1,9 @@
 import { createStore, useStore, type StoreApi } from 'zustand';
 import { useTabId } from '@/shared/state/tab-context';
 import { onTabClosed } from '@/shared/state/tabs';
+import type { PermissionRequest } from '../core/agent';
 import type { Conversation } from '../core/conversation';
 import type { Usage } from '../core/model';
-import type { Approval, ApprovalKind } from '../core/tools';
 import type { ChatItem } from '../core/transcript';
 
 /** La conversación con el asistente de una pestaña. Se guarda al terminar cada respuesta. */
@@ -20,8 +20,8 @@ export interface ChatState {
     focus: number;
     /** Lo que ocupó la última respuesta: cuánto contexto se ha usado. */
     usage?: Usage;
-    /** Permisos dados con «Siempre en este flujo». */
-    allowed: ApprovalKind[];
+    /** Permisos dados con «Siempre…» (`grantOf`). */
+    allowed: string[];
     running: boolean;
     /** El modelo falló y se le vuelve a pedir en `at`. */
     waiting?: { reason: string; attempt: number; of: number; at: number };
@@ -34,7 +34,7 @@ export interface ChatRuntime {
     conversationKey?: string;
     controller?: AbortController;
     /** El permiso que se está pidiendo y cómo contestarlo. */
-    pending?: { approval: Approval; resolve: (allowed: boolean) => void };
+    pending?: { request: PermissionRequest; resolve: (allowed: boolean) => void };
     /** Lo que recordaba el modelo en una conversación reabierta, hasta que se le vuelva a escribir. */
     memory?: Memory;
     /** El flujo del que ya se trajo la última conversación. */
