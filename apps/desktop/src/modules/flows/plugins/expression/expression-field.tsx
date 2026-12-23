@@ -113,14 +113,14 @@ export function ExpressionField({
 
     return (
         <div className="space-y-1" aria-invalid={invalid || undefined}>
-            <div className="flex min-h-6 items-center justify-between gap-2">
+            <div className="flex min-h-6 flex-wrap items-center justify-between gap-x-2">
                 <Label htmlFor={id} className="text-[13px] font-normal text-muted-foreground">
                     <span className="whitespace-nowrap">
                         {label}
                         {json && !!value.trim() && <JsonState label={label} valid={valid} />}
                     </span>
                 </Label>
-                <div className="flex items-center">
+                <div className="ml-auto flex items-center">
                     {valid && <FormatButton onFormat={() => onChange(formatJsonText(value) ?? value)} />}
                     {!!suggestions.length && <SuggestionsButton values={suggestions} onPick={onChange} />}
                     {browse && <BrowseButton kind={browse} value={value} onChange={onChange} />}
