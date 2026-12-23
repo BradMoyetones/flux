@@ -1,31 +1,31 @@
 import { useState } from 'react';
-import { ChevronRight, ChevronsUpDown, Settings2 } from 'lucide-react';
+import { ChevronsUpDown, Settings2 } from 'lucide-react';
 import { cn } from 'cn';
 import type { AiConfig, AiEffort, AiProvider } from '@flux/api';
 import { Button } from '@flux/ui/button';
-import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@flux/ui/command';
+import { Command, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from '@flux/ui/command';
 import {
-    DropdownMenu,
-    DropdownMenuContent,
     DropdownMenuItem,
-    DropdownMenuLabel,
     DropdownMenuRadioGroup,
     DropdownMenuRadioItem,
     DropdownMenuSeparator,
-    DropdownMenuTrigger,
 } from '@flux/ui/dropdown-menu';
+import { ItemContent, ItemDescription, ItemTitle } from '@flux/ui/item';
 import { Popover, PopoverContent, PopoverTrigger } from '@flux/ui/popover';
 import {
     chosenEffort,
     EFFORT_LABELS,
     effortLevels,
+    modelDetail,
     modelSections,
     providerInfo,
     visibleSections,
+    type Suggested,
 } from '../../core/providers';
 import { useModels } from '../../stores/models-store';
 import { EffortMenu } from './effort-picker';
 import { ProviderLogo } from './provider-logo';
+import { SubmenuItem } from './submenu-item';
 
 /**
  * Elegir modelo: los recomendados arriba. Con muchos (OpenRouter tiene cientos) se busca, y solo se
@@ -67,8 +67,12 @@ export function ModelPicker({
     const label = current?.label ?? value ?? (loading ? 'Cargando modelos…' : 'Elige un modelo');
     const levels = onEffort ? effortLevels(config.provider, current) : [];
     const effort = levels.length ? chosenEffort(config, current) : undefined;
+    const searchable = all.length > 8;
     // Solo se calcula y se pinta con el selector abierto.
     const visible = open ? visibleSections(sections, query) : null;
+    // Los recomendados se pueden elegir aunque la lista falle o tarde: se dice debajo de ellos.
+    const empty = visible?.sections.some((section) => section.models.length) ? null : 'Ningún modelo coincide';
+    const status = error ?? (loading ? 'Cargando modelos…' : empty);
 
     const pick = (model: string) => {
         onChange(model);
@@ -100,54 +104,59 @@ export function ModelPicker({
                 </Button>
             </PopoverTrigger>
             <PopoverContent align="start" className="w-(--radix-popover-trigger-width) min-w-80 p-0">
-                {(onProvider || levels.length > 0) && (
-                    <div className="border-b p-1">
-                        {onProvider && (
-                            <ProviderMenu
-                                current={config.provider}
-                                providers={providers ?? [config.provider]}
-                                onProvider={onProvider}
-                                onSettings={
-                                    onSettings &&
-                                    (() => {
-                                        setOpen(false);
-                                        onSettings();
-                                    })
-                                }
-                            />
-                        )}
-                        {onEffort && levels.length > 0 && (
-                            <EffortMenu provider={config.provider} levels={levels} value={effort} onChange={onEffort} />
-                        )}
-                    </div>
-                )}
-                <Command shouldFilter={false}>
-                    {all.length > 8 && (
+                {/* Sin buscador, el foco va a la lista: así las flechas funcionan igual. */}
+                <Command
+                    shouldFilter={false}
+                    defaultValue={value}
+                    tabIndex={searchable ? -1 : 0}
+                    className="outline-none"
+                >
+                    {searchable && (
                         <CommandInput placeholder="Buscar un modelo" value={query} onValueChange={setQuery} />
                     )}
                     <CommandList>
-                        <CommandEmpty>
-                            {error ?? (loading ? 'Cargando modelos…' : 'Ningún modelo coincide')}
-                        </CommandEmpty>
+                        {!query && (onProvider || levels.length > 0) && (
+                            <>
+                                <CommandGroup>
+                                    {onProvider && (
+                                        <ProviderMenu
+                                            current={config.provider}
+                                            providers={providers ?? [config.provider]}
+                                            onProvider={onProvider}
+                                            onSettings={
+                                                onSettings &&
+                                                (() => {
+                                                    setOpen(false);
+                                                    onSettings();
+                                                })
+                                            }
+                                        />
+                                    )}
+                                    {onEffort && levels.length > 0 && (
+                                        <EffortMenu
+                                            provider={config.provider}
+                                            levels={levels}
+                                            value={effort}
+                                            onChange={onEffort}
+                                        />
+                                    )}
+                                </CommandGroup>
+                                <CommandSeparator />
+                            </>
+                        )}
                         {visible?.sections.map((section) => (
                             <CommandGroup key={section.title ?? ''} heading={section.title}>
                                 {section.models.map((model) => (
-                                    <CommandItem
+                                    <ModelItem
                                         key={model.id}
-                                        value={model.id}
-                                        data-checked={model.id === value}
+                                        model={model}
+                                        checked={model.id === value}
                                         onSelect={() => pick(model.id)}
-                                    >
-                                        <span className="min-w-0 flex-1 truncate">{model.label}</span>
-                                        {model.note && (
-                                            <span className="shrink-0 text-[11px] text-muted-foreground">
-                                                {model.note}
-                                            </span>
-                                        )}
-                                    </CommandItem>
+                                    />
                                 ))}
                             </CommandGroup>
                         ))}
+                        {status && <p className="px-3 py-2 text-xs text-pretty text-muted-foreground">{status}</p>}
                         {!!visible?.hidden && (
                             <p className="px-3 py-2 text-xs text-muted-foreground">
                                 Y {visible.hidden} más: escribe para encontrarlos.
@@ -160,7 +169,23 @@ export function ModelPicker({
     );
 }
 
-/** El proveedor, como un submenú: se abre a un lado, con el logo de cada uno y el elegido marcado. */
+/** Un modelo: su nombre y, debajo, una línea sobre él (entera al dejar el cursor encima). */
+function ModelItem({ model, checked, onSelect }: { model: Suggested; checked: boolean; onSelect: () => void }) {
+    const detail = modelDetail(model);
+    return (
+        <CommandItem value={model.id} data-checked={checked} title={detail || undefined} onSelect={onSelect}>
+            <ItemContent className="min-w-0 gap-0">
+                <ItemTitle className="max-w-full font-normal">
+                    <span className="max-w-full shrink-0 truncate">{model.label}</span>
+                    {model.note && <span className="truncate text-[11px] text-muted-foreground">{model.note}</span>}
+                </ItemTitle>
+                {detail && <ItemDescription className="line-clamp-1 text-xs">{detail}</ItemDescription>}
+            </ItemContent>
+        </CommandItem>
+    );
+}
+
+/** El proveedor: el logo de cada uno y el elegido marcado. */
 function ProviderMenu({
     current,
     providers,
@@ -173,35 +198,29 @@ function ProviderMenu({
     onSettings?: () => void;
 }) {
     return (
-        <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="sm" className="w-full justify-start font-normal">
-                    <ProviderLogo provider={current} className="size-3.5" />
-                    <span className="text-muted-foreground">Proveedor</span>
-                    <span className="truncate">{providerInfo(current).label}</span>
-                    <ChevronRight className="ml-auto opacity-50" />
-                </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent side="right" align="start" className="min-w-52">
-                <DropdownMenuLabel>Proveedor</DropdownMenuLabel>
-                <DropdownMenuRadioGroup value={current} onValueChange={(next) => onProvider(next as AiProvider)}>
-                    {providers.map((provider) => (
-                        <DropdownMenuRadioItem key={provider} value={provider}>
-                            <ProviderLogo provider={provider} className="size-3.5" />
-                            {providerInfo(provider).label}
-                        </DropdownMenuRadioItem>
-                    ))}
-                </DropdownMenuRadioGroup>
-                {onSettings && (
-                    <>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem onSelect={onSettings}>
-                            <Settings2 />
-                            Keys y proveedores…
-                        </DropdownMenuItem>
-                    </>
-                )}
-            </DropdownMenuContent>
-        </DropdownMenu>
+        <SubmenuItem
+            icon={<ProviderLogo provider={current} className="size-4" />}
+            label="Proveedor"
+            value={providerInfo(current).label}
+            className="min-w-52"
+        >
+            <DropdownMenuRadioGroup value={current} onValueChange={(next) => onProvider(next as AiProvider)}>
+                {providers.map((provider) => (
+                    <DropdownMenuRadioItem key={provider} value={provider}>
+                        <ProviderLogo provider={provider} className="size-3.5" />
+                        {providerInfo(provider).label}
+                    </DropdownMenuRadioItem>
+                ))}
+            </DropdownMenuRadioGroup>
+            {onSettings && (
+                <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem onSelect={onSettings}>
+                        <Settings2 />
+                        Keys y proveedores…
+                    </DropdownMenuItem>
+                </>
+            )}
+        </SubmenuItem>
     );
 }

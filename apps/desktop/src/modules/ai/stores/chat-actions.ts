@@ -398,19 +398,15 @@ function conversationFor(
         const notice = noticeItem('info', `Sigue ${labelOf(config, model)}, con un resumen de lo hablado.`);
         chat.store.setState((s) => ({ items: [...s.items, notice] }));
     }
+    const info = () => modelsOf(config).find((m) => m.id === model);
     runtime.conversation = createConversation(config, {
         model,
         history: memory?.key === key ? memory.history : undefined,
         system: systemPrompt(specs),
         tools: toolSpecs(FLOW_TOOLS),
         // Se lee en cada petición: cambiarlo no empieza otra conversación.
-        effort: () => {
-            const ai = useUserStore.getState().ai;
-            return chosenEffort(
-                ai,
-                modelsOf(ai).find((m) => m.id === model)
-            );
-        },
+        effort: () => chosenEffort(useUserStore.getState().ai, info()),
+        fallback: () => !!info()?.fallback,
     });
     runtime.conversationKey = key;
     return { conversation: runtime.conversation, recap: recap && `${recap}\n\n` };

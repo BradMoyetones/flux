@@ -1,5 +1,6 @@
 import { api, type AiEffort, type AiProvider } from '@flux/api';
 import { errorMessage } from '@/shared/utils/error-message';
+import { EFFORTS } from '../providers';
 import { ModelError, providerError } from './errors';
 import type { ModelOption, ModelSession, Reply, ReplyHandlers, SessionInput, SessionOptions, ToolCall } from './types';
 
@@ -158,13 +159,16 @@ export async function openAiModels(endpoint: Endpoint): Promise<ModelOption[]> {
         .map((m) => {
             const id = m.id.replace(/^models\//, '');
             const free = m.pricing && Number(m.pricing.prompt) === 0 && Number(m.pricing.completion) === 0;
-            const reasoning = m.supported_parameters?.includes('reasoning');
             return {
                 id,
                 label: m.name ?? id,
+                // OpenRouter escribe en Markdown: de los enlaces queda el texto.
+                description: m.description?.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1'),
                 context: m.context_length,
                 ...(free && { free }),
-                ...(reasoning && { reasoning }),
+                ...(m.supported_parameters?.includes('reasoning') && {
+                    efforts: EFFORTS.filter((e) => (m.reasoning?.supported_efforts ?? COMMON_EFFORTS).includes(e)),
+                }),
             };
         })
         .sort((a, b) => a.label.localeCompare(b.label));
@@ -190,13 +194,18 @@ function thinkingParam(provider: AiProvider, model: string, effort: AiEffort | u
     return {};
 }
 
+/** Los que admite cualquier modelo que razona, si OpenRouter no dice cuáles. */
+const COMMON_EFFORTS = ['low', 'medium', 'high'];
+
 /** Lo que cuenta cada proveedor de un modelo. Solo OpenRouter da precios y parámetros. */
 interface WireModel {
     id: string;
     name?: string;
+    description?: string;
     context_length?: number;
     pricing?: { prompt?: string; completion?: string };
     supported_parameters?: string[];
+    reasoning?: { supported_efforts?: string[] | null } | null;
 }
 
 // shortcut: por el nombre, que es lo único que dan Gemini y los locales; añadir aquí si se cuela otro tipo.

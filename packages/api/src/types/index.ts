@@ -332,6 +332,17 @@ export interface ClaudeCodeStatus {
   subscription: string | null;
 }
 
+/** Un modelo, como lo cuenta Claude Code. */
+export interface ClaudeCodeModel {
+  value: string;
+  displayName: string;
+  description?: string;
+  /** Lo deja aparte, en «More models». */
+  overflow?: boolean;
+  /** Sin él, no se puede elegir cuánto piensa. */
+  supportedEffortLevels?: AiEffort[];
+}
+
 /** Una conversación guardada con el asistente, en la lista del flujo. */
 export interface AiChatSummary {
   id: string;

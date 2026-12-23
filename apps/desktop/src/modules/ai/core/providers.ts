@@ -9,9 +9,7 @@ export interface ProviderInfo {
     /** Dónde se crea la clave. Sin él, no necesita. */
     keyUrl?: string;
     keyPlaceholder?: string;
-    /** Los que se ofrecen sin preguntar. Vacío: se piden al proveedor. */
-    models: ModelOption[];
-    /** Los que van arriba en la lista; el primero, si no se elige otro. */
+    /** Los que van arriba en la lista, además de los que destaque él; el primero, si no se elige otro. */
     suggested: Suggested[];
     /** Lo que conviene saber al elegir modelo. */
     hint?: string;
@@ -19,12 +17,12 @@ export interface ProviderInfo {
 
 /** Un modelo que recomendamos, con por qué. */
 export interface Suggested extends ModelOption {
-    note: string;
+    note?: string;
 }
 
 export interface ModelSection {
     title?: string;
-    models: (ModelOption & { note?: string })[];
+    models: Suggested[];
 }
 
 export const PROVIDERS: ProviderInfo[] = [
@@ -35,25 +33,14 @@ export const PROVIDERS: ProviderInfo[] = [
         recommended: true,
         keyUrl: 'https://platform.claude.com/settings/keys',
         keyPlaceholder: 'sk-ant-…',
-        models: [
-            { id: 'claude-opus-5-5', label: 'Claude Opus 5.5', context: 1_000_000 },
-            { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5', context: 1_000_000 },
-            { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5', context: 1_000_000 },
-        ],
-        suggested: [],
+        // Como `default_model` en `services/ai/provider.rs`.
+        suggested: [{ id: 'claude-opus-5-6', label: 'Claude Opus 5.6', note: 'Predeterminado' }],
     },
     {
         id: 'claudeCode',
         label: 'Claude Code',
         description: 'Tu suscripción de Claude, a través de Claude Code instalado en este equipo. Sin clave.',
-        // Los alias de Claude Code: siempre apuntan al último de cada familia.
-        models: [
-            { id: 'default', label: 'El que use Claude Code' },
-            { id: 'opus', label: 'Opus' },
-            { id: 'sonnet', label: 'Sonnet' },
-            { id: 'haiku', label: 'Haiku' },
-        ],
-        suggested: [],
+        suggested: [{ id: 'default', label: 'El que use Claude Code' }],
         hint: 'Cuenta para el límite de uso de tu plan, como Claude Code en la terminal. Aquí solo usa las herramientas de Flux: no lee ni cambia tus archivos.',
     },
     {
@@ -62,14 +49,13 @@ export const PROVIDERS: ProviderInfo[] = [
         description: 'Cientos de modelos con una sola clave.',
         keyUrl: 'https://openrouter.ai/settings/keys',
         keyPlaceholder: 'sk-or-…',
-        models: [],
         // Los gratis se miraron en su catálogo el 18-12-2026: cambian a menudo.
         suggested: [
             { id: 'z-ai/glm-5.3:free', label: 'GLM 5.3', note: 'Gratis', free: true },
             { id: 'nvidia/nemotron-3-ultra-550b-a55b:free', label: 'Nemotron 3 Ultra', note: 'Gratis', free: true },
             { id: 'nvidia/nemotron-3.5-super-vl:free', label: 'Nemotron 3.5 Super', note: 'Gratis', free: true },
             { id: 'google/gemma-4-31b-it:free', label: 'Gemma 4 31B', note: 'Gratis', free: true },
-            { id: 'anthropic/claude-sonnet-5.5', label: 'Claude Sonnet 5.5', note: 'De pago · el mejor con el editor' },
+            { id: 'anthropic/claude-sonnet-5.6', label: 'Claude Sonnet 5.6', note: 'De pago · el mejor con el editor' },
         ],
         hint: 'Los gratis tienen un límite de 50 peticiones al día (1.000 si alguna vez compraste 10 US$ de saldo). Cada paso del asistente es una petición.',
     },
@@ -79,7 +65,6 @@ export const PROVIDERS: ProviderInfo[] = [
         description: 'Los modelos de Google, con una clave de AI Studio.',
         keyUrl: 'https://aistudio.google.com/apikey',
         keyPlaceholder: 'AIza…',
-        models: [],
         // Según su página de precios a 18-12-2026: los Gemini 4 Carbon y Neon no tienen nivel gratis.
         suggested: [
             { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen', note: 'Gratis con límite', free: true },
@@ -93,7 +78,6 @@ export const PROVIDERS: ProviderInfo[] = [
         id: 'local',
         label: 'En tu equipo',
         description: 'Ollama o LM Studio. La conversación no sale de tu equipo.',
-        models: [],
         suggested: [],
     },
 ];
@@ -109,8 +93,20 @@ export function providerInfo(id: AiProvider): ProviderInfo {
 
 /** El modelo elegido o, si no hay, el primero que se ofrece o se recomienda. */
 export function chosenModel(config: AiConfig): string | undefined {
-    const info = providerInfo(config.provider);
-    return config.models[config.provider] || info.models[0]?.id || info.suggested[0]?.id;
+    return config.models[config.provider] || providerInfo(config.provider).suggested[0]?.id;
+}
+
+/**
+ * Los nuestros y los que destaca el proveedor. Uno nuestro que el proveedor ya no tiene no sale; si
+ * la lista no llegó, salen todos.
+ */
+function recommended(provider: AiProvider, models: ModelOption[]): Suggested[] {
+    const { suggested } = providerInfo(provider);
+    const live = new Map(models.map((m) => [m.id, m]));
+    return [
+        ...suggested.filter((s) => !models.length || live.has(s.id)).map((s) => ({ ...live.get(s.id), ...s })),
+        ...models.filter((m) => m.recommended && !suggested.some((s) => s.id === m.id)),
+    ];
 }
 
 /**
@@ -124,22 +120,15 @@ export function alternativeModel(
     needsFree: boolean
 ): ModelOption | undefined {
     const current = chosenModel(config);
-    const { suggested, models: fixed } = providerInfo(config.provider);
-    const pool: ModelOption[] = suggested.length ? suggested : fixed;
+    const pool = recommended(config.provider, models);
     const free = needsFree || pool.find((m) => m.id === current)?.free;
-    const live = (id: string) => !models.length || models.some((m) => m.id === id);
-    return pool.find((m) => m.id !== current && !skip.includes(m.id) && live(m.id) && (!free || m.free));
+    return pool.find((m) => m.id !== current && !skip.includes(m.id) && (!free || m.free));
 }
 
-/**
- * La lista del selector: los recomendados arriba, luego los gratis y luego el resto. Un
- * recomendado que el proveedor ya no tiene no sale; si la lista no llegó, salen todos.
- */
+/** La lista del selector: los recomendados arriba, luego los gratis y luego el resto. */
 export function modelSections(provider: AiProvider, models: ModelOption[]): ModelSection[] {
-    const { suggested } = providerInfo(provider);
-    if (!suggested.length) return [{ models }];
-    const live = new Map(models.map((m) => [m.id, m]));
-    const picks = suggested.filter((s) => !models.length || live.has(s.id)).map((s) => ({ ...live.get(s.id), ...s }));
+    if (!providerInfo(provider).suggested.length) return [{ models }];
+    const picks = recommended(provider, models);
     const rest = models.filter((m) => !picks.some((p) => p.id === m.id));
     return [
         { title: 'Recomendados', models: picks },
@@ -174,6 +163,16 @@ export function visibleSections(
     return { sections: shown, hidden };
 }
 
+const compact = new Intl.NumberFormat('es', { notation: 'compact' });
+
+/** Una línea sobre el modelo: lo que cuenta el proveedor o, si no cuenta nada, cuánto le cabe. */
+export function modelDetail({ description, context, output }: ModelOption): string {
+    if (description) return description;
+    return [context && `Contexto de ${compact.format(context)}`, output && `respuesta de ${compact.format(output)}`]
+        .filter(Boolean)
+        .join(' · ');
+}
+
 export const EFFORT_LABELS: Record<AiEffort, string> = {
     low: 'Bajo',
     medium: 'Medio',
@@ -182,23 +181,20 @@ export const EFFORT_LABELS: Record<AiEffort, string> = {
     max: 'Máximo',
 };
 
-/**
- * Los niveles de esfuerzo que se pueden elegir con ese modelo; vacío si no se puede.
- * Gemini admite distintos niveles según el modelo: solo se ofrecen los que tienen todos.
- */
-export function effortLevels(provider: AiProvider, model?: ModelOption): AiEffort[] {
-    switch (provider) {
-        case 'anthropic':
-        case 'claudeCode':
-            return ['low', 'medium', 'high', 'xhigh', 'max'];
-        case 'openrouter':
-            return model?.reasoning ? ['low', 'medium', 'high'] : [];
-        case 'gemini':
-            return ['low', 'high'];
-        default:
-            return [];
-    }
-}
+/** Todos los niveles, de menos a más. */
+export const EFFORTS = Object.keys(EFFORT_LABELS) as AiEffort[];
+
+/** Los niveles que admiten los modelos de un proveedor que no lo dice de cada uno. */
+const PROVIDER_EFFORTS: Partial<Record<AiProvider, AiEffort[]>> = {
+    anthropic: EFFORTS,
+    claudeCode: EFFORTS,
+    // Cambian según el modelo: solo los que tienen todos.
+    gemini: ['low', 'high'],
+};
+
+/** Los niveles de esfuerzo que se pueden elegir con ese modelo; vacío si no se puede. */
+export const effortLevels = (provider: AiProvider, model?: ModelOption): AiEffort[] =>
+    model?.efforts ?? PROVIDER_EFFORTS[provider] ?? [];
 
 /** El esfuerzo que se pide: el elegido, si ese modelo lo admite. */
 export function chosenEffort(config: AiConfig, model?: ModelOption): AiEffort | undefined {

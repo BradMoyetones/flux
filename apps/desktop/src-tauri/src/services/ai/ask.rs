@@ -166,9 +166,18 @@ fn endpoint(provider: Provider, local_url: &str) -> String {
     }
 }
 
-/// Si el modelo se niega a responder, Anthropic puede pasarle la pregunta a otro. Haiku no lo admite.
+/// Si el modelo se niega a responder, Anthropic puede pasarle la pregunta a otro. Lo admiten Opus y
+/// Fable desde el 5 y Sonnet desde el 5.5; Haiku, no.
 fn falls_back(model: &str) -> bool {
-    !model.contains("haiku")
+    let mut parts = model.trim_start_matches("claude-").split('-');
+    let line = parts.next();
+    let mut number = || parts.next().and_then(|part| part.parse::<u32>().ok()).unwrap_or(0);
+    let version = (number(), number());
+    match line {
+        Some("opus" | "fable" | "mythos") => version >= (5, 0),
+        Some("sonnet") => version >= (5, 5),
+        _ => false,
+    }
 }
 
 fn body(chat: &Chat) -> Value {
@@ -239,6 +248,7 @@ fn read_anthropic(mut reply: Value) -> Result<Message, NoAnswer> {
     stopped(match reply["stop_reason"].as_str() {
         Some("refusal") => Stop::Refused,
         Some("max_tokens" | "model_context_window_exceeded") => Stop::Cut,
+        Some("schema_enforcement_failed") => Stop::Malformed,
         _ => Stop::End,
     })?;
     let content = reply["content"].take();
@@ -296,6 +306,8 @@ enum Stop {
     End,
     Cut,
     Refused,
+    /// No consiguió escribirla con la forma pedida. Otra vez puede que sí.
+    Malformed,
 }
 
 /// Solo vale una respuesta terminada: una a medias podría pasar por buena.
@@ -303,6 +315,7 @@ fn stopped(stop: Stop) -> Result<(), NoAnswer> {
     match stop {
         Stop::End => Ok(()),
         Stop::Cut => Err(NoAnswer::ever("La respuesta no cabe: pide menos cosas o dale menos texto")),
+        Stop::Malformed => Err(NoAnswer::passing("El modelo no respondió con el formato pedido")),
         Stop::Refused => Err(NoAnswer::ever("El modelo se negó a responder. Cambia la instrucción o prueba con otro modelo")),
     }
 }
@@ -326,6 +339,16 @@ mod tests {
 
     fn model(provider: Provider, name: &str, effort: Option<Effort>) -> Model {
         Model { provider, name: name.into(), effort }
+    }
+
+    #[test]
+    fn only_the_models_that_allow_it_fall_back_to_another() {
+        for model in ["claude-opus-5", "claude-opus-5-6", "claude-fable-5-2", "claude-sonnet-5-5", "claude-sonnet-6"] {
+            assert!(falls_back(model), "{model}");
+        }
+        for model in ["claude-haiku-5-5", "claude-sonnet-5", "claude-opus-4-8", "claude-opus-4-5-20251101"] {
+            assert!(!falls_back(model), "{model}");
+        }
     }
 
     #[test]
@@ -400,6 +423,7 @@ mod tests {
         assert_eq!(anthropic("end_turn").unwrap(), "ab");
         assert!(anthropic("max_tokens").unwrap_err().message.contains("no cabe"));
         assert!(anthropic("refusal").unwrap_err().permanent);
+        assert!(!anthropic("schema_enforcement_failed").unwrap_err().permanent);
 
         let openai = |choice: Value| text(read_openai(json!({ "choices": [choice] })));
         assert_eq!(openai(json!({ "finish_reason": "stop", "message": { "content": "hola" } })).unwrap(), "hola");
