@@ -3,6 +3,7 @@ import { ArrowDown, KeyRound, Plus, Sparkles, X } from 'lucide-react';
 import { Button } from '@flux/ui/button';
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@flux/ui/empty';
 import { ScrollArea } from '@flux/ui/scroll-area';
+import { Spinner } from '@flux/ui/spinner';
 import { Tip } from '@/components/tip';
 import { useFlowStore, useFlowStoreApi } from '@/modules/flows/core/use-flow-store';
 import { useEditor } from '@/modules/flows/ui/use-editor';
@@ -52,6 +53,9 @@ export function ChatPanel() {
 
     // Sigue al final mientras llega la respuesta, salvo que la persona haya subido a leer.
     const [following, setFollowing] = useState(true);
+    // Otra conversación se abre por su final.
+    const chatId = useChat((s) => s.chatId);
+    useEffect(() => setFollowing(true), [chatId]);
     const onSend = () => {
         setFollowing(true);
         void send(tabId, env);
@@ -115,15 +119,15 @@ export function ChatPanel() {
     );
 }
 
-/** Los mensajes que se pintan al abrir y, después, en cada tramo. */
+/** Los mensajes que se pintan al abrir y, después, cada vez que se sube a leer. */
 const PAGE = 6;
-/** Lo que se espera entre un tramo y otro, para que quepa lo que haga la persona. */
-const PAUSE_MS = 50;
+/** Lo que lleva quieta la vista cuando se da por parada. */
+const SETTLED_MS = 100;
 
 /**
- * Una conversación larga tarda en montarse más de medio segundo: se pinta el final y lo anterior se
- * añade por tramos en segundo plano. No al subir a leerlo: WebKit deja la vista en blanco si crece por
- * arriba mientras se desplaza.
+ * El final de una conversación: entera tarda en montarse más de medio segundo. Lo anterior se añade al
+ * subir, cuando queda menos de una pantalla por encima, y con la vista ya parada: WebKit la deja en
+ * blanco si crece por arriba mientras se desplaza. `more`: queda conversación por añadir.
  */
 function useTail(items: ChatItem[], scroller: RefObject<HTMLDivElement | null>) {
     const [first, setFirst] = useState<string>();
@@ -135,20 +139,35 @@ function useTail(items: ChatItem[], scroller: RefObject<HTMLDivElement | null>) 
     }
     const next = start > 0 ? items[Math.max(0, start - PAGE)].id : undefined;
     useEffect(() => {
-        if (!next) return;
-        const timer = setTimeout(() => startTransition(() => setFirst(next)), PAUSE_MS);
-        return () => clearTimeout(timer);
-    }, [next]);
+        const view = scroller.current;
+        if (!next || !view) return;
+        let timer: ReturnType<typeof setTimeout>;
+        const settle = () => {
+            clearTimeout(timer);
+            timer = setTimeout(() => {
+                if (view.scrollTop < view.clientHeight) startTransition(() => setFirst(next));
+            }, SETTLED_MS);
+        };
+        view.addEventListener('scroll', settle, { passive: true });
+        // Avisa también al empezar, y si el panel crece y deja de haber por dónde subir.
+        const observer = new ResizeObserver(settle);
+        observer.observe(view);
+        return () => {
+            clearTimeout(timer);
+            view.removeEventListener('scroll', settle);
+            observer.disconnect();
+        };
+    }, [next, scroller]);
 
-    // Si ya se subió a leer, lo que se añade por arriba no mueve lo que se está viendo.
+    // Lo que se añade por arriba no mueve lo que se está viendo.
     useLayoutEffect(() => {
         const view = scroller.current;
-        if (view && height.current && view.scrollTop > 0) view.scrollTop += view.scrollHeight - height.current;
+        if (view && height.current) view.scrollTop += view.scrollHeight - height.current;
     }, [start, scroller]);
     useLayoutEffect(() => {
         height.current = scroller.current?.scrollHeight ?? 0;
     });
-    return items.slice(Math.max(0, start));
+    return { shown: items.slice(Math.max(0, start)), more: start > 0 };
 }
 
 /** Todavía sin pintar, que no es lo mismo que vacía. */
@@ -163,7 +182,7 @@ function Messages({ following, onFollow }: { following: boolean; onFollow: (foll
     const running = useChat((s) => s.running);
     const scroller = useRef<HTMLDivElement>(null);
     const lastTop = useRef(0);
-    const shown = useTail(items, scroller);
+    const { shown, more } = useTail(items, scroller);
 
     const toEnd = () => scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
     // Antes de pintar: si no, al abrir se ve un instante por el principio.
@@ -188,7 +207,7 @@ function Messages({ following, onFollow }: { following: boolean; onFollow: (foll
                 viewportProps={{
                     ref: scroller,
                     // Sin mensajes, la portada ocupa todo el alto para centrarse.
-                    className: items.length ? undefined : '[&>div]:h-full',
+                    className: items.length ? '[overflow-anchor:none]' : '[&>div]:h-full',
                     onScroll: (e) => {
                         const { scrollHeight, scrollTop, clientHeight } = e.currentTarget;
                         // Lejos del final también se queda al crecer algo de golpe: solo cuenta si se subió.
@@ -226,6 +245,12 @@ function Messages({ following, onFollow }: { following: boolean; onFollow: (foll
                     </div>
                 ) : (
                     <div className="flex flex-col gap-2.5 p-3 text-[13px] select-text" aria-live="polite">
+                        {more && (
+                            <Spinner
+                                aria-label="Hay mensajes anteriores"
+                                className="mx-auto shrink-0 text-muted-foreground"
+                            />
+                        )}
                         {shown.map((item) => (
                             <div key={item.id} className="ai-in flex flex-col">
                                 <ChatEntry item={item} />
