@@ -46,9 +46,7 @@ const useUpdater = () => {
                         </CustomToastIcon>
                         <CustomToastContent>
                             <CustomToastTitle>Nueva versión disponible: v{update.version}</CustomToastTitle>
-                            <CustomToastDescription>
-                                Hay mejoras y correcciones disponibles.
-                            </CustomToastDescription>
+                            <CustomToastDescription>Hay mejoras y correcciones disponibles.</CustomToastDescription>
                         </CustomToastContent>
                     </CustomToastHeader>
                     <CustomToastActions className="mt-4">
@@ -69,53 +67,49 @@ const useUpdater = () => {
                                 const installingToast = toast.loading('Descargando actualización...');
                                 try {
                                     await update.downloadAndInstall((event) => {
-                                        if (event.event === 'Started' && event.data.contentLength) {
-                                            toast.loading('Descargando actualización...', {
-                                                id: installingToast,
-                                            });
-                                        } else if (event.event === 'Finished') {
-                                            toast.dismiss(installingToast);
-                                            toast.custom(
-                                                (t2) => (
-                                                    <CustomToast type="success">
-                                                        <CustomToastHeader>
-                                                            <CustomToastIcon>
-                                                                <CircleCheck className="size-4" />
-                                                            </CustomToastIcon>
-                                                            <CustomToastContent>
-                                                                <CustomToastTitle>
-                                                                    Actualización lista
-                                                                </CustomToastTitle>
-                                                                <CustomToastDescription>
-                                                                    La nueva versión se aplicará al reiniciar.
-                                                                </CustomToastDescription>
-                                                            </CustomToastContent>
-                                                        </CustomToastHeader>
-                                                        <CustomToastActions>
-                                                            <Button
-                                                                onClick={() => toast.dismiss(t2)}
-                                                                variant={'secondary'}
-                                                                size="sm"
-                                                            >
-                                                                Más tarde
-                                                            </Button>
-                                                            <Button
-                                                                onClick={async () => {
-                                                                    toast.dismiss(t2);
-                                                                    await relaunch();
-                                                                }}
-                                                                variant={'default'}
-                                                                size="sm"
-                                                            >
-                                                                Reiniciar ahora
-                                                            </Button>
-                                                        </CustomToastActions>
-                                                    </CustomToast>
-                                                ),
-                                                { id: installingToast, duration: Infinity }
-                                            );
+                                        if (event.event === 'Finished') {
+                                            toast.loading('Instalando actualización...', { id: installingToast });
                                         }
                                     });
+                                    // En Windows no se llega aquí: el instalador cierra Flux y lo vuelve a abrir.
+                                    toast.dismiss(installingToast);
+                                    toast.custom(
+                                        (t2) => (
+                                            <CustomToast type="success">
+                                                <CustomToastHeader>
+                                                    <CustomToastIcon>
+                                                        <CircleCheck className="size-4" />
+                                                    </CustomToastIcon>
+                                                    <CustomToastContent>
+                                                        <CustomToastTitle>Actualización lista</CustomToastTitle>
+                                                        <CustomToastDescription>
+                                                            La nueva versión se aplicará al reiniciar.
+                                                        </CustomToastDescription>
+                                                    </CustomToastContent>
+                                                </CustomToastHeader>
+                                                <CustomToastActions>
+                                                    <Button
+                                                        onClick={() => toast.dismiss(t2)}
+                                                        variant={'secondary'}
+                                                        size="sm"
+                                                    >
+                                                        Más tarde
+                                                    </Button>
+                                                    <Button
+                                                        onClick={async () => {
+                                                            toast.dismiss(t2);
+                                                            await relaunch();
+                                                        }}
+                                                        variant={'default'}
+                                                        size="sm"
+                                                    >
+                                                        Reiniciar ahora
+                                                    </Button>
+                                                </CustomToastActions>
+                                            </CustomToast>
+                                        ),
+                                        { duration: Infinity }
+                                    );
                                 } catch (e) {
                                     toast.error(`Error al actualizar: ${e}`, { id: installingToast });
                                 }

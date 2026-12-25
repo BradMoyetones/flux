@@ -42,8 +42,8 @@ pub fn show_main(app: &tauri::AppHandle) {
 
 /// Transición splash → ventana principal. Idempotente: solo la primera llamada
 /// muestra la ventana principal (así el timeout de seguridad no la vuelve a mostrar
-/// si el usuario ya la ocultó en el tray). Si la app arrancó con `--minimized`
-/// (autostart) se cierra el splash pero la ventana principal queda oculta.
+/// si el usuario ya la ocultó en el tray). Si la app arranca escondida
+/// (`StartupState::start_minimized`) la ventana principal queda oculta.
 pub fn finish_startup(app: &tauri::AppHandle) -> Result<(), AppError> {
     if let Some(splash) = app.get_webview_window("splashscreen") {
         let _ = splash.close();

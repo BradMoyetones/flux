@@ -77,7 +77,7 @@ pub fn run() {
     keep_what_is_typed();
 
     // La app se relanza con este argumento desde el inicio automático del sistema:
-    // en ese caso arranca oculta (System Tray) en vez de abrir la ventana.
+    // en ese caso arranca oculta (System Tray) en vez de abrir la ventana, salvo recién actualizada.
     let start_minimized = std::env::args().any(|a| a == autostart::MINIMIZED_ARG);
 
     let builder = tauri::Builder::default()
@@ -118,6 +118,20 @@ pub fn run() {
                 default_hook(info);
             }));
 
+            // Config: dueño único en Rust (ConfigService).
+            let config = storage::config::load_config(app.handle()).unwrap_or_else(|e| {
+                tracing::error!("No se pudo cargar la configuración, se usan valores por defecto: {e}");
+                AppConfig::default()
+            });
+            // Guardar inmediatamente asegura que el archivo exista con todos los campos.
+            let _ = storage::config::save_config(app.handle(), &config);
+            let autostart_enabled = config.autostart;
+
+            // El updater reabre la app con los argumentos que tenía: si arrancó con el sistema, vuelve con
+            // `--minimized`, y quien acaba de actualizar la está esperando. Va antes de crear la ventana porque
+            // la interfaz cambia `last_version` al cargar.
+            let start_minimized = start_minimized && !config.just_updated(&app.package_info().version.to_string());
+
             app.manage(StartupState {
                 start_minimized,
                 done: AtomicBool::new(false),
@@ -133,15 +147,6 @@ pub fn run() {
 
             // Antes de que se pueda mandar el primer aviso: los anteriores no responden al clic.
             services::notifications::open_on_click(app.handle())?;
-
-            // Config: dueño único en Rust (ConfigService).
-            let config = storage::config::load_config(app.handle()).unwrap_or_else(|e| {
-                tracing::error!("No se pudo cargar la configuración, se usan valores por defecto: {e}");
-                AppConfig::default()
-            });
-            // Guardar inmediatamente asegura que el archivo exista con todos los campos.
-            let _ = storage::config::save_config(app.handle(), &config);
-            let autostart_enabled = config.autostart;
 
             // SQLite: índice de workflows e historial de ejecuciones.
             let db = Arc::new(storage::db::Db::open(app.handle())?);

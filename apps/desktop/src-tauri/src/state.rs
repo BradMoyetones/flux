@@ -257,6 +257,14 @@ impl Default for AppConfig {
     }
 }
 
+impl AppConfig {
+    /// Es la primera vez que se abre `version` y antes hubo otra. Las anteriores a la 3.1 no guardaban la suya:
+    /// se distinguen de una instalación nueva porque ya pasaron el onboarding.
+    pub fn just_updated(&self, version: &str) -> bool {
+        self.last_version != version && !(self.last_version.is_empty() && self.is_first_time)
+    }
+}
+
 /// Cambios parciales que el frontend puede aplicar a la config. Los workspaces y las
 /// variables NO están aquí a propósito: tienen sus propios comandos y el frontend nunca
 /// debe poder sobrescribirlos en bloque.
@@ -276,7 +284,7 @@ pub struct ConfigPatch {
 
 /// Estado del arranque (splashscreen).
 pub struct StartupState {
-    /// La app se lanzó con `--minimized` (autostart): no mostrar la ventana principal.
+    /// La app se lanzó con `--minimized` (autostart) y no acaba de actualizarse: no mostrar la ventana principal.
     pub start_minimized: bool,
     /// Ya se hizo la transición splash → main (evita re-mostrar la ventana tarde).
     pub done: AtomicBool,
@@ -307,4 +315,21 @@ pub struct AppState {
     pub wholes: crate::core::wholes::Wholes,
     /// Pruebas de un nodo en curso, por id de nodo.
     pub tests: Mutex<HashMap<String, tokio::task::AbortHandle>>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn just_updated_only_when_there_was_another_version() {
+        let just_updated = |last_version: &str, is_first_time| {
+            AppConfig { last_version: last_version.into(), is_first_time, ..Default::default() }.just_updated("4.1.0")
+        };
+        assert!(just_updated("4.0.1", false));
+        assert!(just_updated("4.0.1", true), "se actualizó sin terminar el onboarding");
+        assert!(just_updated("", false), "viene de una versión que no guardaba la suya");
+        assert!(!just_updated("", true), "instalación nueva");
+        assert!(!just_updated("4.1.0", false));
+    }
 }
