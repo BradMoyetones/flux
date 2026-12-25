@@ -500,7 +500,14 @@ async fn serve_tls(ca: &rcgen::CertifiedIssuer<'static, rcgen::KeyPair>, needed:
     tokio::spawn(async move {
         loop {
             let (socket, _) = listener.accept().await.unwrap();
-            let Ok(mut socket) = acceptor.accept(socket).await else { continue };
+            let mut socket = match acceptor.accept(socket).into_fallible().await {
+                Ok(socket) => socket,
+                // En Windows, cerrar con datos sin leer corta la conexión y el cliente se queda sin el motivo.
+                Err((_, mut socket)) => {
+                    let _ = tokio::io::copy(&mut socket, &mut tokio::io::sink()).await;
+                    continue;
+                }
+            };
             let _ = socket.read(&mut [0; 4096]).await;
             let body = format!("{} certificados", socket.get_ref().1.peer_certificates().map_or(0, |all| all.len()));
             let (status, location) = redirect.as_ref().map_or(("200 OK", String::new()), |to| ("302 Found", format!("Location: {to}\r\n")));
